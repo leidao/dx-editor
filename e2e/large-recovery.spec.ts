@@ -1,4 +1,4 @@
-import { test, expect, blank, capture, download, fileMenu, load, station, type Page } from './fixtures'
+import { test, expect, blank, capture, download, fileMenu, load, openEditor, type Page } from './fixtures'
 import { emptyProject } from '../src/monitor/model'
 
 const draft = (page: Page) => page.locator('.dx-draft-status')
@@ -31,7 +31,7 @@ async function rename(page: Page, name: string) {
 }
 
 async function openLarge(page: Page, mib = 6) {
-  await station(page)
+  await openEditor(page)
   const drawing = largeDrawing(mib)
   await load(page, drawing)
   await expect(page.locator('.dx-project-title')).toContainText(drawing.project.name)
@@ -53,7 +53,7 @@ test('a 15 MiB draft survives refresh and explicit recovery, preview, download a
   expect(await page.evaluate(() => localStorage.getItem('dx-editor-draft-v1'))).toBeNull()
   page.on('dialog', d => d.accept())
   await page.reload()
-  await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
+  await expect(page.locator('.dx-project-title')).toContainText('澄江枢纽站')
   await expect(page.getByText(/发现 1 份.*草稿/)).toBeVisible()
   await openRecovery(page)
   const row = record(page, '大图恢复')
@@ -94,7 +94,7 @@ test.describe('cancelled downloads', () => {
       if (attempt === 0) {
         await expect(dirty(page)).not.toBeAttached()
         await page.reload()
-        await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
+        await expect(page.locator('.dx-project-title')).toContainText('澄江枢纽站')
       } else {
         await expect(dirty(page)).toBeAttached()
         await expect(draft(page)).toHaveText('草稿已暂存')

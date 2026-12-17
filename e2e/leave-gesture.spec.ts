@@ -1,4 +1,4 @@
-import { blank, download, expect, load, station, test, type Page, restoreAtStartup } from './fixtures'
+import { blank, download, expect, load, openEditor, test, type Page, restoreAtStartup } from './fixtures'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const draft = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('dx-editor-draft-v1') ?? 'null')?.document)
@@ -15,7 +15,7 @@ async function stayOnPage(page: Page) {
 }
 
 async function startDrag(page: Page, gesture: 'drag' | 'resize', dirty: boolean) {
-  await station(page)
+  await openEditor(page)
   await load(page, { children: [{
     tag: 'Rect', name: '测试间隔', uuid: 'rect', width: 120, height: 64,
     position: [20, 40], style: { fillStyle: '#0D7788' }
@@ -24,7 +24,8 @@ async function startDrag(page: Page, gesture: 'drag' | 'resize', dirty: boolean)
   const canvas = page.locator('#dx_container')
   const box = (await canvas.boundingBox())!
   const x = box.x + box.width / 2, y = box.y + box.height / 2
-  await page.mouse.click(x, y)
+  // Wait for the file-loading overlay to stop intercepting the initial selection.
+  await canvas.click()
   await expect(page.locator('.dx-status')).toContainText('已选择 1 个')
   if (dirty) {
     await page.keyboard.press('ArrowRight')
@@ -97,7 +98,7 @@ test('leaving confirms visible text exactly once and does not turn empty placeho
 })
 
 test('accepting a reload during a wire edit recovers its committed bus connection', async ({ page }) => {
-  await station(page)
+  await openEditor(page)
   const start = { targetId: 'bus', segmentIndex: 0, ratio: 0.5 }
   await load(page, { children: [
     { tag: 'Line', uuid: 'bus', name: '母线', points: [[-100, 0], [100, 0]],

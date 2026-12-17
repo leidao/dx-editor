@@ -1,7 +1,10 @@
-import { test, expect, capture, expectDrawing, station, download } from './fixtures'
+import { test, expect, capture, expectDrawing, openEditor, station, download } from './fixtures'
 
-test('station opens and preview reports live data with a separate canvas', async ({ page }) => {
-  await page.goto('./')
+test('the Donggang example opens from the menu and reports live data with a separate canvas', async ({ page }) => {
+  await openEditor(page)
+  await page.getByRole('button', { name: '文件', exact: true }).click()
+  await page.getByRole('menuitem', { name: '打开示例' }).click()
+  await page.getByRole('menuitem', { name: /东港配电室/ }).click()
   await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
   await expect(page.locator('#dx_container canvas')).toHaveCount(3)
   await expect(page.locator('.dx-status')).toContainText('检查通过')

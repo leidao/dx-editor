@@ -1,4 +1,4 @@
-import { test, expect, blank, load, station, type Page } from './fixtures'
+import { test, expect, blank, load, openEditor, type Page } from './fixtures'
 
 async function openShortcuts(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click()
@@ -49,7 +49,7 @@ test('preserves dual delete shortcuts without writing on blur', async ({ page })
 })
 
 test('rejects conflicting shortcuts with inline errors, preserves draft, and saves after fix', async ({ page }) => {
-  await station(page)
+  await openEditor(page)
   const dialog = await openShortcuts(page)
 
   const search = dialog.getByRole('textbox', { name: '搜索快捷键' })
@@ -75,7 +75,7 @@ test('rejects conflicting shortcuts with inline errors, preserves draft, and sav
 })
 
 test('rebound shortcut takes effect immediately and persists after reload', async ({ page }) => {
-  await station(page)
+  await openEditor(page)
   const dialog = await openShortcuts(page)
   await dialog.getByRole('textbox', { name: '导线 快捷键' }).fill('k')
   await dialog.getByRole('button', { name: '保存设置' }).click()
@@ -92,7 +92,7 @@ test('rebound shortcut takes effect immediately and persists after reload', asyn
   await expect(wireBtn).toHaveAttribute('aria-pressed', 'false')
 
   await page.reload()
-  await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
+  await expect(page.locator('.dx-project-title')).toContainText('澄江枢纽站')
 
   const reopened = await openShortcuts(page)
   await expect(reopened.getByRole('textbox', { name: '导线 快捷键' })).toHaveValue('k')
@@ -104,7 +104,7 @@ test('rebound shortcut takes effect immediately and persists after reload', asyn
 })
 
 test('supports single-item reset, cancel without writing, and reset-all defaults', async ({ page }) => {
-  await station(page)
+  await openEditor(page)
   const dialog = await openShortcuts(page)
   await dialog.getByRole('textbox', { name: '导线 快捷键' }).fill('k')
   await dialog.getByRole('textbox', { name: '母线 快捷键' }).fill('u')
@@ -134,7 +134,7 @@ test('supports single-item reset, cancel without writing, and reset-all defaults
   await expect(fourth).toBeHidden()
 
   await page.reload()
-  await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
+  await expect(page.locator('.dx-project-title')).toContainText('澄江枢纽站')
   const fifth = await openShortcuts(page)
   await expect(fifth.getByRole('textbox', { name: '导线 快捷键' })).toHaveValue('l')
   await expect(fifth.getByRole('textbox', { name: '母线 快捷键' })).toHaveValue('m')
@@ -144,7 +144,7 @@ test('supports single-item reset, cancel without writing, and reset-all defaults
 test('remains operable and scrollable at 390px and 1366px viewports', async ({ page }) => {
   for (const viewport of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport)
-    await station(page)
+    await openEditor(page)
     const dialog = await openShortcuts(page)
 
     const box = (await dialog.boundingBox())!

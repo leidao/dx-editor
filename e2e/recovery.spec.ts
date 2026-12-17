@@ -19,7 +19,7 @@ test('a rejected download is still recoverable after restoring the saved version
   await expect(page.locator('.dx-project-title i')).not.toBeAttached()
 
   await page.reload()
-  await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
+  await expect(page.locator('.dx-project-title')).toContainText('澄江枢纽站')
   await fileMenu(page, '恢复本地草稿')
   await expect(restore).toBeVisible()
   await restore.click()

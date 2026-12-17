@@ -73,6 +73,9 @@ try {
     return JSON.parse(await readFile(await (await attachment).path(), 'utf8'))
   }
   await page.goto(base.href)
+  await page.getByRole('button', { name: '文件', exact: true }).click()
+  await page.getByRole('menuitem', { name: '打开示例' }).click()
+  await page.getByRole('menuitem', { name: /东港配电室/ }).click()
   await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
   const drawing = await download()
   drawing.project.name = '只读运行耐久验证'

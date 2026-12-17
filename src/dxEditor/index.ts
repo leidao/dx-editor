@@ -30,7 +30,7 @@ import { assertFileSize, copyProject, normalizeDocument } from '@/monitor/docume
 import { readDrawingFile } from '@/monitor/openFile'
 import { emptyProject, SCHEMA_VERSION, type Drawing, type Project } from '@/monitor/model'
 import { assertBindings } from '@/monitor/validation'
-import { stationExample } from '@/monitor/example'
+import { chengjiangStation } from '@/monitor/chengjiang/drawing'
 import { syncWireConnections } from './wireConnections'
 import DocumentSession from './documentSession'
 import LineVertexEditor from './lineVertexEditor'
@@ -100,7 +100,8 @@ export class EditorView extends EventDispatcher {
     // 控制器相关
     this.orbitControler = new OrbitControler(this.tree)
     this.orbitControler.maxZoom = 50
-    this.orbitControler.minZoom = 0.3
+    // 窄屏也要能在「适合窗口」时看到澄江站两侧的出线。
+    this.orbitControler.minZoom = 0.1
 
     this.ground.add(this.grid)
     this.addEventListener(EditorEvent.HISTORY_CHANGE, () => this.grid.adaptTo(this.project.background))
@@ -108,7 +109,7 @@ export class EditorView extends EventDispatcher {
     this.sky.add(this.guideline, this.selectionLayer)
     this.vertexEditor = new LineVertexEditor(this)
 
-    this.importJson(stationExample())
+    this.importJson(chengjiangStation())
 
     this.documentSession = new DocumentSession(this, option.requestDiscard)
 

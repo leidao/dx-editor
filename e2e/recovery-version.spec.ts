@@ -1,4 +1,4 @@
-import { blank, expect, fileMenu, load, station, test, type Page } from './fixtures'
+import { blank, expect, fileMenu, load, openEditor, test, type Page } from './fixtures'
 import { emptyProject } from '../src/monitor/model'
 
 const project = '甲站接线图'
@@ -43,7 +43,7 @@ for (const action of ['取消启动恢复', '确定启动恢复', '丢弃', '恢
     await context.route('**/*', route =>
       new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
     const writer = await context.newPage()
-    await station(writer)
+    await openEditor(writer)
     const startup = action === '取消启动恢复' || action === '确定启动恢复'
     if (action === '恢复') {
       // An unsaved project makes manual recovery ask before replacing it.
@@ -53,7 +53,7 @@ for (const action of ['取消启动恢复', '确定启动恢复', '丢弃', '恢
       await name.press('Enter')
       await expect(page.locator('.dx-draft-status')).toHaveText('草稿已暂存')
     } else if (!startup) {
-      await station(page)
+      await openEditor(page)
     }
 
     await load(writer, {
@@ -93,7 +93,7 @@ for (const action of ['取消启动恢复', '确定启动恢复', '丢弃', '恢
     const title = page.locator('.dx-project-title')
     await expect(title).toBeVisible()
     expect(await observedDraft(page), '确认后第三页仍应读到 x=10 的完整草稿').toEqual(latest)
-    await expect(title).toContainText(action === '恢复' ? '乙站未保存' : '东港配电室')
+    await expect(title).toContainText(action === '恢复' ? '乙站未保存' : '澄江枢纽站')
     if (action === '恢复') await expect(title.locator('i')).toBeAttached()
   })
 }
@@ -109,7 +109,7 @@ test('deferring with Escape preserves the draft, cancelling replacement preserve
   await expect(startup).toContainText(project)
   await page.keyboard.press('Escape')
   await expect(startup).toBeHidden()
-  await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
+  await expect(page.locator('.dx-project-title')).toContainText('澄江枢纽站')
   await expect.poll(() => draft(page)).toBeUndefined()
 
   await page.setViewportSize({ width: 1366, height: 768 })
@@ -140,7 +140,7 @@ for (const action of ['菜单新建', '旧版接线图', '打开工程', '打开
   test(action + '只清理本页版本，保留确认期间另一页新写的草稿', async ({ page, context }) => {
     const writer = await context.newPage()
     await blank(page)
-    await station(writer)
+    await openEditor(writer)
     const edit = async (target: Page, name: string) => {
       const input = target.getByRole('textbox', { name: '工程名称' })
       await input.fill(name)

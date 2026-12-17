@@ -1,5 +1,6 @@
 import { test as base, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import { stationExample } from '../src/monitor/example'
 import type { Drawing } from '../src/monitor/model'
 
 export { expect, type Page }
@@ -35,8 +36,14 @@ export async function expectDrawing(page: Page, selector: string) {
   })).toBeGreaterThan(5_000)
 }
 
-export async function station(page: Page) {
+export async function openEditor(page: Page) {
   await page.goto('./')
+  await expect(page.locator('.dx-project-title')).toContainText('澄江枢纽站')
+}
+
+export async function station(page: Page) {
+  await openEditor(page)
+  await load(page, stationExample())
   await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
 }
 
@@ -52,7 +59,7 @@ export async function restoreAtStartup(page: Page) {
 }
 
 export async function blank(page: Page) {
-  await station(page)
+  await openEditor(page)
   await fileMenu(page, '新建')
   await expect(page.locator('.dx-project-title')).toContainText('未命名工程')
   await expect(page.locator('.dx-status')).toContainText('0 个图形')

@@ -1,4 +1,4 @@
-import { test, expect, station, download, load, fileMenu, expectDrawing, type Page, restoreAtStartup } from './fixtures'
+import { test, expect, openEditor, download, load, fileMenu, expectDrawing, type Page, restoreAtStartup } from './fixtures'
 import { emptyProject } from '../src/monitor/model'
 
 const broken = 'data:image/png;base64,iVBORw0KGgo='
@@ -18,7 +18,7 @@ const openBytes = (page: Page, buffer: Buffer) => page.locator('input[type=file]
 })
 
 test('a truncated nested image keeps the selection, unsaved changes, draft and undo without a discard prompt', async ({ page }) => {
-  await station(page)
+  await openEditor(page)
   await load(page, { children: [{ tag: 'Rect', uuid: 'test', width: 120, height: 80, style: { fillStyle: 'teal' } }] })
   await expect(page.locator('.dx-status')).toContainText('1 个图形')
   await page.locator('#dx_container').click()
@@ -66,14 +66,14 @@ for (const viewer of [false, true]) {
     await openBytes(page, bad)
     await expect(page.locator(viewer ? '[role=alert]' : '.ant-message-error')).toContainText('编码')
     if (viewer) await expect(page.locator('.dx-run')).toHaveCount(0)
-    else await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
+    else await expect(page.locator('.dx-project-title')).toContainText('澄江枢纽站')
     await openBytes(page, Buffer.from('\ufeff' + data, viewer ? 'utf16le' : 'utf8'))
     await expect(page.locator(viewer ? '.dx-run' : '.dx-project-title')).toContainText('供电所')
   })
 }
 
 test('the image check deduplicates sources and limits concurrent decoding', async ({ page }) => {
-  await station(page)
+  await openEditor(page)
   await page.evaluate(() => {
     const decode = HTMLImageElement.prototype.decode
     let active = 0, peak = 0, count = 0
@@ -98,7 +98,7 @@ test('the image check deduplicates sources and limits concurrent decoding', asyn
 })
 
 test('reselecting a file cancels pending image checks and prevents a late replacement', async ({ page }) => {
-  await station(page)
+  await openEditor(page)
   await page.evaluate(() => {
     HTMLImageElement.prototype.decode = function() {
       return new Promise<void>(resolve => {
@@ -145,14 +145,14 @@ test('an undecodable startup draft stays available without replacing the current
   await page.goto('./')
   await restoreAtStartup(page)
   await expect(page.locator('.ant-message-error')).toContainText(/断路器标识.*图片/)
-  await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
+  await expect(page.locator('.dx-project-title')).toContainText('澄江枢纽站')
   expect(await draft(page)).toBe(source)
   await fileMenu(page, '恢复本地草稿')
   await expect(page.getByRole('listitem').filter({ hasText: '不能加载的草稿' })).toBeVisible()
 })
 
 test('image checks run before the manual backup discard prompt and preserve the source and active history', async ({ page }) => {
-  await station(page)
+  await openEditor(page)
   const source = JSON.stringify([{
     id: 'previous', kind: 'deferred', savedAt: Date.now(),
     document: file([image(svg(), { hoverStyle: { src: broken } })], '受损的备份')
@@ -177,7 +177,7 @@ test('image checks run before the manual backup discard prompt and preserve the 
   await page.getByRole('dialog').locator('.ant-modal-close').click()
   await expect(page.locator('.dx-project-title')).toContainText('需保留的原图')
   await page.getByRole('button', { name: '撤销', exact: true }).click()
-  await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
+  await expect(page.locator('.dx-project-title')).toContainText('澄江枢纽站')
 })
 
 test('a newer draft arriving during image decoding is not replaced by the earlier drawing', async ({ page, context }) => {
@@ -203,7 +203,7 @@ test('a newer draft arriving during image decoding is not replaced by the earlie
   await expect.poll(() => draft(page)).toBe(latest)
   await page.evaluate(() => (window as unknown as { completeImage(): void }).completeImage())
   await expect(page.locator('.ant-message-error')).toContainText('其他页面更新')
-  await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
+  await expect(page.locator('.dx-project-title')).toContainText('澄江枢纽站')
   expect(await draft(writer)).toBe(latest)
   await writer.close()
 })
