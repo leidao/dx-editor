@@ -5,11 +5,11 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-06 15:07:03
  */
-import { v4 } from 'uuid'
+import { hasRoom } from '../design'
 import { EditorView } from '@/dxEditor'
 import ToolBase from './toolBase'
 import globalConfig from '@/dxEditor/config'
-import { Text, Vector2 } from '@/dxCanvas'
+import { Text } from '@/dxCanvas'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import { EditorEvent, PointerEvent } from '@/dxEditor/event'
 import { IPointerEvent } from '@/dxCanvas/event'
@@ -23,10 +23,11 @@ export default class ToolDrawText extends ToolBase {
   }
 
   onTap = (event: PointerEvent) => {
+    if (!hasRoom(this.editor)) return
     const { clientX, clientY } = event.origin as IPointerEvent
     const worldPoint = this.editor.tree.getWorldByClient(clientX, clientY)
-    let x = getClosestTimesVal(worldPoint.x, globalConfig.moveSize)
-    let y = getClosestTimesVal(worldPoint.y, globalConfig.moveSize)
+    const x = getClosestTimesVal(worldPoint.x, globalConfig.moveSize)
+    const y = getClosestTimesVal(worldPoint.y, globalConfig.moveSize)
     const text = new Text({
       position: [x, y-1],
       text: '',
@@ -78,6 +79,5 @@ export default class ToolDrawText extends ToolBase {
     this.editor.sky.render()
     this.editor.removeEventListener(PointerEvent.TAP, this.onTap);
     this.editor.removeEventListener(EditorEvent.CLOSEINNEREDIT, this.onCloseInnerEditor)
-    this.editor.selector.editing && this.editor.selector.closeInnerEditor()
   }
 }

@@ -10,26 +10,42 @@
 
 import _ from 'lodash'
 import globalConfig from './config'
-import { loadSVG, getClosestTimesVal, toURL } from './utils'
-import { OrbitEvent, OrbitControler, Vector2, Img, Camera, Scene, IObject, Group, Ellipse, Rect, Text, Object2D } from '@/dxCanvas'
+import { getClosestTimesVal } from './utils'
+import { createSymbol } from './symbol'
+import { designChildren, hasRoom, pendingShape, snapshotChildren } from './design'
+import { OrbitEvent, OrbitControler, Camera, Scene, IObject, Group, Text, Object2D } from '@/dxCanvas'
 import { Ruler, Grid, Guideline } from './objects'
 import { EventDispatcher, IPointerEvent } from '@/dxCanvas/event'
 import Selector from './selector'
+import { SelectionLayer } from './selector/selectionLayer'
+import { ResizeGesture } from './selector/resize'
+import { occupiedKey } from './keybord/focus'
 import { MyPointerEvent, MyDragEvent, KeyEvent, EditorEvent } from './event'
 import ToolManager from './tools/toolManager'
-import KeybordManger, { getkeyName } from './keybord/keybordManger'
+import KeybordManger from './keybord/keybordManger'
 import HistoryManager from './history/historyManager'
 import CursorManger from './cursor/cursorManager'
 import { Creator } from '@/dxCanvas/utils'
-import data from './data.json'
+import { assertFileSize, copyProject, normalizeDocument } from '@/monitor/document'
+import { readDrawingFile } from '@/monitor/openFile'
+import { emptyProject, SCHEMA_VERSION, type Drawing, type Project } from '@/monitor/model'
+import { assertBindings } from '@/monitor/validation'
+import { stationExample } from '@/monitor/example'
 import { syncWireConnections } from './wireConnections'
 import DocumentSession from './documentSession'
 import LineVertexEditor from './lineVertexEditor'
 
 type Option = {
   container: HTMLDivElement
+  reportError?: (message: string) => void
+  requestDiscard: (backupName?: string) => Promise<boolean>
 }
 export class EditorView extends EventDispatcher {
+  suspended = false
+  fitToWindow = false
+  private resizeWorkspace?: ResizeObserver
+  private generation = 0
+  reportError: (message: string) => void = console.warn
   domElement!: HTMLDivElement
   /** 相机 */
   camera!: Camera
@@ -51,20 +67,20 @@ export class EditorView extends EventDispatcher {
   })
   grid = new Grid()
   ruler!:Ruler
-  maskGroup = new Group({ name: '遮罩', index: Infinity, enableCamera: false, style: { globalAlpha: 0.6 } })
-  /**  */
   selector = new Selector(this)
+  private selectionLayer = new SelectionLayer(this)
+  private resizing?: { pointer: number, gesture: ResizeGesture }
   downing: boolean = false
   dragging: boolean = false
   shiftKey: boolean = false
   ctrlKey: boolean = false
   altKey: boolean = false
-  rightClick: boolean = false
-  downTime = 0
-  tapCount = 0
-  tapTimer = 0
+  private pointer?: { id: number, x: number, y: number }
+  private drawingPointer?: MouseEvent
+  private lastTap?: { x: number, y: number, at: number }
   tool = new ToolManager(this)
   keybord = new KeybordManger(this)
+  project: Project = emptyProject()
   history = new HistoryManager(this)
   documentSession!: DocumentSession
   vertexEditor!: LineVertexEditor
@@ -76,6 +92,7 @@ export class EditorView extends EventDispatcher {
     if (!option.container) return
     // 场景相关
     this.domElement = option.container
+    if (option.reportError) this.reportError = option.reportError
     this.camera = new Camera()
     this.ground = new Scene({ container: this.domElement, camera: this.camera })
     this.tree = new Scene({ container: this.domElement, camera: this.camera })
@@ -87,30 +104,32 @@ export class EditorView extends EventDispatcher {
 
     this.ground.add(this.grid)
     this.ruler = new Ruler(this)
-    // this.sky.add(this.maskGroup)
-    this.sky.add(this.guideline)
+    this.sky.add(this.guideline, this.selectionLayer)
     this.vertexEditor = new LineVertexEditor(this)
 
-    this.exportJson(data.children)
-    this.keybord.hotkeys.showAll()
-    this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('add'))
-    this.render()
+    this.importJson(stationExample())
 
-    this.documentSession = new DocumentSession(this)
-    this.documentSession.restoreDraft()
+    this.documentSession = new DocumentSession(this, option.requestDiscard)
 
     this.listen()
 
   }
   render = () => {
     syncWireConnections(this.tree)
-    requestAnimationFrame(() => {
-      this.ground.render()
-      this.tree.render()
-      this.sky.render()
-    })
+    this.renderLayers()
   }
+
+  private renderLayers() {
+    this.ground.render()
+    this.tree.render()
+    this.sky.render()
+  }
+
   onWheel = (event: WheelEvent) => {
+    if (this.suspended) return
+    event.preventDefault()
+    if (this.resizing || this.downing) return
+    if (this.guideline.visible) this.drawingPointer = event
     if (event.ctrlKey || event.metaKey) {
       this.orbitControler.wheel(event)
     } else {
@@ -126,18 +145,74 @@ export class EditorView extends EventDispatcher {
     }
   }
 
+  private resizeAt(event: PointerEvent) {
+    if (!this.resizing || this.resizing.pointer !== event.pointerId) return
+    const { gesture } = this.resizing
+    const point = this.tree.getWorldByClient(event.clientX, event.clientY)
+    gesture.apply(point, event.shiftKey, globalConfig.moveSize)
+    this.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: gesture.shape }))
+    this.render()
+  }
+
+  private cancelResize = () => {
+    if (!this.resizing) return
+    const { gesture } = this.resizing
+    this.resizing = undefined
+    gesture.restore()
+    this.cursor.setCursor('auto')
+    this.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: gesture.shape }))
+    this.render()
+  }
+
+  private cancelPointer = () => {
+    this.lastTap = undefined
+    this.shiftKey = this.ctrlKey = this.altKey = false
+    this.cancelResize()
+    if (!this.downing) {
+      // A wire or busbar remains live between pointer presses.
+      if (pendingShape(this) || this.tool.activeTool?.pending) this.tool.setActiveTool('operationGraph')
+      return
+    }
+    this.pointer = undefined
+    this.downing = false
+    this.vertexEditor.cancel()
+    this.selector.cancelDrag()
+    this.dragging = false
+    this.orbitControler.pointerup()
+    if (this.tool.getActiveToolName() !== 'operationGraph') this.tool.setActiveTool('operationGraph')
+  }
+
   onPointerdown = (event: PointerEvent) => {
+    if (this.suspended || event.button !== 0 || this.downing || this.resizing) return
+    if (this.selector.editing) this.selector.closeInnerEditor()
+    const corner = this.selectionLayer.hit(event)
+    if (corner) {
+      this.lastTap = undefined
+      const point = this.tree.getWorldByClient(event.clientX, event.clientY)
+      this.resizing = { pointer: event.pointerId, gesture: new ResizeGesture(corner.shape, corner.index, point) }
+      this.cursor.setCursor(corner.cursor)
+      return
+    }
+    this.pointer = { id: event.pointerId, x: event.clientX, y: event.clientY }
     this.downing = true
-    this.downTime = Date.now()
-    clearTimeout(this.tapTimer)
     this.dispatchEvent(MyPointerEvent.DOWN, new MyPointerEvent('down', event))
   }
   onPointermove = (event: PointerEvent) => {
+    if (this.suspended) return
+    if (this.resizing) return this.resizeAt(event)
+    if (this.pointer && this.pointer.id !== event.pointerId) return
     this.dispatchEvent(MyPointerEvent.MOVE, new MyPointerEvent('move', event))
-    /** 右键按下 */
-    if (this.rightClick) return
+    if (!this.downing) {
+      const corner = this.selectionLayer.hit(event)
+      if (corner) this.cursor.setCursor(corner.cursor)
+      else if (this.cursor.getCursor()?.endsWith('-resize')) {
+        this.cursor.setCursor(this.selector.hoverTarget ? 'move' : 'auto')
+      }
+    }
     if (this.downing) {
       if (!this.dragging) {
+        if (this.pointer && Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) < 2) return
+        this.lastTap = undefined
         this.dragging = true
         this.dispatchEvent(MyDragEvent.START, new MyDragEvent('start', event))
       } else {
@@ -146,57 +221,66 @@ export class EditorView extends EventDispatcher {
     }
   }
   onPointerup = (event: PointerEvent) => {
-    const wasDown = this.downing
+    if (this.suspended) return
+    if (this.resizing) {
+      if (this.resizing.pointer !== event.pointerId) return
+      const { gesture } = this.resizing
+      this.resizeAt(event)
+      this.resizing = undefined
+      if (gesture.changed) this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: gesture.shape }))
+      return
+    }
+    if (!this.downing || this.pointer?.id !== event.pointerId || event.button !== 0) return
+    this.pointer = undefined
     this.downing = false
-    if (!wasDown) return
     this.dispatchEvent(MyPointerEvent.UP, new MyPointerEvent('up', event))
-    /** 右键松开 */
-    this.rightClick = false
-    if (event.button === 2) return
     if (this.dragging) {
       this.dragging = false
       this.dispatchEvent(MyDragEvent.END, new MyDragEvent('end', event))
-    } else if (event.target && this.domElement.contains(event.target as Node)) {
-      this.onTap(event)
+    } else {
+      this.vertexEditor.cancel()
+      if (event.target && this.domElement.contains(event.target as Node)) this.onTap(event)
     }
   }
   onTap = (event: PointerEvent) => {
-    const useTime = Date.now() - this.downTime
-    if (useTime < 170) {
-      this.tapCount++
-      if (this.tapCount === 2) {
-        this.tapWaitCancel()
-        this.dispatchEvent(MyPointerEvent.DOUBLE_TAP, new MyPointerEvent('double_tap', event))
-        this.tapCount = 0
-      } else {
-        this.tapWait(event)
-      }
-    } else {
-      this.tapWaitCancel()
-      this.dispatchEvent(MyPointerEvent.TAP, new MyPointerEvent('tap', event))
+    // Each drawing click is a vertex. Only nearby clicks in selection mode
+    // can open a text editor, and no delayed tap may leak into a new tool.
+    const previous = this.lastTap
+    const { clientX: x, clientY: y, timeStamp: at } = event
+    const selecting = this.tool.getActiveToolName() === 'operationGraph' && !event.ctrlKey && !event.metaKey && !event.shiftKey
+    this.lastTap = undefined
+    if (selecting && previous && at - previous.at < 350 && Math.hypot(x - previous.x, y - previous.y) <= 5) {
+      this.dispatchEvent(MyPointerEvent.DOUBLE_TAP, new MyPointerEvent('double_tap', event))
+      return
     }
+    if (selecting) this.lastTap = { x, y, at }
+    this.dispatchEvent(MyPointerEvent.TAP, new MyPointerEvent('tap', event))
   }
 
-  protected tapWait(event: PointerEvent): void {
-    clearTimeout(this.tapTimer)
-    this.tapTimer = setTimeout(() => {
-      this.tapWaitCancel()
-      this.dispatchEvent(MyPointerEvent.TAP, new MyPointerEvent('tap', event))
-    }, 120)
-  }
-
-  protected tapWaitCancel(): void {
-    clearTimeout(this.tapTimer)
-    this.tapCount = 0
-  }
   /** 右键事件 */
   onContextMenu = (event: MouseEvent) => {
+    if (this.suspended) return
     event.preventDefault()
-    this.rightClick = event.button === 2
     this.dispatchEvent(MyPointerEvent.MENU, new MyPointerEvent('menu', event))
   }
 
   onKeyDown = (event: KeyboardEvent) => {
+    if (!this.acceptsKey(event)) return
+    if (this.resizing || this.downing) {
+      if (event.key === 'Escape') this.cancelPointer()
+      event.preventDefault()
+      return
+    }
+    if (event.key === 'Escape' && !this.selector.editing) {
+      const tool = this.tool.activeTool
+      const pending = tool && (('wire' in tool && tool.wire) || ('busbar' in tool && tool.busbar))
+      if (!pending) {
+        if (tool?.type === 'operationGraph') this.selector.cancel()
+        else this.finishTool()
+        event.preventDefault()
+        return
+      }
+    }
     const { shiftKey, altKey, ctrlKey, metaKey } = event
     this.ctrlKey = ctrlKey || metaKey
     this.shiftKey = shiftKey
@@ -207,6 +291,7 @@ export class EditorView extends EventDispatcher {
     }
   }
   onKeyUp = (event: KeyboardEvent) => {
+    if (!this.acceptsKey(event)) return
     const { shiftKey, altKey, ctrlKey, metaKey } = event
     this.ctrlKey = ctrlKey || metaKey
     this.shiftKey = shiftKey
@@ -215,89 +300,101 @@ export class EditorView extends EventDispatcher {
   }
 
 
-  /** 拖拽进入目标元素 */
+  private draggedSymbol?: { url: string, name: string }
+
+  beginSymbolDrag(item: { url: string, name: string }) {
+    this.finishTool()
+    this.draggedSymbol = item
+    this.domElement.addEventListener('dragenter', this.dragenter)
+    this.domElement.addEventListener('dragover', this.dragover)
+    this.domElement.addEventListener('drop', this.drop)
+  }
+
+  endSymbolDrag() {
+    if (!this.draggedSymbol) return
+    this.draggedSymbol = undefined
+    this.domElement.removeEventListener('dragenter', this.dragenter)
+    this.domElement.removeEventListener('dragover', this.dragover)
+    this.domElement.removeEventListener('drop', this.drop)
+  }
+
   dragenter = (event: DragEvent) => {
-    // 表示在当前位置放置拖拽元素将进行移动操作
-    event.dataTransfer && (event.dataTransfer.dropEffect = 'move')
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
   }
-  /** 拖拽离开目标元素 */
-  dragleave = (event: DragEvent) => {
-    // 表示在当前位置不允许放置拖拽元素，即拖放操作无效。
-    event.dataTransfer && (event.dataTransfer.dropEffect = 'none')
-  }
-  /** 拖拽元素在目标元素上移动 */
   dragover = (event: DragEvent) => {
-    // 如果默认行为没有被阻止,drop事件不会被触发
     event.preventDefault()
+    this.dragenter(event)
   }
-  /** 拖拽元素在目标元素上松开鼠标 */
-  drop = (event: DragEvent) => {
-    const src = event.dataTransfer?.getData('img') || '';
-    const name = event.dataTransfer?.getData('name') || '';
-
+  drop = async (event: DragEvent) => {
+    event.preventDefault()
+    const item = this.draggedSymbol
+    this.endSymbolDrag()
+    if (this.suspended || !item || event.dataTransfer?.getData('img') !== item.url ||
+      event.dataTransfer?.getData('name') !== item.name) return
+    const generation = this.generation
     const coord = this.tree.getWorldByClient(event.clientX, event.clientY)
-
-    loadSVG(src).then(svgDocument => {
-      const svg = svgDocument.querySelectorAll('svg');
-      // 获取svg的大小
-      const width = +(svg[0].getAttribute('width') || 70)
-      const height = +(svg[0].getAttribute('height') || 50)
-      // 查找所有灰色圆点
-      const viewBox = svg[0].getAttribute('viewBox')
-      const pixel = (viewBox?.split(' ') || []).map(Number)
-      const circles = svgDocument.querySelectorAll('ellipse[fill="#4F4F4F"]');
-
-      let data: any[] = []
-      circles.forEach((circle) => {
-        circle.setAttribute('fillOpacity', '0')
-        circle.setAttribute('fill', 'none')
-        const cx = +(circle.getAttribute('cx') || 0);
-        const cy = +(circle.getAttribute('cy') || 0);
-        data.push({ x: cx - pixel[0], y: cy - pixel[1] })
-      });
-
-      // 使用 XMLSerializer 将 SVG 文档转换为字符串
-      const serializer = new XMLSerializer();
-      const sourceFile = serializer.serializeToString(svgDocument);
-
-      let updateFile = sourceFile
-      if (/stroke="#A00100"/.test(updateFile)) {
-        updateFile = updateFile.replace(/stroke="#A00100"/g, `stroke="#ff0000"`);
-      }
-      if (/fill="#A00100"/.test(updateFile)) {
-        updateFile = updateFile.replace(/fill="#A00100"/g, `fill="#ff0000"`);
-      }
-      if (/fill="none"/.test(updateFile)) {
-        updateFile = updateFile.replace(/fill="none"/g, `fill="#4f4f4f4d"`);
-      }
-
-      // 让图元坐标为网格的倍数
-      let x = getClosestTimesVal(coord.x - width / 2, globalConfig.moveSize)
-      let y = getClosestTimesVal(coord.y - height / 2, globalConfig.moveSize)
-      const defalutSrc = toURL(sourceFile, 'svg')
-      const hoverSrc = toURL(updateFile, 'svg')
-      const image = new Img({
-        name: name,
-        position: [x, y],
-        src: defalutSrc,
-        size: [width, height],
-        style: {
-          src: defalutSrc,
-        },
-        hoverStyle: {
-          src: hoverSrc
-        },
-        selectStyle: {
-          src: hoverSrc
-        },
-        userData: {
-          ellipseData: data,
-          portSize: [width, height]
-        }
-      })
+    try {
+      // Never fetch a URL supplied only by the OS or another browser tab.
+      const image = await createSymbol(item.url, item.name)
+      if (generation !== this.generation || this.suspended || !hasRoom(this)) return
+      image.position.set(
+        getClosestTimesVal(coord.x - image.size.x / 2, globalConfig.moveSize),
+        getClosestTimesVal(coord.y - image.size.y / 2, globalConfig.moveSize)
+      )
       this.tree.add(image)
       this.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: image }))
-    }).catch(error => console.error('Failed to place SVG:', error))
+      this.selector.select(image)
+      this.render()
+    } catch {
+      if (generation === this.generation) this.reportError('无法加载图元，请重新拖入')
+    }
+  }
+
+  private finishInput() {
+    if (this.downing || this.resizing) this.cancelPointer()
+    this.lastTap = undefined
+    if (this.selector.editing) this.selector.closeInnerEditor()
+  }
+
+  finishTool() {
+    this.finishInput()
+    if (this.tool.toolMap.has('operationGraph') && this.tool.getActiveToolName() !== 'operationGraph') {
+      this.tool.setActiveTool('operationGraph')
+    }
+  }
+
+  setSuspended(value: boolean) {
+    if (this.suspended === value) return
+    this.suspended = value
+    if (!value) return
+    this.finishTool()
+    this.endSymbolDrag()
+    this.generation++
+    this.downing = this.dragging = false
+    this.shiftKey = this.ctrlKey = this.altKey = false
+    this.orbitControler.pointerup()
+  }
+
+  private acceptsKey(event: KeyboardEvent) {
+    if (this.suspended || occupiedKey(event)) return false
+    return !(event.target instanceof HTMLElement && event.target.closest('[role="dialog"]'))
+  }
+
+  getDocument(): Drawing {
+    const active = this.selector?.editing ? this.selector.element : null
+    const editing = active && 'uuid' in active ? active.children?.[0] ?? active : null
+    const children = snapshotChildren(designChildren(this), editing?.uuid)
+    return { schemaVersion: SCHEMA_VERSION, project: _.cloneDeep(this.project ?? emptyProject()), children }
+  }
+
+  updateProject(next: Project) {
+    const project = copyProject(next)
+    if (_.isEqual(project, this.project)) return
+    const snapshot = this.getDocument()
+    assertBindings(snapshot.children, project)
+    assertFileSize(JSON.stringify({ ...snapshot, project }))
+    this.project = project
+    this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
   }
 
   private prepareChildren(children: IObject[]): Object2D[] {
@@ -305,6 +402,7 @@ export class EditorView extends EventDispatcher {
     // Compute geometry before touching the open document. Invalid nested data can throw here.
     const staging = new Group()
     staging.add(...prepared)
+    syncWireConnections(staging)
     staging.clear()
     return prepared
   }
@@ -319,20 +417,60 @@ export class EditorView extends EventDispatcher {
     this.replaceChildren(this.prepareChildren(children))
   }
 
-  importJson(data: unknown) {
-    const children = (data as { children?: unknown } | null)?.children
-    if (!Array.isArray(children)) throw new Error('图纸缺少 children 数组')
-    for (const item of children) {
-      if (!item || typeof item.tag !== 'string' || !Creator.get(item.tag)) {
-        throw new Error('图纸包含不支持的图形')
-      }
+  async openFile(file: File, signal: AbortSignal) {
+    const generation = this.generation
+    const stale = () => signal.aborted || generation !== this.generation || this.suspended
+    let drawing: Drawing
+    try { drawing = await readDrawingFile(file, signal) }
+    catch (error) {
+      if (stale()) return
+      throw error
     }
+    if (stale()) return
+    const prepared = this.stageDocument(drawing)
+    if (await this.documentSession.confirmDiscard() && !stale()) this.applyDocument(prepared, drawing.project)
+  }
+
+  importJson(data: unknown) {
+    const drawing = normalizeDocument(data)
+    this.applyDocument(this.stageDocument(drawing), drawing.project)
+  }
+
+  private stageDocument({ children, project }: Drawing) {
     const prepared = this.prepareChildren(children)
+    // Legacy files can grow during migration. Refuse before disturbing the
+    // active drawing if the resulting v2 file could not be saved and reopened.
+    assertFileSize(JSON.stringify({ schemaVersion: SCHEMA_VERSION, project, children: snapshotChildren(prepared) }))
+    return prepared
+  }
+
+  private applyDocument(prepared: Object2D[], project: Project) {
+    if (this.downing || this.resizing) this.cancelPointer()
+    this.endSymbolDrag()
+    this.generation++
+    this.lastTap = undefined
+    if (this.selector.editing) this.selector.closeInnerEditor(true)
     if (this.tool.toolMap.has('operationGraph')) this.tool.setActiveTool('operationGraph')
     this.selector.cancel()
+    // Clipboard links belong to this project's entity and point IDs. Keep the
+    // clipboard intact on validation errors, discard it on actual replacement.
+    if (this.pasteData?.children.length) {
+      this.pasteData.clear()
+      this.dispatchEvent(EditorEvent.PASTE_CHANGE, new EditorEvent('reset'))
+    }
     this.replaceChildren(prepared)
-    this.history.reset()
+    this.project = project
     this.documentSession?.markSaved()
+    this.history.reset()
+    if (this.keybord) {
+      if (prepared.length) this.keybord.hotkeys.showAll()
+      else {
+        this.fitToWindow = false
+        this.camera.zoom = 1
+        this.camera.position.set(0, 0)
+        this.orbitControler.dispatchEvent(OrbitEvent.CHANGE, new OrbitEvent('change'))
+      }
+    }
     this.render()
   }
 
@@ -376,7 +514,8 @@ export class EditorView extends EventDispatcher {
 
   focusObject(target: Object2D) {
     this.selector.select(target)
-    this.orbitControler.zoomGraph([target])
+    this.fitToWindow = false
+    this.orbitControler.zoomGraph([target], 48, 1.6)
     this.render()
   }
 
@@ -387,54 +526,32 @@ export class EditorView extends EventDispatcher {
     return true
   }
 
-  /** 选中图形的遮罩 */
-  private drawMask() {
-    this.maskGroup.clear()
-    const list = this.selector.list || []
-    for (let i = 0; i < list.length; i++) {
-      const element = list[i];
-      const { minX, minY, width, height } = element.bounds
-      const { x, y } = this.sky.getPageByWorld(minX, minY)
-      const { x: w, y: h } = this.sky.getPageLenByWorld(width, height)
-      const rectX = new Rect({
-        width: w,
-        height: 20,
-        style: {
-          fillStyle: globalConfig.rulerMaskColor,
-        },
-        position: [x, 0],
-        index: 20
-      })
-      this.maskGroup.add(rectX)
-      const rectY = new Rect({
-        width: 20,
-        height: h,
-        style: {
-          fillStyle: globalConfig.rulerMaskColor,
-        },
-        position: [0, y],
-        index: 20
-      })
-      this.maskGroup.add(rectY)
-    }
-  }
-
   listen() {
     /* 滑动滚轮缩放 */
     this.domElement.addEventListener('wheel', this.onWheel, { passive: false })
     this.domElement.addEventListener('pointerdown', this.onPointerdown)
     window.addEventListener('pointermove', this.onPointermove)
     window.addEventListener('pointerup', this.onPointerup)
-    window.addEventListener('contextmenu', this.onContextMenu)
+    window.addEventListener('pointercancel', this.cancelPointer)
+    window.addEventListener('blur', this.cancelPointer)
+    this.addEventListener(EditorEvent.VIEW_CHANGE, () => {
+      this.drawingPointer = undefined
+      this.sky.render()
+    })
+    this.addEventListener(EditorEvent.OPENINNEREDIT, this.sky.render)
+    this.addEventListener(EditorEvent.CLOSEINNEREDIT, this.sky.render)
+    this.domElement.addEventListener('contextmenu', this.onContextMenu)
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
 
     this.addEventListener(MyPointerEvent.MOVE, (event) => {
-      if (!globalConfig.guidelineVisible || !this.guideline.visible) return
+      if (!this.guideline.visible) return
       const origin = event.origin as IPointerEvent
+      this.drawingPointer = origin.target instanceof Node && this.domElement.contains(origin.target) ? origin : undefined
+      if (!globalConfig.guidelineVisible) return
       const worldPoint = this.sky.getWorldByClient(origin.clientX, origin.clientY)
-      let x = getClosestTimesVal(worldPoint.x, globalConfig.moveSize)
-      let y = getClosestTimesVal(worldPoint.y, globalConfig.moveSize)
+      const x = getClosestTimesVal(worldPoint.x, globalConfig.moveSize)
+      const y = getClosestTimesVal(worldPoint.y, globalConfig.moveSize)
       const pagePoint = this.sky.getPageByWorld(x, y)
       let pageX = pagePoint.x, pageY = pagePoint.y
       if (pagePoint.x <= 20) pageX = 20
@@ -445,22 +562,50 @@ export class EditorView extends EventDispatcher {
       this.sky.render()
     })
 
-    this.orbitControler.addEventListener(OrbitEvent.CHANGE, (event) => {
-      const origin = event.origin as IPointerEvent
-      if (origin && event.type === 'wheel') {
-        this.guideline.coord.y += origin.clientY
-        this.guideline.coord.x += origin.clientX
+    // Scene observers run first. Project into their new size once per resize.
+    let previous = this.tree.viewPort
+    this.resizeWorkspace = new ResizeObserver(() => {
+      const next = this.tree.viewPort
+      const dx = previous.viewportWidth - next.viewportWidth
+      const dy = previous.viewportHeight - next.viewportHeight
+      if (!next.viewportWidth || !next.viewportHeight || (!dx && !dy)) return
+      previous = next
+      if (this.fitToWindow && this.tree.children.length) {
+        this.keybord.hotkeys.showAll()
+      } else {
+        if (this.tree.children.length) {
+          this.camera.position.x += dx / 2
+          this.camera.position.y += dy / 2
+        }
+        this.orbitControler.dispatchEvent(OrbitEvent.CHANGE, new OrbitEvent('resize'))
       }
-      this.render()
+    })
+    this.resizeWorkspace.observe(this.domElement)
+    this.tree.watchFonts(() => {
+      if (this.fitToWindow) this.keybord.hotkeys.showAll()
+      this.sky.render()
+    })
+
+    this.orbitControler.addEventListener(OrbitEvent.CHANGE, (event) => {
+      if (event.type === 'move' || event.type === 'wheel') this.fitToWindow = false
+      // A wheel pan changes the world point under a stationary pointer.
+      // Reuse the active tool's move logic, without starting a drag or a tap.
+      if (this.drawingPointer && this.guideline.visible && !this.suspended && !this.downing && !this.resizing) {
+        this.dispatchEvent(MyPointerEvent.MOVE, new MyPointerEvent('move', this.drawingPointer))
+      }
+      this.renderLayers()
     })
 
    
   }
 
   destroy() {
+    this.endSymbolDrag()
+    this.generation++
+    this.finishInput()
+    this.resizeWorkspace?.disconnect()
     this.documentSession?.destroy()
     this.vertexEditor?.destroy()
-    if (this.selector.editing) this.selector.closeInnerEditor()
     this.tool.activeTool?.inactive()
     this.tool.destroy()
     this.keybord.destroy()
@@ -470,7 +615,9 @@ export class EditorView extends EventDispatcher {
     this.domElement.removeEventListener('pointerdown', this.onPointerdown)
     window.removeEventListener('pointermove', this.onPointermove)
     window.removeEventListener('pointerup', this.onPointerup)
-    window.removeEventListener('contextmenu', this.onContextMenu)
+    window.removeEventListener('pointercancel', this.cancelPointer)
+    window.removeEventListener('blur', this.cancelPointer)
+    this.domElement.removeEventListener('contextmenu', this.onContextMenu)
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
     this.selector.destroy()

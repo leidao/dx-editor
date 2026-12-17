@@ -5,236 +5,93 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-06 09:37:09
  */
-import '../index.scss'
-import { Collapse, ColorPicker, Empty, Select, Slider } from 'antd'
-import { useContext, useEffect, useState } from 'react'
+import { Collapse, ColorPicker, Select } from 'antd'
+import { useContext } from 'react'
+import { type Box, type Text, TextStyle, type TextStyleType } from '@/dxCanvas'
 import EditorContext from '@/dxEditor/context'
-import { Text, TextStyleType } from '@/dxCanvas'
-// import { IFontWeight, ITextDecoration } from '@leafer-ui/interface'
-import FontSize from './fontSize'
-import NumberInput from '../components/numberInput'
 import { EditorEvent } from '@/dxEditor/event'
+import { MAX_DRAWING_NUMBER } from '@/monitor/model'
+import NumberInput from '../components/numberInput'
+import { sharedValue } from '../sharedValue'
+import FontSize from './fontSize'
 
-export const fontWeightOptions = [100, 200, 300, 400, 500, 600, 700, 800, 900].map(item => ({ value: item, label: item }))
-export const textStyleOptions = [
+const defaults = new TextStyle()
+const fontWeightOptions = ([100, 200, 300, 400, 500, 600, 700, 800, 900] as const)
+  .map(value => ({ value, label: value }))
+const textStyleOptions = [
   { value: 'normal', label: '正常' },
-  { value: 'italic', label: '斜体' },
+  { value: 'italic', label: '斜体' }
 ]
-export const textDecorationOptions = [
-  { value: 'under', label: '下划线' },
-  { value: 'delete', label: '删除线' },
-  { value: 'none', label: '默认' },
-]
-
-export const fontFamilyOptions = [
-  {
-    value: 'arial', label: '默认字体',
-  },
-  {
-    value: 'AlimamaDaoLiTi', label: '刀隶体',
-  },
-  {
-    value: 'AlimamaFangYuanTiVF', label: '方圆体',
-  },
-  {
-    value: 'bailufeiyunshouxieti', label: '白路飞云手写体',
-  },
+const fontFamilyOptions = [
+  { value: 'arial', label: '默认字体' },
+  { value: 'AlimamaDaoLiTi', label: '刀隶体' },
+  { value: 'AlimamaFangYuanTiVF', label: '方圆体' },
+  { value: 'bailufeiyunshouxieti', label: '白路飞云手写体' }
 ]
 
+type Props = { texts: Text[], labels?: Box[] }
 
-type Props = {
-  selectList: Text[]
-}
-const TextSetting: React.FC<Props> = ({ selectList }) => {
+export default function TextSetting({ texts, labels }: Props) {
   const editor = useContext(EditorContext)
-  // 颜色
-  const [color, setColor] = useState<string>()
-  // 字体， 同 css，多个字体用逗号隔开。
-  const [fontFamily, setFontFamily] = useState<string>()
-  // 文字大小。
-  const [fontSize, setFontSize] = useState<number>()
-  // 文字粗细。
-  const [fontWeight, setFontWeight] = useState<number>()
-  // 文字下划线或删除线。
-  const [textDecoration, setTextDecoration] = useState()
-  // 文字是否倾斜
-  const [fontStyle, setFontStyle] = useState<string>()
-  // 字间距
-  const [letterSpacing, setLetterSpacing] = useState<number>()
-  // 行间距
-  const [lineHeight, setLineHeight] = useState<number>()
+  // The paint cache can still contain the previous frame or a selection override.
+  const color = sharedValue(texts, item => item.style.fillStyle?.toString())
+  const family = sharedValue(texts, item => item.style.fontFamily ?? defaults.fontFamily)
+  const size = sharedValue(texts, item => item.style.fontSize ?? defaults.fontSize)
+  const weight = sharedValue(texts, item => item.style.fontWeight ?? defaults.fontWeight)
+  const style = sharedValue(texts, item => item.style.fontStyle ?? defaults.fontStyle)
+  const background = labels && sharedValue(labels, box => box.style.fillStyle?.toString())
+  const radius = labels && sharedValue(labels, box => box.cornerRadius)
 
-  useEffect(() => {
-    if (selectList.length === 0) return
-    const colors = selectList.map(element => element.style.fillStyle as string)
-    setColor(colors.every(color => color === colors[0]) ? colors[0] : undefined)
-    const fontFamilys = selectList.map(element => element._style.fontFamily || '')
-    setFontFamily(fontFamilys.every(fontFamily => fontFamily === fontFamilys[0]) ? fontFamilys[0] : undefined)
-    const fontSizes = selectList.map(element => element._style.fontSize || 12)
-    setFontSize(fontSizes.every(fontSize => fontSize === fontSizes[0]) ? fontSizes[0] : undefined)
-    const fontWeights = selectList.map(element => element._style.fontWeight)
-    setFontWeight(fontWeights.every(fontWeight => fontWeight === fontWeights[0]) ? fontWeights[0] : undefined)
-    const fontStyles = selectList.map(element => element._style.fontStyle)
-    setFontStyle(fontStyles.every(fontStyle => fontStyle === fontStyles[0]) ? fontStyles[0] : undefined)
-    // const textDecorations = selectList.map(element => element.textDecoration || 'none')
-    // setTextDecoration(textDecorations.every(textDecoration => textDecoration === textDecorations[0]) ? textDecorations[0] : undefined)
-    // const letterSpacings = selectList.map(element => typeof element.letterSpacing === 'number' ? element.letterSpacing : element.letterSpacing?.value || 0)
-    // setLetterSpacing(letterSpacings.every(letterSpacing => letterSpacing === letterSpacings[0]) ? letterSpacings[0] : undefined)
-    // const lineHeights = selectList.map(element => typeof element.lineHeight === 'number' ? element.lineHeight : element.lineHeight?.value || 0)
-    // setLineHeight(lineHeights.every(lineHeight => lineHeight === lineHeights[0]) ? lineHeights[0] : undefined)
-  }, [selectList])
-
-  type Attr = keyof TextStyleType
-  const changeAttr = (attr: Attr, value: any) => {
-    selectList.forEach(item => {
-      if (item instanceof Text) {
-        item.style[attr] = value
-      }
-    })
-    editor?.tree.render()
+  const finish = () => {
+    editor?.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: labels ?? texts }))
+    editor?.render()
+  }
+  const update = (patch: TextStyleType) => {
+    for (const text of texts) {
+      text.setOption({ style: { ...text.style, ...patch } })
+      text.computeBoundsBox()
+    }
+    finish()
   }
 
-  return (
-    <div className="w-100% h-100%">
-      <Collapse defaultActiveKey={['文本']} ghost expandIconPosition='end' items={[
-        {
-          key: '文本',
-          label: '文本',
-          children: (
-            <div>
-              <div className='flex mb-10px pt-10px'>
-                <div className='w-60px text-12px text-#00000099 mt-2px'>颜色</div>
-                <div className='ml-14px flex items-center'>
-                  <ColorPicker
-                    className='w-180px'
-                    value={color}
-                    size='small'
-                    // allowClear
-                    // showText
-                    showText={() => color ? <span>{color}</span> : <span style={{ color: '#00000040' }}>混合</span>}
-                    // mode={['single', 'gradient']}
-                    onChange={(value) => {
-                      setColor(value.toHexString())
-                      changeAttr('fillStyle', value.toHexString())
-                     
-                    }}
-                    onOpenChange={(value) => {
-                      if (!value) {
-                        editor?.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-                      }
-                    }}
-                  />
-                </div>
-              </div>
-              <div className='flex my-10px'>
-                <div className='w-60px text-12px text-#00000099 mt-2px'>字体</div>
-                <div className='ml-14px flex items-center'>
-                  <Select
-                    value={fontFamily}
-                    className='w-180px'
-                    size='small'
-                    options={fontFamilyOptions}
-                    placeholder='混合'
-                    onChange={(value) => {
-                      setFontFamily(value)
-                      changeAttr('fontFamily', value)
-                      editor?.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-                    }}
-                  />
-                </div>
-              </div>
-              <div className='flex my-10px'>
-                <div className='w-60px text-12px text-#00000099 mt-2px'>字体大小</div>
-                <div className='ml-14px flex items-center'>
-                  <FontSize value={fontSize}
-                    onChange={(value) => {
-                      setFontSize(value)
-                      changeAttr('fontSize', value)
-                      editor?.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-                    }}
-                  />
-                </div>
-              </div>
-              <div className='flex my-10px'>
-                <div className='w-60px text-12px text-#00000099 mt-2px'>字体粗细</div>
-                <div className='ml-14px flex items-center'>
-                  <Select
-                    className='w-180px bg-#fff'
-                    size='small'
-                    value={fontWeight}
-                    options={fontWeightOptions}
-                    placeholder='混合'
-                    onChange={(value) => {
-                      setFontWeight(value)
-                      changeAttr('fontWeight', value)
-                      editor?.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-                    }}
-                  />
-                </div>
-              </div>
-              <div className='flex my-10px'>
-                <div className='w-60px text-12px text-#00000099 mt-2px'>样式</div>
-                <div className='ml-14px flex items-center'>
-                  <Select
-                    className='w-180px bg-#fff'
-                    size='small'
-                    placeholder='混合'
-                    value={fontStyle}
-                    options={textStyleOptions}
-                    onChange={(value) => {
-                      setFontStyle(value)
-                      changeAttr('fontStyle', value)
-                      editor?.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-                    }}
-                  />
-                </div>
-              </div>
-              {/* <div className='flex my-10px'>
-                <div className='w-60px text-12px text-#00000099 mt-2px'>字间距</div>
-                <div className='ml-14px flex items-center'>
-                  <NumberInput
-                    className="w-180px"
-                    value={letterSpacing}
-                    min={0}
-                    step={0.1}
-                    placeholder='混合'
-                    onChange={(value) => {
-                      setLetterSpacing(value)
-                      changeAttr('letterSpacing', {
-                        type: 'percent',
-                        value: value,
-                      })
-                      // editor?.app.tree.emit('update')
-                    }}
-                  />
-                </div>
-              </div> */}
-              {/* <div className='flex my-10px'>
-                <div className='w-60px text-12px text-#00000099 mt-2px'>行间距</div>
-                <div className='ml-14px flex items-center'>
-                  <NumberInput
-                    className="w-180px"
-                    value={lineHeight}
-                    min={1}
-                    step={0.5}
-                    placeholder='混合'
-                    onChange={(value) => {
-                      setLineHeight(value)
-                      changeAttr('lineHeight', {
-                        type: 'percent',
-                        value: value,
-                      })
-                      // editor?.app.tree.emit('update')
-                    }}
-                  />
-                </div>
-              </div> */}
-
-            </div>
-          ),
-        }
-      ]} />
-    </div>
-  )
+  return <Collapse defaultActiveKey={['text']} ghost expandIconPosition="end" items={[{
+    key: 'text', label: labels ? '标签' : '文本',
+    children: <>
+      {labels && <>
+        <div className="dx-prop-row">背景颜色
+          <ColorPicker className="w-180px" size="small" value={background}
+            showText={() => background || '混合'} onChangeComplete={next => {
+              for (const box of labels) box.style.fillStyle = next.toHexString()
+              finish()
+            }} />
+        </div>
+        <div className="dx-prop-row">圆角大小
+          <NumberInput aria-label="圆角大小" className="w-180px" min={0} max={MAX_DRAWING_NUMBER}
+            value={radius} placeholder="混合" onChange={value => {
+              for (const box of labels) box.cornerRadius = value
+              finish()
+            }} />
+        </div>
+      </>}
+      <div className="dx-prop-row">颜色
+        <ColorPicker className="w-180px" size="small" value={color}
+          showText={() => color || '混合'} onChangeComplete={next => update({ fillStyle: next.toHexString() })} />
+      </div>
+      <div className="dx-prop-row">字体
+        <Select aria-label="字体" value={family} className="w-180px" size="small" options={fontFamilyOptions}
+          placeholder="混合" onChange={fontFamily => update({ fontFamily })} />
+      </div>
+      <div className="dx-prop-row">字体大小
+        <FontSize value={size} onChange={fontSize => update({ fontSize })} />
+      </div>
+      <div className="dx-prop-row">字体粗细
+        <Select aria-label="字体粗细" className="w-180px" size="small" value={weight} options={fontWeightOptions}
+          placeholder="混合" onChange={fontWeight => update({ fontWeight })} />
+      </div>
+      <div className="dx-prop-row">样式
+        <Select aria-label="文字样式" className="w-180px" size="small" value={style} options={textStyleOptions}
+          placeholder="混合" onChange={fontStyle => update({ fontStyle })} />
+      </div>
+    </>
+  }]} />
 }
-export default TextSetting

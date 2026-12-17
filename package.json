@@ -7,7 +7,12 @@
     "serve": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test src/dxEditor/*.test.mjs src/dxEditor/history/*.test.mjs src/monitor/*.test.mjs src/monitor/bays/*.test.mjs scripts/*.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "playwright test",
+    "test:soak": "node scripts/soak-preview.mjs",
+    "demo:gateway": "node scripts/demo-gateway.mjs"
   },
   "dependencies": {
     "@ant-design/colors": "^7.1.0",
@@ -34,6 +39,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.9.0",
+    "@playwright/test": "1.62.1",
     "@types/react": "^18.3.3",
     "@types/react-color": "^3.0.6",
     "@types/react-dom": "^18.3.0",
@@ -46,6 +52,7 @@
     "typescript": "^5.5.3",
     "typescript-eslint": "^8.0.1",
     "vite": "^5.4.1",
-    "vite-plugin-svgr": "^4.2.0"
+    "vite-plugin-svgr": "^4.2.0",
+    "ws": "8.21.0"
   }
 }

@@ -18,23 +18,23 @@ class GlobalConfig {
   /** 网格大小 */
   gridSize = 10
   /** 网格颜色 */
-  gridColor = '#f0f0f0'
+  gridColor = '#C7D6E7'
   /** 移动大小 */
   moveSize = 5
 
   /** 标尺文字颜色 */
-  rulerTextColor = '#aaa'
+  rulerTextColor = '#7A90A9'
   /** 标尺背景颜色 */
-  rulerBgColor = '#eee'
+  rulerBgColor = '#F1F5FA'
   /** 标尺间隔线颜色 */
-  rulerLineColor = '#ccc'
+  rulerLineColor = '#B6C6D9'
   /** 标尺下边框颜色 */
-  rulerBorderColor = '#ccc'
+  rulerBorderColor = '#DAE3EE'
   /** 标尺遮罩颜色 */
   rulerMaskColor = '#e2ebff'
 
   /** 辅助线颜色 */
-  guidelineColor = '#ff0000'
+  guidelineColor = '#1767DD'
   /** 显示辅助线 */
   guidelineVisible = true
 

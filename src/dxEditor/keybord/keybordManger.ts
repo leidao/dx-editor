@@ -5,130 +5,150 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-10-30 14:01:10
  */
-import { EditorView } from '@/dxEditor'
+import type { EditorView } from '@/dxEditor'
 import Hotkeys from './hotkeys'
+import { groupSelection, ungroupSelection } from '../grouping'
 import { KeyEvent } from '@/dxEditor/event'
-import { IKeyboardEvent } from '@/dxCanvas/event'
+import { checkShortcuts, commandLabel, getkeyName, normalizeShortcuts, shortcutHint } from './shortcuts'
+export { getkeyName }
+export type ShortcutEntry = { name: string, label: string, value: string, defaultValue: string }
 
 type CommandMap = {
   name: string
   keyboard: string[] | string
   action: (event: KeyboardEvent, editor: EditorView) => void
 }
-/** 获取按键名称 */
-export const getkeyName = (event: IKeyboardEvent): string => {
-  const { key, shiftKey, altKey, ctrlKey, metaKey } = event
-  const keyString: string[] = []
-  if (ctrlKey || metaKey) keyString.push('ctrl')
-  if (shiftKey) keyString.push('shift')
-  if (altKey) keyString.push('alt')
-  const keyCode = key?.toLocaleLowerCase()
-  if (keyCode) {
-    if (!keyString.includes(keyCode)) {
-      keyString.push(keyCode)
+
+const STORAGE_KEY = 'dx-editor-shortcuts'
+
+function readPreferences(): Record<string, string> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      return Object.fromEntries(Object.entries(saved).filter(([, value]) => typeof value === 'string')) as Record<string, string>
     }
-  }
-  return keyString.join('+')
+  } catch { /* Browser storage may be inaccessible even when checking its existence. */ }
+  return {}
 }
 
 export default class KeybordManager {
-  hotkeys!: Hotkeys
-  // [key: string]: any
-  KeybordMap = new Map<string, CommandMap>() // 存放所有的命令
+  hotkeys: Hotkeys
+  readonly KeybordMap = new Map<string, CommandMap>()
+  private defaults = new Map<string, string[]>()
+  private preferences = readPreferences()
+  private actions = new Map<string, CommandMap>()
+  private version = 0
+  private subscribers = new Set<() => void>()
 
   constructor(private editor: EditorView) {
-    // 监听键盘事件
-    this.listen()
-    // 注册默认快捷键
-    this.initKeybord()
+    this.hotkeys = new Hotkeys(editor)
+    this.register({ name: '全选', keyboard: 'ctrl+a', action: this.hotkeys.selectAll })
+    this.register({ name: '组合', keyboard: 'ctrl+g', action: () => groupSelection(this.editor) })
+    this.register({ name: '取消组合', keyboard: 'ctrl+shift+g', action: () => ungroupSelection(this.editor) })
+    this.editor.addEventListener(KeyEvent.HOLD, this.onKeydown)
   }
-  /** 注册默认快捷键 */
-  initKeybord() {
-    const hotkeys = new Hotkeys(this.editor)
-    // 全选
-    this.register({
-      name: '全选',
-      keyboard: ['ctrl+a'],
-      action: hotkeys.selectAll
-    })
 
-    this.hotkeys = hotkeys
+  subscribe = (listener: () => void) => {
+    this.subscribers.add(listener)
+    return () => { this.subscribers.delete(listener) }
   }
-  /** 注册快捷键 */
+  getVersion = () => this.version
+
   register(command: CommandMap) {
-    const name = command.name
-    if (this.KeybordMap.has(name)) {
-      throw new Error(`快捷键命令 ${name} 已经被使用过，请换一个名称`)
+    const { name, keyboard } = command
+    if (this.KeybordMap.has(name)) throw new Error(`命令「${commandLabel(name)}」已注册`)
+    const keys = normalizeShortcuts(Array.isArray(keyboard) ? keyboard.join(',') : keyboard)
+    for (const existing of this.defaults.values()) {
+      if (keys.some(key => existing.includes(key))) throw new Error(`命令「${commandLabel(name)}」的默认快捷键冲突`)
     }
-    if (typeof localStorage !== 'undefined') {
-      try {
-        const saved = JSON.parse(localStorage.getItem('dx-editor-shortcuts') || '{}')
-        if (typeof saved[command.name] === 'string') command.keyboard = saved[command.name]
-      } catch { /* Ignore invalid local preferences. */ }
+    this.defaults.set(name, keys)
+    this.KeybordMap.set(name, { ...command })
+    this.refresh()
+  }
+
+  unRegister(name: string) {
+    if (!this.KeybordMap.delete(name)) return
+    this.defaults.delete(name)
+    this.refresh()
+  }
+
+  private refresh() {
+    // Recompute as commands mount. Restoring one default can expose a second
+    // conflict, so discard conflicting overrides until only unique chords remain.
+    const candidates = { ...this.preferences }
+    let checked = checkShortcuts(this.defaults, candidates)
+    while (Object.keys(checked.errors).length) {
+      for (const name of Object.keys(checked.errors)) delete candidates[name]
+      checked = checkShortcuts(this.defaults, candidates)
     }
-    this.KeybordMap.set(command.name, command)
-    // this[command.name] = command.execute
+    this.actions.clear()
+    for (const [name, keys] of checked.keys) {
+      const command = this.KeybordMap.get(name)!
+      command.keyboard = keys.length === 1 ? keys[0] : keys.slice()
+      keys.forEach(key => this.actions.set(key, command))
+    }
+    this.version++
+    this.subscribers.forEach(listener => listener())
+  }
+
+  getShortcuts(): ShortcutEntry[] {
+    return Array.from(this.KeybordMap.values(), ({ name, keyboard }) => ({
+      name, label: commandLabel(name),
+      value: Array.isArray(keyboard) ? keyboard.join(', ') : keyboard,
+      defaultValue: this.defaults.get(name)!.join(', ')
+    }))
+  }
+
+  hint(name: string) {
+    const keys = this.KeybordMap.get(name)?.keyboard
+    return keys ? shortcutHint(Array.isArray(keys) ? keys : [keys]) : ''
+  }
+
+  validateShortcuts(values: Record<string, string>) {
+    return checkShortcuts(this.defaults, values).errors
+  }
+
+  saveShortcuts(values: Record<string, string>) {
+    const { keys, errors } = checkShortcuts(this.defaults, values)
+    const error = Object.values(errors)[0]
+    if (error) throw new Error(error)
+    const next: Record<string, string> = Object.create(null)
+    for (const [name, shortcuts] of keys) {
+      const value = shortcuts.join(', ')
+      if (value !== this.defaults.get(name)!.join(', ')) next[name] = value
+    }
+    const raw = JSON.stringify(next)
+    if (raw === JSON.stringify(this.preferences)) return
+    try {
+      if (Object.keys(next).length) localStorage.setItem(STORAGE_KEY, raw)
+      else localStorage.removeItem(STORAGE_KEY)
+    } catch {
+      throw new Error('无法保存快捷键，请检查浏览器存储权限和可用空间')
+    }
+    this.preferences = next
+    this.refresh()
   }
 
   setShortcut(name: string, keyboard: string) {
-    const command = this.KeybordMap.get(name)
-    if (!command) throw new Error('快捷键命令不存在')
-    const value = keyboard.trim().toLocaleLowerCase().replace(/\s+/g, '')
-    if (!value) throw new Error('快捷键不能为空')
-    for (const other of this.KeybordMap.values()) {
-      if (other === command) continue
-      const keys = Array.isArray(other.keyboard) ? other.keyboard : [other.keyboard]
-      if (keys.includes(value)) throw new Error(`快捷键已被“${other.name}”使用`)
-    }
-    command.keyboard = value
-    if (typeof localStorage !== 'undefined') {
-      let saved: Record<string, string> = {}
-      try { saved = JSON.parse(localStorage.getItem('dx-editor-shortcuts') || '{}') } catch { /* Ignore invalid local preferences. */ }
-      saved[name] = value
-      localStorage.setItem('dx-editor-shortcuts', JSON.stringify(saved))
-    }
-  }
-
-  /** 取消注册 */
-  unRegister(name: string) {
-    this.KeybordMap.delete(name)
+    if (!this.KeybordMap.has(name)) throw new Error('快捷键命令不存在')
+    const values = Object.fromEntries(this.getShortcuts().map(entry => [entry.name, entry.value]))
+    this.saveShortcuts({ ...values, [name]: keyboard })
   }
 
   onKeydown = (event: KeyEvent) => {
-    const target = event.origin?.target as HTMLElement | null
-    if (
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement ||
-      target?.isContentEditable
-    ) {
-      return
-    }
-    if(this.editor.selector.editing) return
-
-    const keyNames = getkeyName(event.origin as IKeyboardEvent)
-
-    // console.log('event',keyNames);
-
-    // 执行对应键盘命令
-    this.KeybordMap.forEach(({ keyboard, action }) => {
-      if (!keyboard) {
-        return
-      }
-      const keys = Array.isArray(keyboard) ? keyboard : [keyboard]
-      if (keys.indexOf(keyNames) > -1) {
-        event.origin?.stopPropagation()
-        event.origin?.preventDefault()
-        action(event.origin as KeyboardEvent, this.editor)
-      }
-    })
+    const origin = event.origin as KeyboardEvent
+    const target = origin?.target as HTMLElement | null
+    if (!origin || origin.isComposing || origin.defaultPrevented || this.editor.selector.editing ||
+      target?.isContentEditable || (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
+    const command = this.actions.get(getkeyName(origin))
+    if (!command) return
+    origin.stopPropagation()
+    origin.preventDefault()
+    command.action(origin, this.editor)
   }
 
-  // 初始化事件
-  listen() {
-    this.editor.addEventListener(KeyEvent.HOLD, this.onKeydown)
-  }
-  // 销毁事件
   destroy() {
     this.editor.removeEventListener(KeyEvent.HOLD, this.onKeydown)
+    this.subscribers.clear()
   }
 }

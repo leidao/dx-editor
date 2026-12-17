@@ -8,16 +8,16 @@
 import { IEvent } from '@/dxCanvas/event'
 import { PointerEvent, DragEvent } from './index'
 import { Object2D } from '@/dxCanvas'
-import { Queue } from '../history/historyManager'
 type Type =
   'hover' | 'hoverLeave' | 'hoverEnter' | 'select' | 'unselect' |
   'add' | 'update' | 'remove' | 'before_paste' | 'paste' | 'shear' | 'copy' |
   'openInnerEdit' | 'closeInnerEdit' | 'drag' | 'end' | 'start' |
-  'redo' | 'undo' | 'reset' | 'find' | 'save'
+  'redo' | 'undo' | 'reset' | 'find' | 'save' | 'editTable'
 
 export class EditorEvent extends IEvent {
 
   static SELECT = 'editor.select'
+  static SELECTION_CHANGE = 'editor.selection_change'
   static HOVER = 'editor.hover'
 
   static ADD = 'editor.add'
@@ -36,10 +36,21 @@ export class EditorEvent extends IEvent {
 
   static HISTORY_CHANGE = 'editor.history_change'
   static FIND = 'editor.find'
+  static EDIT_TABLE = 'editor.editTable'
   static SAVE = 'editor.save'
+  static SAVED = 'editor.saved'
+  static VIEW_CHANGE = 'editor.view_change'
 
   cancel?: boolean
-  constructor(type: Type, data: { target?: Object2D | Object2D[], origin?: PointerEvent | DragEvent | null, cancel?: boolean } = {}) {
+  cell?: { row: number, col: number }
+  /** The validated document for this committed edit, shared with draft storage. */
+  snapshot?: string
+  historyGroup?: symbol
+  historyLabel?: string
+  constructor(type: Type, data: {
+    target?: Object2D | Object2D[], origin?: PointerEvent | DragEvent | null, cancel?: boolean,
+    cell?: EditorEvent['cell'], historyGroup?: symbol, historyLabel?: string
+  } = {}) {
     super(type)
     Object.assign(this, data)
   }

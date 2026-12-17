@@ -11,11 +11,13 @@ import { getClosestTimesVal } from '@/dxEditor/utils'
 import globalConfig from '@/dxEditor/config'
 import { IPointerEvent, Line } from '@/dxCanvas'
 import { EditorEvent, KeyEvent, PointerEvent } from '@/dxEditor/event'
+import { hasRoom } from '../design'
 /** 绘制母线 */
 export default class ToolDrawBusbar extends ToolBase {
   readonly = 'm'
   readonly type = 'drawBusbar'
   busbar: Line | null = null
+  get pending() { return !!this.busbar }
 
   constructor(editor: EditorView) {
     super(editor)
@@ -25,36 +27,42 @@ export default class ToolDrawBusbar extends ToolBase {
     const { clientX, clientY } = event.origin as IPointerEvent
     const pagePoint = this.editor.tree.getWorldByClient(clientX, clientY)
     // 获取网格的倍数坐标
-    let x = getClosestTimesVal(pagePoint.x, globalConfig.moveSize)
-    let y = getClosestTimesVal(pagePoint.y, globalConfig.moveSize)
+    const x = getClosestTimesVal(pagePoint.x, globalConfig.moveSize)
+    const y = getClosestTimesVal(pagePoint.y, globalConfig.moveSize)
     if (!this.busbar) {
+      if (!hasRoom(this.editor)) return
       this.busbar = new Line({
         position: [x, y],
         name: '母线',
         points: [[0, 0]],
         style: {
-          lineWidth: 2,
+          lineWidth: 6,
           lineCap: 'round',
           lineJoin: 'round',
-          strokeStyle: '#008800',
+          strokeStyle: '#2364BE',
         },
         hoverStyle: {
-          strokeStyle: '#ff0000',
+          strokeStyle: '#1767DD',
         },
         selectStyle: {
-          strokeStyle: '#ff0000',
+          strokeStyle: '#1767DD',
         },
         userData: {
+          role: 'busbar',
           // 记录真实page点位坐标
           _points: [{ x, y }],
-          _movePoints: [],
+          _movePoints: [{ x, y }],
         },
       })
       this.editor.tree.add(this.busbar)
+      this.pointsChanged()
     } else {
+      if (x === this.busbar.position.x && y === this.busbar.position.y) return
+      this.onMove(event)
       this.busbar.userData._points = this.busbar.userData._movePoints.slice()
+      const finished = this.busbar
       this.busbar = null
-      this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add'))
+      this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: finished }))
     }
   }
   onMove = (event: PointerEvent) => {
@@ -62,8 +70,8 @@ export default class ToolDrawBusbar extends ToolBase {
       // 获取world坐标
       const { clientX, clientY } = event.origin as IPointerEvent
       const pagePoint = this.editor.tree.getWorldByClient(clientX, clientY)
-      let x = getClosestTimesVal(pagePoint.x, globalConfig.moveSize)
-      let y = getClosestTimesVal(pagePoint.y, globalConfig.moveSize)
+      const x = getClosestTimesVal(pagePoint.x, globalConfig.moveSize)
+      const y = getClosestTimesVal(pagePoint.y, globalConfig.moveSize)
       // diffX > diffY 判断导线方向
       this.busbar.userData._movePoints = this.busbar.userData._points.concat({ x, y })
       // 根据_points点位减去x/y坐标得到points
@@ -81,6 +89,7 @@ export default class ToolDrawBusbar extends ToolBase {
           this.editor.tree.remove(this.busbar)
           this.busbar = null
           this.editor.tree.render()
+          this.pointsChanged()
         } else {
           this.editor.tool.setActiveTool('operationGraph')
         }
@@ -102,6 +111,7 @@ export default class ToolDrawBusbar extends ToolBase {
     if (this.busbar) {
       this.editor.tree.remove(this.busbar)
       this.busbar = null
+      this.editor.tree.render()
     }
     this.editor.selector.hittable = true
     this.editor.guideline.visible = false

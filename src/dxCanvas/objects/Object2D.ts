@@ -5,7 +5,7 @@ import { Matrix3 } from "../math/Matrix3";
 import { Vector2 } from "../math/Vector2";
 import { Group } from "./Group";
 import { Bounds } from "../math";
-import { crtPath, crtPathByMatrix } from "./ObjectUtils";
+import { crtPath } from "./ObjectUtils";
 import { BasicStyle, BasicStyleType } from "../style";
 
 
@@ -159,22 +159,14 @@ abstract class Object2D extends EventDispatcher {
     }
   }
   /** 应用样式 */
-  applyStyle(ctx: CanvasRenderingContext2D) {
+  applyStyle(ctx: CanvasRenderingContext2D): this['_style'] {
     const { style, hoverStyle, selectStyle, state, _style } = this
-    switch (state) {
-      case 'hoverEnter':
-        _style.setOption({...style,...hoverStyle})
-        break;
-      case 'select':
-        _style.setOption({...style,...selectStyle})
-        break;
-      case 'hoverLeave':
-      case 'none':
-      default:
-        _style.setOption(style)
-        break;
-    }
-    _style.apply(ctx)
+    _style.setOption(style)
+    // Hover and selection affect only this draw, never the measured design style.
+    const override = state === 'hoverEnter' ? hoverStyle : state === 'select' ? selectStyle : undefined
+    const paint = override && Object.keys(override).length ? Object.assign(Object.create(_style), override) : _style
+    paint.apply(ctx)
+    return paint
   }
 
   /* 先变换(缩放+旋转)后位移 */
@@ -237,7 +229,7 @@ abstract class Object2D extends EventDispatcher {
     ctx.restore()
   }
   /* 绘制图像边界 */
-  crtPath(ctx: CanvasRenderingContext2D, matrix = this.pvmMatrix) {
+  crtPath(ctx: CanvasRenderingContext2D, _matrix = this.pvmMatrix) {
     // this.computeBoundsBox()
     const {
       bounds: {
@@ -262,7 +254,7 @@ abstract class Object2D extends EventDispatcher {
   abstract drawShape(ctx: CanvasRenderingContext2D): void
 
   /** 计算包围盒 */
-  public computeBoundsBox(updateParentBoundsBox?: boolean) { }
+  public computeBoundsBox(_updateParentBoundsBox?: boolean) { }
   /** 数据转换 */
   toJSON() {
     const object: IObject = {};

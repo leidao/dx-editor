@@ -5,7 +5,6 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-10-30 16:22:01
  */
-import { isFunction } from 'lodash'
 
 import { Matrix3 } from '../math/Matrix3'
 import { Vector2 } from '../math/Vector2'

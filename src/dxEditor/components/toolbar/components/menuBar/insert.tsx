@@ -6,88 +6,45 @@
  * @LastEditTime: 2024-10-31 09:43:14
  */
 
-import { Button, Divider, Dropdown, MenuProps, Popover, Tooltip } from 'antd'
-import { useContext, useEffect, useState } from 'react'
-
+import { Button, Popover } from 'antd'
+import { useContext } from 'react'
 import EditorContext from '@/dxEditor/context'
+import { useCommandMenu, useShortcutHint } from '../../useShortcuts'
+import { drawingTools, startPlacement } from '../../drawingTools'
+import 导线 from '../../icons/导线.svg?react'
+import 母线 from '../../icons/母线.svg?react'
+import 连接点 from '../../icons/连接点.svg?react'
+import 按钮 from '../../icons/按钮.svg?react'
 
-import 文字 from '@/dxEditor/components/toolbar/icons/文字.svg?react'
-import 导线 from '@/dxEditor/components/toolbar/icons/导线.svg?react'
-import 母线 from '@/dxEditor/components/toolbar/icons/母线.svg?react'
-import 按钮 from '@/dxEditor/components/toolbar/icons/按钮.svg?react'
-import 矩形 from '@/dxEditor/components/toolbar/icons/矩形.svg?react'
-import 圆 from '@/dxEditor/components/toolbar/icons/圆.svg?react'
-import 椭圆 from '@/dxEditor/components/toolbar/icons/椭圆.svg?react'
+const electrical = [
+  { name: '导线', icon: 导线, type: 'drawWire' },
+  { name: '母线', icon: 母线, type: 'drawBusbar' },
+  { name: '连接点', icon: 连接点, type: 'placeJunction' }
+]
 
-const Insert = () => {
+export default function Insert() {
   const editor = useContext(EditorContext)
-  const [open, setOpen] = useState(false);
-  const [menus, setMenus] = useState<any[]>([])
-  useEffect(() => {
-    if (!editor) return
-    const menus = [
-      {
-        name: '文本',
-        tip: 'T',
-        icon: 文字,
-        action:  () => editor.tool.setActiveTool('drawText')
-      },
-      {
-        name: '导线',
-        tip: 'L',
-        icon: 导线,
-        action:  () => editor.tool.setActiveTool('drawWire')
-      },
-      {
-        name: '母线',
-        tip: 'M',
-        icon: 母线,
-        action:  () => editor.tool.setActiveTool('drawBusbar')
-      },
-      {
-        name: '按钮',
-        tip: 'B',
-        icon: 按钮,
-        action:  () =>  editor.tool.setActiveTool('drawBtn')
-      },
-      {
-        name: '矩形',
-        tip: 'R',
-        icon: 矩形,
-        action: () => editor.tool.setActiveTool('drawRect')
-      },
-      { name: '圆', tip: 'C', icon: 圆, action: () => editor.tool.setActiveTool('drawCircle') },
-      { name: '椭圆', tip: 'E', icon: 椭圆, action: () => editor.tool.setActiveTool('drawEllipse') },
-    ];
-    setMenus(menus)
-  }, [editor])
-
-  
-  return (
-    <Popover
-      trigger="click"
-      open={open}
-      onOpenChange={(newOpen)=>setOpen(newOpen)}
-      placement="bottomLeft"
-      overlayStyle={{ minWidth: '188px' }}
-      overlayInnerStyle={{ padding: '4px' }}
-      arrow={false}
-      content={menus?.map((menu, index) => {
-        return menu.type === 'divider' ?
-          <Divider className='my-2px' key={index}/> :
-          <button type="button" key={index} disabled={menu.disabled}
-            className='w-100% flex items-center text-left hover:bg-#f5f5f5 p-6px rounded-6px border-0 bg-transparent' onClick={() => {
-            menu.action()
-            setOpen(false);
-          }} style={{ cursor: menu.disabled ? 'not-allowed' : 'pointer' }}>
-            <menu.icon style={{ fill: menu.disabled ? '#ccc' : '#000' }} />
-            <span className='text-12px ml-14px flex-1' style={{ color: menu.disabled ? '#ccc' : '#000' }}>{menu.name}</span>
-            <span className='text-12px' style={{ color: menu.disabled ? '#ccc' : '#000' }}>{menu.tip}</span>
-          </button>
-      })}>
-      <Button type="text">放置</Button>
-    </Popover>
-  )
+  const hint = useShortcutHint(editor)
+  const [open, setOpen] = useCommandMenu()
+  const sections = [
+    { name: '电气接线', items: electrical },
+    { name: '手动绘图', items: [...drawingTools, { name: '按钮', icon: 按钮, type: 'drawBtn' }] }
+  ]
+  return <Popover trigger="click" open={open} onOpenChange={setOpen} placement="bottom"
+    overlayInnerStyle={{ padding: 0 }} arrow={false}
+    content={<div className="dx-insert-menu">
+      {sections.map(section => <section key={section.name}>
+        <h4>{section.name}</h4>
+        {section.items.map(item => <button type="button" key={item.name} onClick={() => {
+          if (!editor) return
+          startPlacement(editor, item.type)
+          setOpen(false)
+        }}>
+          <item.icon />
+          <span>{item.name}</span><small aria-hidden="true">{hint(item.name)}</small>
+        </button>)}
+      </section>)}
+    </div>}>
+    <Button type="text">放置</Button>
+  </Popover>
 }
-
-export default Insert

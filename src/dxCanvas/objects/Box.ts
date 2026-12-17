@@ -6,12 +6,56 @@
  * @LastEditTime: 2024-11-06 09:41:31
  */
 
-import { IObject, Object2D, Object2DType } from './Object2D'
-import { Line, LineType } from './Line'
-import { StandStyle, StandStyleType, TextStyle, TextStyleType } from '../style'
-import { generateUUID, Vector2 } from '../math'
+import { IObject, Object2DType, type Object2D } from './Object2D'
+import { StandStyleType, TextStyle, TextStyleType } from '../style'
+import { Bounds, generateUUID, type Matrix3, Vector2 } from '../math'
 import { Creator } from '../utils'
-import { Group } from '.'
+import { Group } from './Group'
+import { Text, alignRatio, baselineRatio } from './Text'
+import { Rect } from './rect'
+import { Ellipse } from './Ellipse'
+import { Img } from './Img'
+import { Line } from './Line'
+
+function includeRect(bounds: Bounds, matrix: Matrix3, x: number, y: number, w: number, h: number) {
+  bounds.expand(
+    new Vector2(x, y).applyMatrix3(matrix),
+    new Vector2(x + w, y).applyMatrix3(matrix),
+    new Vector2(x, y + h).applyMatrix3(matrix),
+    new Vector2(x + w, y + h).applyMatrix3(matrix)
+  )
+}
+
+// A rotated world's axis-aligned extent cannot recover the child's original corners.
+// Accumulate geometry in the label's own axes, stopping at nested label frames.
+function includeContent(frame: Bounds, child: Object2D, matrix: Matrix3) {
+  if (child.bounds.minX > child.bounds.maxX) return
+  if (child instanceof Box) {
+    const local = child.localBounds
+    includeRect(frame, matrix, local.minX, local.minY, local.width, local.height)
+  } else if (child instanceof Group) {
+    for (const nested of child.children) includeContent(frame, nested, matrix.clone().multiply(nested.matrix))
+  } else if (child instanceof Text) {
+    const { size, offset, _style } = child
+    includeRect(frame, matrix, offset.x + size.x * alignRatio[_style.textAlign],
+      offset.y + size.y * baselineRatio[_style.textBaseline], size.x, size.y)
+  } else if (child instanceof Rect) {
+    includeRect(frame, matrix, 0, 0, child.width, child.height)
+  } else if (child instanceof Ellipse) {
+    includeRect(frame, matrix, -child.width / 2, -child.height / 2, child.width, child.height)
+  } else if (child instanceof Img) {
+    includeRect(frame, matrix, child.offset.x, child.offset.y, child.size.x, child.size.y)
+  } else if (child instanceof Line) {
+    for (const [x, y] of child.getPoints()) frame.expand(new Vector2(x, y).applyMatrix3(matrix))
+  }
+}
+
+/** Measure in the parent's axes, even beneath rotated, non-uniform scales. */
+export function boundsInParent(node: Object2D) {
+  const frame = new Bounds()
+  includeContent(frame, node, node.matrix)
+  return frame
+}
 
 export type BoxType = Object2DType & {
   style?: StandStyleType
@@ -24,8 +68,7 @@ export type BoxType = Object2DType & {
 
 export class Box extends Group {
   name = '矩形'
-  width = 0
-  height = 0
+  readonly localBounds = new Bounds()
   padding = [0, 0]
   cornerRadius = 0
   _style: TextStyle = new TextStyle();
@@ -54,13 +97,16 @@ export class Box extends Group {
 
 
 
+  private get radius() {
+    return Math.max(0, Math.min(this.cornerRadius, this.localBounds.width / 2, this.localBounds.height / 2))
+  }
+
   /* 绘图 */
   drawShape(ctx: CanvasRenderingContext2D) {
-    const { _style, children, cornerRadius } = this
-    // 应用样式
-    this.applyStyle(ctx)
-    const { width, height } = this.bounds
-    const x = -width/2, y = -height/2
+    const { minX: x, minY: y, width, height } = this.localBounds
+    if (!Number.isFinite(width) || !Number.isFinite(height)) return
+    const { children, radius: cornerRadius } = this
+    const _style = this.applyStyle(ctx)
     ctx.beginPath();
     ctx.moveTo(x + cornerRadius, y); // 移动到左上角
     ctx.lineTo(x + width - cornerRadius, y); // 画线到右上角
@@ -83,43 +129,61 @@ export class Box extends Group {
     }
   }
 
-  /** 获取包围盒数据 */
-  computeBoundsBox = (updateChildBoundsBox = false) => {
-    const { children, bounds, padding: [w, h] } = this
+  protected override mergeChildBounds() {
+    const { bounds, localBounds: local, padding: [w, h] } = this
+    const matrix = this.worldMatrix
+    const [a, b, , c, d] = matrix.elements
+    local.clear()
+    if (!b && !c && a && d) {
+      // For axis-aligned labels reuse the batched group union, even with reflections.
+      super.mergeChildBounds()
+      if (bounds.minX > bounds.maxX) return
+      bounds.min.x -= w / 2
+      bounds.min.y -= h / 2
+      bounds.max.x += w / 2
+      bounds.max.y += h / 2
+      const inverse = matrix.clone().invert()
+      local.expand(bounds.min.clone().applyMatrix3(inverse), bounds.max.clone().applyMatrix3(inverse))
+      return
+    }
+
+    for (const child of this.children) includeContent(local, child, child.matrix)
     bounds.clear()
-    children.forEach(object => {
-      updateChildBoundsBox && object.computeBoundsBox(object instanceof Group)
-      bounds.expand(object.bounds.min, object.bounds.max)
-    })
-    bounds.min.x -= w / 2
-    bounds.min.y -= h / 2
-    bounds.max.x += w / 2
-    bounds.max.y += h / 2
-    this.parent?.computeBoundsBox()
+    if (local.minX > local.maxX) return
+    // Padding was stored in drawing units. Do not multiply it by the parent scale again.
+    const dx = w / (2 * (Math.hypot(a, b) || 1))
+    const dy = h / (2 * (Math.hypot(c, d) || 1))
+    local.min.x -= dx
+    local.min.y -= dy
+    local.max.x += dx
+    local.max.y += dy
+    includeRect(bounds, matrix, local.minX, local.minY, local.width, local.height)
   }
 
-  /** 点位是否在图形中 */
   isPointInGraph(point: Vector2) {
-    const isPointInBounds = this.isPointInBounds(point)
-    return isPointInBounds ? this : false
+    if (!this.isPointInBounds(point)) return false
+    const matrix = this.worldMatrix
+    if (!matrix.determinant()) return false
+    const local = point.clone().applyMatrix3(matrix.invert())
+    const frame = this.localBounds
+    if (!frame.hitPoint(local)) return false
+    const r = this.radius
+    if (r === 0) return this
+    const dx = Math.max(Math.abs(local.x - frame.x) - frame.width / 2 + r, 0)
+    const dy = Math.max(Math.abs(local.y - frame.y) - frame.height / 2 + r, 0)
+    return dx * dx + dy * dy <= r * r ? this : false
   }
 
-  toJSON() {
-    const object = super.toJSON();
-    object.padding = this.padding
+  protected override groupData() {
+    const object = super.groupData()
+    object.padding = [...this.padding]
     object.cornerRadius = this.cornerRadius
-    object.children = this.children.map(item => item.toJSON())
     return object
   }
 
   clone(): Box {
-    const data = this.toJSON()
-    data.uuid = generateUUID()
-    data.children = this.children.map(item => item.clone())
-    const box = new Box(data)
-    box.children = []
-    box.add(...data.children)
-    return box
+    const box = new Box({ ...this.groupData(), uuid: generateUUID() })
+    return box.add(...this.children.map(item => item.clone()))
   }
   static one(data: IObject): Box {
     const box = new Box(data)

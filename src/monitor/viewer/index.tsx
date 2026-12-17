@@ -1,0 +1,108 @@
+import { useRef, useState } from 'react'
+import { AlertOutlined, ArrowRightOutlined, FileAddOutlined, SafetyOutlined } from '@ant-design/icons'
+import { fileProblem, readDrawingFile } from '../openFile'
+import { stationExample } from '../example'
+import type { Drawing } from '../model'
+import Preview from '../preview'
+import stationDiagram from './station.svg'
+import renewableDiagram from './renewable.svg'
+import './viewer.scss'
+
+export default function Viewer() {
+  const input = useRef<HTMLInputElement>(null)
+  const [drawing, setDrawing] = useState<Drawing>()
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [dragging, setDragging] = useState(false)
+
+  async function openRenewable() {
+    setError('')
+    setLoading(true)
+    try {
+      const { renewableStation } = await import('../renewableStation')
+      setDrawing(renewableStation())
+    } catch (cause) {
+      setError('无法打开光储充示例，' + fileProblem(cause))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const open = async (files: FileList | null) => {
+    if (!files?.length || loading || drawing) return
+    if (files.length !== 1) return setError('请每次打开一个工程文件')
+    const file = files[0]
+    setError('')
+    setLoading(true)
+    try {
+      setDrawing(await readDrawingFile(file))
+    } catch (cause) {
+      setError('打开失败，' + fileProblem(cause))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return <div className="dx-viewer" onDragOver={event => {
+    event.preventDefault()
+    if (!drawing && !loading && event.dataTransfer.types.includes('Files')) setDragging(true)
+  }} onDragLeave={event => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+  }} onDrop={event => {
+    event.preventDefault()
+    setDragging(false)
+    void open(event.dataTransfer.files)
+  }}>
+    {drawing ? <Preview drawing={drawing} onExit={() => setDrawing(undefined)} exitLabel="返回选图" /> : <>
+      <header>
+        <img src={import.meta.env.BASE_URL + 'dx.svg'} alt="" width="32" height="32" />
+        <strong>DX 运行查看器</strong>
+        <span>只读模式</span>
+      </header>
+      <main>
+        <h1>选择运行工程</h1>
+        <p>打开单线图，查看实时测点、趋势和告警。</p>
+        <div className="dx-viewer-choices">
+          <section className={'dx-viewer-drop' + (dragging ? ' is-dragging' : '')} aria-busy={loading}>
+            <FileAddOutlined aria-hidden />
+            <h2>{dragging ? '松开以打开工程' : '将工程文件拖到这里'}</h2>
+            <p>支持 DX 工程和旧版图纸 · JSON · 最大 16 MiB</p>
+            <input ref={input} type="file" hidden accept="application/json,.json" onChange={event => {
+              void open(event.target.files)
+              event.target.value = ''
+            }} />
+            <button type="button" autoFocus disabled={loading} onClick={() => input.current?.click()}>
+              {loading ? '正在读取…' : '打开工程文件'}
+            </button>
+          </section>
+          <section className="dx-viewer-example">
+            <img alt="双进线分段母线与四路馈线示意图" src={stationDiagram} />
+            <div>
+              <h2>东港配电室 <span>本地模拟</span></h2>
+              <p>10 kV · 双进线、母联与四路馈线</p>
+              <button type="button" disabled={loading}
+                onClick={() => { setError(''); setDrawing(stationExample()) }}>
+                运行东港示例 <ArrowRightOutlined aria-hidden />
+              </button>
+            </div>
+          </section>
+          <section className="dx-viewer-example">
+            <img alt="低压母线、风电、光伏、储能和充电支路" src={renewableDiagram} />
+            <div>
+              <h2>云岚光储充站 <span>本地模拟</span></h2>
+              <p>0.4 kV · 双向功率与开关分合</p>
+              <button type="button" disabled={loading} onClick={openRenewable}>
+                运行光储充示例 <ArrowRightOutlined aria-hidden />
+              </button>
+            </div>
+          </section>
+        </div>
+        {error && <p role="alert"><AlertOutlined aria-hidden /> {error}</p>}
+        <aside>
+          <SafetyOutlined aria-hidden />
+          <span>工程只在本机读取。外部数据源需逐一确认后才会连接。退出运行会断开连接并清空本次记录。</span>
+        </aside>
+      </main>
+    </>}
+  </div>
+}

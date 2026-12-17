@@ -7,10 +7,10 @@
  */
 
 
-import { ChildEvent, IEventListenerId } from "../event";
+import { ChildEvent } from "../event";
 import { generateUUID, Vector2 } from "../math";
 import { TextStyle } from "../style";
-import { copyPrimitive, Creator } from "../utils";
+import { Creator } from "../utils";
 import { IObject, Object2D } from "./Object2D";
 import { TextType } from "./Text";
 
@@ -33,15 +33,18 @@ class Group extends Object2D {
 
   /* 添加元素 */
   add(...objs: Object2D[]) {
+    if (objs.includes(this)) return this
+    const previousParents = new Set<Group>()
     for (const obj of objs) {
-      if (obj === this) {
-        return this
-      }
-      obj.parent && obj.parent.remove(obj)
+      obj.parent?.removeChildren([obj], previousParents)
       obj.parent = this
       this.children.push(obj)
-      obj.computeBoundsBox()
     }
+    // 挂接后世界矩阵才确定，包括已有子树中的图形。
+    this.updateChildBounds(objs)
+    previousParents.delete(this)
+    for (const parent of previousParents) parent.computeBoundsBox()
+    this.computeBoundsBox()
     this.sort()
     this.dispatchEvent(ChildEvent.ADD, new ChildEvent('add', { target: this, value: objs }))
     return this
@@ -49,19 +52,29 @@ class Group extends Object2D {
 
   /* 删除元素 */
   remove(...objs: Object2D[]) {
+    return this.removeChildren(objs)
+  }
+
+  // 递归移除和批量换组仍逐次发事件，仅合并受影响父组的边界更新。
+  private removeChildren(objs: Object2D[], pending?: Set<Group>) {
     const { children } = this
+    const changed = pending ?? new Set<Group>()
     for (const obj of objs) {
       const index = children.indexOf(obj)
       if (index !== -1) {
         obj.parent = undefined
         this.children.splice(index, 1)
+        changed.add(this)
       } else {
         for (const child of children) {
           if (child instanceof Group) {
-            child.remove(obj)
+            child.removeChildren([obj], changed)
           }
         }
       }
+    }
+    if (!pending) {
+      for (const parent of changed) parent.computeBoundsBox()
     }
     this.dispatchEvent(ChildEvent.REMOVE, new ChildEvent('remove', { target: this, value: objs }))
     return this
@@ -72,8 +85,10 @@ class Group extends Object2D {
     for (const obj of this.children) {
       obj.parent = undefined
     }
-    this.dispatchEvent(ChildEvent.REMOVE, new ChildEvent('remove', { target: this, value: this.children.slice() }))
+    const removed = this.children.slice()
     this.children = []
+    this.computeBoundsBox()
+    this.dispatchEvent(ChildEvent.REMOVE, new ChildEvent('remove', { target: this, value: removed }))
     return this
   }
 
@@ -139,7 +154,7 @@ class Group extends Object2D {
         continue
       }
       if (child instanceof Group) {
-        child.traverse(callback)
+        child.traverseVisible(callback)
       } else {
         callback(child)
       }
@@ -157,41 +172,62 @@ class Group extends Object2D {
     }
   }
 
-  computeBoundsBox = (updateChildBoundsBox = false) => {
+  private updatingChildren = false
+  private updateChildBounds(children: Object2D[]) {
+    this.updatingChildren = true
+    try {
+      // 叶子传 false 阻止向上更新，组传 true 递归刷新子树。
+      for (const child of children) child.computeBoundsBox(child instanceof Group)
+    } finally {
+      this.updatingChildren = false
+    }
+  }
+
+  protected mergeChildBounds() {
     const { children, bounds } = this
     bounds.clear()
-    children.forEach(object => {
-      updateChildBoundsBox && object.computeBoundsBox(object instanceof Group)
-      bounds.expand(object.bounds.min, object.bounds.max)
-    })
-    this.parent?.computeBoundsBox()
+    for (const { bounds: child } of children) {
+      // 空组的 min/max 为正负无穷，不能作为两个端点合入父组。
+      bounds.include(child)
+    }
+  }
+
+  computeBoundsBox = (updateChildBoundsBox = false) => {
+    if (this.updatingChildren) return
+    if (updateChildBoundsBox) this.updateChildBounds(this.children)
+    // 等整批子树更新完成，将包含 Box 内边距的最终边界向上传播一次。
+    this.mergeChildBounds()
+    if (this.parent && !this.parent.updatingChildren) this.parent.computeBoundsBox()
   }
 
   /** 点位是否在图形中 */
   isPointInGraph(mp: Vector2) {
-    if (!this.visible) return false
+    if (!this.visible || this.locked || !this.hittable) return false
     const { children, hitChildren } = this
-    for (let obj of [...children].reverse()) {
-      if (!obj.visible) continue
+    for (const obj of [...children].reverse()) {
+      if (!obj.visible || obj.locked || !obj.hittable) continue
       const child = obj.isPointInGraph(mp)
-      if (child) return hitChildren ? child : obj
+      if (child) return hitChildren ? child : this
     }
     return false
   }
 
-  toJSON() {
+  // Snapshot only this container. Cloning and serialization each traverse
+  // children once, including for a Box nested inside another Box.
+  protected groupData() {
     const object = super.toJSON();
+    if (!this.hitChildren) object.hitChildren = false
+    return object
+  }
+
+  toJSON() {
+    const object = this.groupData()
     object.children = this.children.map(item => item.toJSON())
     return object
   }
   clone(): Group {
-    const data = this.toJSON()
-    data.uuid = generateUUID()
-    data.children = this.children.map(item => item.clone())
-    const group = new Group(data)
-    group.children = []
-    group.add(...data.children)
-    return group
+    const group = new Group({ ...this.groupData(), uuid: generateUUID() })
+    return group.add(...this.children.map(item => item.clone()))
   }
   static one(data: IObject): Group {
     const group = new Group(data)
@@ -209,4 +245,5 @@ class Group extends Object2D {
 
 
 }
+Creator.register(Group)
 export { Group }

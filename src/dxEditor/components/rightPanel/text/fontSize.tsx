@@ -6,18 +6,16 @@
  * @LastEditTime: 2024-10-12 09:56:50
  */
 import { Dropdown } from "antd";
+import { MAX_DRAWING_NUMBER } from '@/monitor/model'
 import NumberInput from "../components/numberInput"
 import { CheckOutlined, DownOutlined } from '@ant-design/icons';
-import { useContext } from "react";
-import EditorContext from "@/dxEditor/context";
 const fontSizeList = [12, 13, 14, 16, 18, 20, 28, 36, 48, 72]
 
 interface Props {
-  value: number|undefined
-  onChange?: (event: any) => void
+  value?: number
+  onChange: (value: number) => void
 }
 const FontSize: React.FC<Props> = ({ value, onChange }) => {
-  const editor = useContext(EditorContext)
   const items = fontSizeList.map(size => ({
     label: (
       <div className='flex justify-between items-center text-12px w-140px'>
@@ -28,7 +26,7 @@ const FontSize: React.FC<Props> = ({ value, onChange }) => {
       </div>
     ),
     key: size,
-    onClick: () => onChange && onChange(+size)
+    onClick: () => { if (size !== value) onChange(size) }
   }))
 
   const dropdown = (
@@ -38,15 +36,13 @@ const FontSize: React.FC<Props> = ({ value, onChange }) => {
   );
 
   return <NumberInput
-    min={1}
+    aria-label="字体大小" min={1} max={MAX_DRAWING_NUMBER}
     className='w-180px h-24px'
     size='small'
     addonAfter={dropdown}
     value={value}
     placeholder='混合'
-    onChange={(value) => {
-      onChange && onChange(+value)
-    }}
+    onChange={onChange}
   />
 }
 

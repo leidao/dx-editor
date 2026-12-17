@@ -1,9 +1,13 @@
-import { Button, Dropdown, Empty, MenuProps, message, Modal, Spin, Upload } from 'antd'
-import { useContext, useEffect, useRef, useState } from 'react'
+import { Button, Dropdown, MenuProps, App as AntApp, Spin } from 'antd'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import FileSaver from 'file-saver'
 import EditorContext from '@/dxEditor/context'
+import { useShortcutHint } from '../../useShortcuts'
 import { EditorEvent } from '@/dxEditor/event'
-import type { RecoverySummary } from '@/dxEditor/documentSession'
+import RecoveryDialog from './RecoveryDialog'
+import { emptyProject } from '@/monitor/model'
+import { fileProblem } from '@/monitor/openFile'
+import { stationExample } from '@/monitor/example'
 
 import 新建 from '@/dxEditor/components/toolbar/icons/新建.svg?react'
 import 打开 from '@/dxEditor/components/toolbar/icons/打开.svg?react'
@@ -12,171 +16,223 @@ import 另存为 from '@/dxEditor/components/toolbar/icons/另存为.svg?react'
 import 导入 from '@/dxEditor/components/toolbar/icons/导入.svg?react'
 import 导出 from '@/dxEditor/components/toolbar/icons/导出.svg?react'
 
+function filename(name: string) {
+  const safe = name.trim().replace(/\.json$/i, '').replace(/[\\/:*?"<>|\p{Cc}\p{Cs}]/gu, '_').trim() || '未命名工程'
+  // Leave room for ".json" on filesystems with a 255-byte component limit.
+  const encoder = new TextEncoder()
+  const budget = new Uint8Array(250)
+  if (encoder.encodeInto(safe, budget).read === safe.length) return safe
+  // Preserve trailing identifiers such as feeder numbers and revision labels.
+  const suffix = '…' + Array.from(safe.slice(-32)).slice(-16).join('')
+  const { read } = encoder.encodeInto(safe, budget.subarray(encoder.encode(suffix).length))
+  return safe.slice(0, read) + suffix
+}
+
 const File = () => {
+  const { message, modal } = AntApp.useApp()
   const editor = useContext(EditorContext)
+  const hint = useShortcutHint(editor)
   const inputRef = useRef<HTMLInputElement>(null)
+  const reading = useRef<AbortController | null>(null)
   const [spinning, setSpinning] = useState(false)
-  const [filename, setFilename] = useState('dx_editor.json')
   const [recoveryOpen, setRecoveryOpen] = useState(false)
-  const [recoveries, setRecoveries] = useState<RecoverySummary[]>([])
 
-  const refreshRecoveries = () => setRecoveries(editor?.documentSession.getRecoveryCopies() || [])
-  const openRecovery = () => {
-    refreshRecoveries()
-    setRecoveryOpen(true)
-  }
-
-  const save = (name = filename) => {
+  useEffect(() => {
     if (!editor) return
-    const finalName = name.endsWith('.json') ? name : `${name}.json`
+    let active = true
+    void editor.documentSession.otherDraftCount().then(count => {
+      if (active && count) message.info(`发现 ${count} 份未保存的工程草稿，可从“文件 → 恢复本地草稿”找回`, 6)
+    })
+    return () => { active = false }
+  }, [editor, message])
+
+  const save = useCallback(async (name?: string) => {
+    if (!editor) return
+    const finalName = filename(name || editor.project.name) + '.json'
     try {
-      const blob = new Blob([JSON.stringify(editor.tree.toJSON())], { type: 'application/json' })
-      const backedUp = editor.documentSession.startDownload(() => FileSaver.saveAs(blob, finalName))
-      setFilename(finalName)
+      if (editor.selector.editing) editor.selector.closeInnerEditor()
+      const backedUp = await editor.documentSession.startDownload(snapshot => {
+        const blob = new Blob([snapshot], { type: 'application/json' })
+        FileSaver.saveAs(blob, finalName)
+      })
       if (!backedUp) {
         message.warning('下载已发起，但本地备份失败。请确认文件已保存。')
+      } else {
+        editor.dispatchEvent(EditorEvent.SAVED, new EditorEvent('save'))
+        message.success({ key: 'project-download', content: '已发起工程下载，并保留本地备份', duration: 1.8 })
       }
-    } catch {
-      message.error('保存失败，请重试')
+    } catch (error) {
+      message.error(`保存失败，${error instanceof Error ? error.message : '请重试'}`)
     }
-  }
+  }, [editor, message])
 
   useEffect(() => {
     if (!editor) return
     const onSave = () => save()
     editor.addEventListener(EditorEvent.SAVE, onSave)
-    return () => editor.removeEventListener(EditorEvent.SAVE, onSave)
-  }, [editor, filename])
+    return () => {
+      editor.removeEventListener(EditorEvent.SAVE, onSave)
+      reading.current?.abort()
+      reading.current = null
+    }
+  }, [editor, save])
 
-  const exportPng = () => {
+  const downloadPng = async (mode: 'project' | 'white' | 'transparent' | 'viewport') => {
     if (!editor) return
-    editor.tree.render()
-    requestAnimationFrame(() => {
+    setSpinning(true)
+    try {
+      if (editor.selector.editing) editor.selector.closeInnerEditor()
+      const drawing = editor.getDocument()
+      const viewport = mode === 'viewport' ? {
+        ...editor.tree.viewPort, dpr: editor.tree.dpr,
+        x: editor.camera.position.x, y: editor.camera.position.y, zoom: editor.camera.zoom
+      } : undefined
+      const background = mode === 'viewport' ? 'white' : mode
+      const initialScale = viewport ? 1 : 2
+      const { exportPng, PngSizeError } = await import('@/monitor/exportPng')
+      const saveImage = async (scale: number) => {
+        const file = await exportPng(drawing, { background, scale, viewport })
+        FileSaver.saveAs(file, filename(drawing.project.name) + '.png')
+      }
       try {
-        const source = editor.tree._canvas
-        const canvas = document.createElement('canvas')
-        canvas.width = source.width
-        canvas.height = source.height
-        const context = canvas.getContext('2d')
-        if (!context) throw new Error('无法创建图片画布')
-        context.fillStyle = '#fff'
-        context.fillRect(0, 0, canvas.width, canvas.height)
-        context.drawImage(source, 0, 0)
-        canvas.toBlob(blob => {
-          if (blob) FileSaver.saveAs(blob, filename.replace(/\.json$/i, '') + '.png')
-          else message.error('PNG 导出失败')
-        }, 'image/png')
-      } catch { message.error('PNG 导出失败，请检查图元图片是否可用') }
-    })
+        await saveImage(initialScale)
+      } catch (error) {
+        if (!(error instanceof PngSizeError) || !error.fit) throw error
+        const { scale, width, height } = error.fit
+        modal.confirm({
+          title: 'PNG 尺寸超出限制',
+          content: <>
+            <p>按 {initialScale} 倍导出需要 {error.width} × {error.height} 像素。单边上限为 8192 像素，总计最多 1677 万像素。</p>
+            <p>可改用 <strong>{scale} 倍</strong>，导出 {width} × {height} 像素的{viewport ? '当前视图' : '完整图纸'}。细节清晰度会降低。</p>
+          </>,
+          centered: true, okText: '缩小并导出', cancelText: '取消',
+          onOk: async () => {
+            try { await saveImage(scale) }
+            catch (reason) { message.error(reason instanceof Error ? reason.message : 'PNG 导出失败') }
+          }
+        })
+      }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'PNG 导出失败')
+    } finally { setSpinning(false) }
   }
 
-  const readFile = (file: File, options?: { onSuccess?: (value: null) => void; onError?: (error: Error) => void }) => {
-    const reader = new FileReader()
+  const readFile = async (file: File) => {
+    if (!editor) return
+    reading.current?.abort()
+    const request = new AbortController()
+    reading.current = request
     setSpinning(true)
-    reader.onload = () => {
-      try {
-        if (!editor || typeof reader.result !== 'string') throw new Error('图纸读取失败')
-        const drawing = JSON.parse(reader.result)
-        if (!editor.documentSession.confirmDiscard()) {
-          options?.onSuccess?.(null)
-          return
-        }
-        editor.importJson(drawing)
-        setFilename(file.name)
-        options?.onSuccess?.(null)
-      } catch (error) {
-        message.error('文件错误，导入失败')
-        options?.onError?.(error instanceof Error ? error : new Error('导入失败'))
-      } finally {
+    try {
+      await editor.openFile(file, request.signal)
+    } catch (error) {
+      if (!request.signal.aborted) message.error('打开失败，' + fileProblem(error))
+    } finally {
+      if (reading.current === request) {
+        reading.current = null
         setSpinning(false)
       }
     }
-    reader.onerror = () => {
-      message.error('文件读取失败')
-      options?.onError?.(reader.error || new Error('文件读取失败'))
-      setSpinning(false)
-    }
-    reader.readAsText(file)
   }
 
   const items: MenuProps['items'] = [
     {
       key: 'new', label: <span className="text-12px ml-10px">新建</span>, icon: <新建 />,
-      onClick: () => {
-        if (!editor || !editor.documentSession.confirmDiscard()) return
-        editor.importJson({ children: [] })
-        setFilename('dx_editor.json')
+      onClick: async () => {
+        if (!editor || !await editor.documentSession.confirmDiscard()) return
+        editor.importJson({ schemaVersion: 2, children: [], project: emptyProject() })
       }
     },
     {
       key: 'open', label: <span className="text-12px ml-10px">打开</span>, icon: <打开 />,
       onClick: () => inputRef.current?.click()
     },
+    {
+      key: 'examples', label: '打开示例', children: [
+        { key: 'station', label: '东港配电室 · 实时监控', onClick: async () => {
+          if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(stationExample())
+        } },
+        { key: 'renewable', label: '云岚光储充站 · 双向功率', onClick: async () => {
+          try {
+            const { renewableStation } = await import('@/monitor/renewableStation')
+            if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(renewableStation())
+          } catch (error) { message.error('无法打开光储充示例。' + (error as Error).message) }
+        } },
+        { key: 'feeder', label: '10 kV 馈线 · T 接与图签', onClick: async () => {
+          try {
+            const { default: data } = await import('../../../../../../examples/10kV-feeder.json')
+            if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(data)
+          } catch { message.error('无法打开馈线示例') }
+        } },
+        { key: 'legacy', label: '旧版接线图', onClick: async () => {
+          try {
+            const { default: data } = await import('@/dxEditor/data.json')
+            if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(data)
+          } catch { message.error('无法打开旧版示例') }
+        } }
+      ]
+    },
     { type: 'divider' },
     {
-      key: 'save', label: <span className="text-12px ml-10px">保存</span>, icon: <保存 />,
+      key: 'save', label: <span className="text-12px ml-10px">保存<span aria-hidden="true" className="dx-key-hint">{hint('保存')}</span></span>, icon: <保存 />,
       onClick: () => save()
     },
     {
       key: 'saveAs', label: <span className="text-12px ml-10px">另存为</span>, icon: <另存为 />,
       onClick: () => {
-        const name = window.prompt('文件名', filename)
+        if (!editor) return
+        const name = window.prompt('文件名', filename(editor.project.name) + '.json')
         if (name?.trim()) save(name.trim())
       }
     },
     { type: 'divider' },
     {
-      key: 'import', label: <Upload showUploadList={false} maxCount={1} accept="application/json,.json"
-        customRequest={options => readFile(options.file as File, options)}>
-        <span className="text-12px ml-10px">导入</span>
-      </Upload>, icon: <导入 />
+      key: 'import', label: <span className="text-12px ml-10px">导入</span>, icon: <导入 />,
+      onClick: () => inputRef.current?.click()
     },
     {
       key: 'export', label: <span className="text-12px ml-10px">导出</span>, icon: <导出 />,
-      onClick: () => save('dx_editor.json')
+      onClick: () => save()
     },
     {
-      key: 'exportPng', label: <span className="text-12px ml-10px">导出当前视图 PNG</span>, icon: <导出 />,
-      onClick: exportPng
+      key: 'exportViewportPng', label: <span className="text-12px ml-10px">导出当前视图 PNG</span>, icon: <导出 />,
+      onClick: () => downloadPng('viewport')
+    },
+    {
+      key: 'exportPng', label: <span className="text-12px ml-10px">导出全图 PNG</span>, icon: <导出 />,
+      children: [
+        { key: 'project', label: '工程底色', onClick: () => downloadPng('project') },
+        { key: 'white', label: '白色背景', onClick: () => downloadPng('white') },
+        { key: 'transparent', label: '透明背景', onClick: () => downloadPng('transparent') }
+      ]
     },
     { type: 'divider' },
     {
+      key: 'viewer', label: <span className="text-12px ml-10px">打开运行查看器</span>,
+      onClick: () => { window.open('?mode=viewer', '_blank', 'noopener,noreferrer') }
+    },
+    {
       key: 'recovery', label: <span className="text-12px ml-10px">恢复本地草稿</span>,
-      onClick: openRecovery
+      onClick: () => setRecoveryOpen(true)
     }
   ]
 
   return (
     <>
-      <Dropdown menu={{ items }} trigger={['click']} placement="bottomLeft" overlayStyle={{ minWidth: '188px' }}>
+      <Dropdown menu={{ items, triggerSubMenuAction: 'click', onClick: () => {
+        // An exiting menu still intercepts arrow keys after opening a drawing.
+        const focus = document.activeElement
+        if (focus instanceof HTMLElement && focus.closest('.ant-dropdown')) focus.blur()
+      } }} trigger={['click']} placement="bottomLeft" overlayStyle={{ minWidth: '188px' }}>
         <Button type="text">文件</Button>
       </Dropdown>
       <input ref={inputRef} type="file" accept="application/json,.json" hidden onChange={event => {
         const file = event.target.files?.[0]
-        if (file) readFile(file)
+        if (file) void readFile(file)
         event.target.value = ''
       }} />
       <Spin spinning={spinning} fullscreen />
-      <Modal title="本地草稿与下载备份" open={recoveryOpen} footer={null} onCancel={() => setRecoveryOpen(false)}>
-        {recoveries.length === 0 ? <Empty description="暂无可恢复的图纸" /> : recoveries.map(copy =>
-          <div key={copy.id} className="flex items-center gap-8px py-8px border-b border-#eee">
-            <span className="flex-1 text-12px">
-              {copy.kind === 'download' ? '保存下载备份' : '稍后恢复的草稿'} · {new Date(copy.savedAt).toLocaleString()}
-            </span>
-            <Button size="small" onClick={() => {
-              if (editor?.documentSession.restoreRecoveryCopy(copy.id)) {
-                setFilename('dx_editor.json')
-                setRecoveryOpen(false)
-                message.success('已恢复图纸，请保存新的 JSON 文件')
-              }
-            }}>恢复</Button>
-            <Button size="small" danger onClick={() => {
-              if (!window.confirm('丢弃这份本地备份？删除后无法恢复。')) return
-              if (editor?.documentSession.discardRecoveryCopy(copy.id)) refreshRecoveries()
-              else message.error('删除备份失败')
-            }}>丢弃</Button>
-          </div>)}
-      </Modal>
+      {editor && recoveryOpen && <RecoveryDialog session={editor.documentSession} onClose={() => setRecoveryOpen(false)} />}
     </>
   )
 }

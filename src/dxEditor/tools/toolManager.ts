@@ -7,6 +7,7 @@
  */
 
 import ToolBase from './toolBase'
+import { EditorEvent } from '../event'
 import { EditorView } from '@/dxEditor'
 class ToolManager {
   toolMap = new Map<string, ToolBase>()
@@ -17,7 +18,7 @@ class ToolManager {
   /** 激活的tool */
   activeTool: ToolBase | null = null
   /** 切换选中toolbar */
-  setSelectedName!: (toolName: string) => void
+  setSelectedName?: (toolName: string) => void
   constructor(public editor: EditorView) {}
   /** 注册 */
   register(tool: ToolBase) {
@@ -35,21 +36,18 @@ class ToolManager {
   }
  
   /** 设置工具激活 */
-  setActiveTool(toolName: string,data?:any) {
-    const prevTool = this.activeTool
-  //   if (prevTool?.enableSwitchTool || this.getActiveToolName() === toolName) {
-  //     // 禁止切换tool
-  //    return
-  //  }
-    const activeTool = (this.activeTool = this.toolMap.get(toolName) || null)
-    if (!activeTool) {
-      throw new Error(`没有 ${toolName} 对应的工具对象`)
-    }
-   
-    if (prevTool) {
-      prevTool.inactive()
-    }
-    activeTool.active(data)
+  setActiveTool(toolName: string, data?: unknown) {
+    const tool = this.toolMap.get(toolName)
+    if (!tool) throw new Error(`没有 ${toolName} 对应的工具对象`)
+
+    // The closing text tool still owns its new label. Let its cleanup
+    // callback finish before removing its listeners or activating a new tool.
+    if (this.editor.selector.editing) this.editor.selector.closeInnerEditor()
+    this.activeTool?.inactive()
+    this.activeTool = tool
+    tool.active(data)
+    this.setSelectedName?.(tool.type)
+    this.editor.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
   }
   getActiveToolName() {
     return this.activeTool?.type

@@ -6,99 +6,49 @@
  * @LastEditTime: 2024-10-11 17:15:46
  */
 
-import { InputNumber } from "antd";
-import { toFixed } from '@/dxEditor/utils'
+import { useRef } from 'react'
+import { InputNumber, type InputNumberProps } from 'antd'
+import { TriangleDown, TriangleUp } from './icons'
 import './index.scss'
-import { SizeType } from "antd/es/config-provider/SizeContext";
-import { TriangleDown, TriangleUp } from "./icons";
-interface INumberInputProps {
-  value?: string | number;
-  placeholder?: string;
-  min?: number;
-  max?: number;
-  step?: number;
-  onChange?: (newValue: number) => void;
-  onBlur?: (event: any) => void;
-  onFocus?: (event: any) => void;
-  onMouseEnter?: (event: any) => void;
-  onMouseLeave?: (event: any) => void;
-  prefix?: React.ReactNode;
-  suffix?: React.ReactNode;
-  addonAfter?: React.ReactNode;
-  className?: string
-  style?: any
-  disabled?: boolean
-  variant?: "filled" | "outlined" | "borderless" | undefined
-  size?: SizeType
-  controls?: boolean | {
-    upIcon?: React.ReactNode;
-    downIcon?: React.ReactNode;
-  } | undefined
+
+type Props = Pick<InputNumberProps<number>, 'value' | 'placeholder' | 'min' | 'max' | 'size' | 'step'
+  | 'addonAfter' | 'className' | 'disabled' | 'aria-label'> & {
+  onChange: (value: number) => void
 }
 
-const NumberInput: React.FC<INumberInputProps> = ({
-  value = '',
-  placeholder = '',
-  min = -Infinity,
-  max = Infinity,
-  onChange,
-  onFocus,
-  onBlur,
-  onMouseEnter,
-  onMouseLeave,
-  prefix,
-  suffix,
-  addonAfter,
-  className,
-  style,
-  size = 'small',
-  variant = 'outlined',
-  step = 1,
-  disabled,
-  controls = { upIcon: <TriangleUp />, downIcon: <TriangleDown /> }
-}) => {
+const controls = { upIcon: <TriangleUp />, downIcon: <TriangleDown /> }
+const decimal = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
+
+export default function NumberInput({ value, min, max, onChange, ...props }: Props) {
+  // InputNumber also formats its DOM value on blur. Only user input may change the drawing.
+  const draft = useRef<string>()
+  const commit = (next: number) => {
+    draft.current = undefined
+    if (!Number.isFinite(next) || next === value || (min != null && next < min) || (max != null && next > max)) return
+    onChange(next)
+  }
+  const finish = () => {
+    const text = draft.current?.trim()
+    draft.current = undefined
+    if (text && decimal.test(text)) commit(Number(text))
+  }
+
   return <div className="panel_input_number">
-    <InputNumber
-      size={size}
-      value={value}
-      min={min}
-      max={max}
-      step={step}
-      controls={controls}
-      variant={variant}
-      placeholder={placeholder}
-      formatter={(value) => `${toFixed(value, 2)}`}
-      className={className}
-      style={style}
-      disabled={disabled}
-      onPressEnter={(event: any) => {
-        const value = event.target?.value
-        if (!isNaN(value - parseFloat(value))) {
-          onChange && onChange(value)
-        }
+    <InputNumber<number>
+      size="small" controls={controls} {...props}
+      value={value ?? null} min={min} max={max} title={value?.toString()}
+      onInput={text => { draft.current = text }}
+      onStep={commit}
+      onBlur={finish}
+      onPressEnter={event => {
+        if (!event.nativeEvent.isComposing && event.keyCode !== 229) finish()
       }}
-      onStep={(value: any, info: any) => {
-        if (!isNaN(value - parseFloat(value))) {
-          onChange && onChange(value)
-        }
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return
+        draft.current = undefined
+        event.stopPropagation()
+        event.currentTarget.blur()
       }}
-      onBlur={(event: any) => {
-        const value = event.target?.value
-        if (!isNaN(value - parseFloat(value))) {
-          onChange && onChange(value)
-        }
-        onBlur && onBlur(event)
-      }}
-      onFocus={(event: any) =>
-        onFocus && onFocus(event)
-      }
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      prefix={prefix}
-      suffix={suffix}
-      addonAfter={addonAfter}
     />
   </div>
 }
-
-export default NumberInput

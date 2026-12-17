@@ -1,0 +1,114 @@
+.dx-check-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: min(640px, calc(100dvh - 128px));
+  gap: 12px;
+  color: #183452;
+  font-variant-numeric: tabular-nums;
+
+  .dx-check-levels {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+
+    button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 7px 2px;
+      border: 1px solid #d3dfec;
+      border-radius: 6px;
+      background: #fff;
+      color: #415e7f;
+      cursor: pointer;
+
+      &:hover, &[aria-pressed=true] {
+        border-color: #1767dd;
+        background: #edf5ff;
+        color: #125bc4;
+      }
+    }
+  }
+
+  .dx-findings {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-block: 1px solid #dae3ee;
+
+    p {
+      margin: 0;
+      padding: 32px 8px;
+      text-align: center;
+      color: #617895;
+    }
+
+    button {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 3px;
+      width: 100%;
+      padding: 11px 8px;
+      color: #36577d;
+      background: transparent;
+      border: 0;
+      text-align: left;
+      overflow-wrap: anywhere;
+      line-height: 1.5;
+      cursor: pointer;
+
+      + button { border-top: 1px solid #e2e9f2; }
+      &:hover { background: #f0f6ff; }
+      &:focus-visible { outline: 2px solid #1767dd; outline-offset: -2px; }
+    }
+  }
+
+  .dx-check-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    color: #183452;
+  }
+
+  .dx-check-target {
+    margin-left: auto;
+    color: #1767dd;
+    white-space: nowrap;
+    font-size: 12px;
+    .anticon { font-size: 10px; }
+  }
+
+  .dx-check-badge {
+    flex: none;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 12px;
+    &.error { color: #b32a24; background: #fff0ee; }
+    &.warning { color: #9d500f; background: #fff3df; }
+    &.info { color: #315e99; background: #eaf3ff; }
+  }
+
+  .dx-check-context, .dx-check-pages {
+    color: #526d8b;
+    font-size: 12px;
+  }
+
+  .dx-check-restriction { font-size: 12px; color: #9d500f; }
+
+  .dx-check-pages {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    .ant-pagination { flex-wrap: wrap; justify-content: center; }
+  }
+
+  @media (max-width: 560px) {
+    gap: 8px;
+    .dx-check-levels button { flex-direction: column; gap: 2px; font-size: 13px; }
+    .dx-findings button { padding-inline: 2px; }
+    .dx-check-pages { flex-direction: column; }
+  }
+}

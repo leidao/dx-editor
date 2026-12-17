@@ -1,0 +1,19 @@
+.dx-recovery {
+  header, li { display: flex; align-items: center; gap: 8px; }
+  header { justify-content: space-between; margin: 8px 0 12px; }
+  p, small { margin: 0; color: #617895; font-size: 12px; line-height: 1.55; }
+  small { display: block; }
+  ul { overflow-y: auto; max-height: min(54vh, 550px); margin: 0; padding: 0; }
+  li {
+    padding: 12px 0;
+    border-top: 1px solid #dae3ee;
+    > div { flex: 1; min-width: 0; }
+    strong { display: block; color: #183452; font-weight: 600; margin-bottom: 4px; overflow-wrap: anywhere; }
+  }
+  .ant-pagination { margin: 12px 0 0; justify-content: end; }
+  @media (max-width: 540px) {
+    .ant-modal-content { padding: 16px; }
+    li { gap: 4px; }
+    .ant-btn-sm { height: 32px; }
+  }
+}

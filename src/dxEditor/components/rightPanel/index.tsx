@@ -1,118 +1,143 @@
-/*
- * @Description:
- * @Author: ldx
- * @Date: 2023-12-21 15:26:11
- * @LastEditors: ldx
- * @LastEditTime: 2024-11-06 15:31:46
- */
-import globalConfig from '@/dxEditor/config'
-import { Collapse, Empty, Slider } from 'antd'
-import { useContext, useEffect, useState } from 'react'
-import EditorContext from '@/dxEditor/context'
-import { Text, Line, Img, Box, Rect, Ellipse, IPointerEvent } from '@/dxCanvas'
-import { EditorEvent,PointerEvent } from '@/dxEditor/event'
+import { useState } from 'react'
+import { Button, ColorPicker } from 'antd'
+import { GroupOutlined, UngroupOutlined, ArrowUpOutlined } from '@ant-design/icons'
+import { Text, Line, Img, Box, Rect, Ellipse, Object2D, Group } from '@/dxCanvas'
+import { groupSelection, ungroupSelection } from '@/dxEditor/grouping'
+import { EditorEvent } from '@/dxEditor/event'
+import BindingEditor, { type BindingEditorProps } from '@/monitor/BindingEditor'
+import MotionEditor from '@/monitor/MotionEditor'
+import ProjectSettings, { CommitInput, type ProjectSettingsProps } from './ProjectSettings'
 import CanvasSettings from './canvasSetting'
-import BusbarSetting from './busbar'
-import WireSetting from './wire'
+import LineSetting from './line'
 import TextSetting from './text'
 import CircuitSetting from './circuit'
-import BtnSetting from './btn'
 import GeometrySetting from './geometry'
-import { getClosestTimesVal, toFixed } from '@/dxEditor/utils'
+import Connections from './Connections'
+import NumberInput from './components/numberInput'
+import { sharedValue } from './sharedValue'
+import './index.scss'
 
-const Panel = () => {
-  const editor = useContext(EditorContext)
-  const [selectList, setSelectList] = useState<(any[])>([])
-  const [x,setX] = useState<number>()
-  const [y,setY] = useState<number>()
-  const [wx,setWX] = useState<number>()
-  const [wy,setWY] = useState<number>()
-  const change = () => {
-    if (!editor) return
-    setSelectList(editor.selector.list.slice())
+function Appearance({ editor, selected, revision }: { editor: ProjectSettingsProps['editor'], selected: Object2D[], revision: number }) {
+  const parent = selected[0].parent
+  const sameGroup = parent?.tag === 'Group' && selected.every(item => item.parent === parent)
+  const changed = () => {
+    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: selected }))
+    editor.render()
   }
-  const onMove = (event:PointerEvent)=>{
-    if (!editor) return
-    if((event.origin?.target as any)?.tagName !== 'CANVAS' ) return
-    const { clientX, clientY } = event.origin as IPointerEvent
-    const worldPoint = editor.tree.getWorldByClient(clientX, clientY)
-    let x = getClosestTimesVal(worldPoint.x, globalConfig.moveSize)
-    let y = getClosestTimesVal(worldPoint.y, globalConfig.moveSize)
-    setX(x)
-    setY(y)
-    setWX(+toFixed(worldPoint.x))
-    setWY(+toFixed(worldPoint.y))
-  }
-  useEffect(() => {
-    if (!editor) return
-    editor.addEventListener(EditorEvent.SELECT, change)
-    editor.addEventListener(PointerEvent.MOVE, onMove)    
-    return () => {
-      editor.removeEventListener(EditorEvent.SELECT, change)
-      editor.removeEventListener(PointerEvent.MOVE, onMove)
+  const properties = () => {
+    const [first] = selected
+    if (selected.length === 1 && first instanceof Group && first.tag === 'Group') {
+      return <section className="dx-property-section">
+        <h3>组合内容</h3>
+        <div className="dx-prop-row">{first.children.length} 个子图形
+          <Button size="small" icon={<UngroupOutlined />} aria-label="取消组合"
+            onClick={() => ungroupSelection(editor)}>取消组合</Button>
+        </div>
+        <p className="dx-helper">{first.hitChildren ? '拖动选中的组合可整体移动。单击内部图形可分别编辑。' : '此图元作为整体响应点击。'}</p>
+      </section>
     }
-  }, [editor])
-
-  const renderComponent = () => {
-    if (selectList.every(element => element instanceof Line && element.name === '母线')) {
-      return <BusbarSetting selectList={selectList} />
-    } else if (selectList.every(element => element instanceof Line && element.name === '导线')) {
-      return <WireSetting selectList={selectList} />
-    } else if (selectList.every(element => element instanceof Text && element.name === '文本')) {
-      return <TextSetting selectList={selectList} />
-    } else if (selectList.every(element => element instanceof Img)) {
-      return <CircuitSetting selectList={selectList} />
-    } else if (selectList.every(element => element instanceof Rect)) {
-      return <GeometrySetting selectList={selectList} title="矩形" />
-    } else if (selectList.every(element => element instanceof Ellipse)) {
-      return <GeometrySetting selectList={selectList} title="圆/椭圆" />
-    }else if (selectList.every(element => element instanceof Box)) {
-      return <BtnSetting selectList={selectList} />
-    } else {
-      return <div className="w-100% h-100% flex justify-center items-center">
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="多对象不能修改"
-        />
-      </div>
+    if (selected.every((item): item is Line => item instanceof Line)) {
+      return <LineSetting selectList={selected} />
     }
+    if (selected.every((item): item is Text => item instanceof Text)) return <TextSetting texts={selected} />
+    if (selected.every((item): item is Img => item instanceof Img)) return <CircuitSetting selectList={selected} />
+    if (selected.every((item): item is Box => item instanceof Box && item.children[0] instanceof Text)) {
+      return <TextSetting texts={selected.map(item => item.children[0] as Text)} labels={selected} />
+    }
+    if (selected.every((item): item is Rect | Ellipse => item instanceof Rect || item instanceof Ellipse)) {
+      const shapes = selected
+      const stroked = shapes.filter(shape => shape.style.strokeStyle)
+      const width = sharedValue(stroked, shape => shape.style.lineWidth ?? 1)
+      const colorRow = (key: 'fillStyle' | 'strokeStyle', label: string) => {
+        const value = sharedValue(shapes, shape => shape.style[key]?.toString() || null)
+        return <div className="dx-prop-row">{label}
+          <ColorPicker value={value ?? null} size="small" className="w-180px"
+            showText={value ? true : () => value === null ? '无' + label : '混合'}
+            onChangeComplete={color => {
+              const next = color.toRgbString()
+              for (const shape of shapes) shape.style[key] = next
+              changed()
+            }} />
+        </div>
+      }
+      return <>
+        {shapes.length === 1 && first.userData.table && <section className="dx-property-section">
+          <h3>表格</h3>
+          <div className="dx-prop-row">
+            <span>{first.userData.table.cells.length} 行 × {first.userData.table.cells[0].length} 列</span>
+            <Button size="small" disabled={!first.editable} onClick={() => {
+              editor.dispatchEvent(EditorEvent.EDIT_TABLE, new EditorEvent('editTable', { target: first }))
+            }}>编辑表格</Button>
+          </div>
+          <p className="dx-helper">双击单元格编辑，可从电子表格粘贴或填入设备清册。</p>
+        </section>}
+        <GeometrySetting selectList={shapes} title="位置与尺寸" />
+        <section className="dx-property-section">
+          <h3>形状样式</h3>
+          {colorRow('fillStyle', '填充')}
+          {colorRow('strokeStyle', '描边')}
+          <div className="dx-prop-row">线宽
+            <NumberInput aria-label="形状线宽" min={0.1} max={100} className="w-180px"
+              disabled={!stroked.length} value={width} placeholder={stroked.length ? '混合' : '无描边'}
+              onChange={next => {
+                for (const shape of stroked) shape.style.lineWidth = next
+                changed()
+              }} />
+          </div>
+          {stroked.length < shapes.length && <p className="dx-helper">
+            {stroked.length ? `线宽只应用于有描边的 ${stroked.length} 个图形。` : '先选择描边颜色，再设置线宽。'}
+          </p>}
+        </section>
+      </>
+    }
+    return <p className="dx-helper dx-property-section">不同类型的图形可使用工具栏对齐、分布或移动。选择同类图形可批量设置外观。</p>
   }
-
-
-  return (
-    <div className="w-100% h-100%">
-      {selectList.length === 0 ? (
-        <div className="w-100% flex justify-center items-center">
-          {/* <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="暂无选中的图形"
-          /> */}
-          <CanvasSettings></CanvasSettings>
-        </div>
-      ) : (
-        <div className="w-100% box-border">
-          {renderComponent()}
-        </div>
-      )}
-      <div className='mt-20px bg-#eee mx-6px text-#333'>
-        <div className='flex items-center h-24px  border-b-solid border-b-1px border-#d1d1d1'>
-          <div className='w-50% px-6px h-24px flex items-center border-r-solid border-r-1px border-#d1d1d1'>光标X</div>
-          <div className='w-50% px-6px h-24px flex items-center'>{x}</div>
-        </div>
-        <div className='flex items-center h-24px  border-b-solid border-b-1px border-#d1d1d1'>
-          <div className='w-50% px-6px h-24px flex items-center border-r-solid border-r-1px border-#d1d1d1'>光标Y</div>
-          <div className='w-50% px-6px h-24px flex items-center'>{y}</div>
-        </div>
-        <div className='flex items-center h-24px  border-b-solid border-b-1px border-#d1d1d1'>
-          <div className='w-50% px-6px h-24px flex items-center border-r-solid border-r-1px border-#d1d1d1'>光标WX</div>
-          <div className='w-50% px-6px h-24px flex items-center'>{wx}</div>
-        </div>
-        <div className='flex items-center h-24px'>
-          <div className='w-50% px-6px h-24px flex items-center border-r-solid border-r-1px border-#d1d1d1'>光标WY</div>
-          <div className='w-50% px-6px h-24px flex items-center'>{wy}</div>
-        </div>
-      </div>
-    </div>
-  )
+  return <div className="dx-appearance">
+    <section className="dx-property-section">
+      {selected.length === 1 ? <label className="dx-prop-label">图形名称
+        <CommitInput label="图形名称" value={selected[0].name} commit={name => {
+          selected[0].name = name
+          changed()
+        }} />
+      </label> : <div className="dx-prop-row">已选择 {selected.length} 个图形
+        <Button size="small" icon={<GroupOutlined />} aria-label="组合" onClick={() => groupSelection(editor)}>组合</Button>
+      </div>}
+      {sameGroup && <div className="dx-prop-row">
+        <Button type="link" size="small" icon={<ArrowUpOutlined />} aria-label="选择上级组合"
+          onClick={() => editor.selector.select(parent)}>选择上级组合</Button>
+      </div>}
+    </section>
+    {selected.length === 1 && <Connections editor={editor} item={selected[0]} revision={revision} />}
+    {properties()}
+  </div>
 }
-export default Panel
+
+export default function RightPanel(props: ProjectSettingsProps & {
+  showCanvas: boolean, bindingFor?: string, initialEffect?: BindingEditorProps['initialEffect'],
+  revision: number, suspended: boolean
+}) {
+  const { editor, onManage } = props
+  const selected = editor.selector.list
+  const single = selected.length === 1 ? selected[0] : undefined
+  const [tab, setTab] = useState(() => Number(selected.length
+    ? !!single && (!!single.userData.widget || single.uuid === props.bindingFor) : props.showCanvas))
+  const [motionFocus, setMotionFocus] = useState<BindingEditorProps['initialEffect']>()
+  const labels = single ? ['外观', '数据绑定', '动效'] : selected.length ? ['外观', '数据绑定'] : ['工程', '画布']
+  return <div className="dx-inspector">
+    <nav className="dx-inspector-tabs" aria-label="属性面板">
+      {labels.map((label, index) => <button key={label} aria-label={label} disabled={index === 1 && selected.length > 1}
+        aria-pressed={tab === index} onClick={() => setTab(index)}>{label}
+        {single && index === 1 && !!single.userData.bindings?.length && <small>{single.userData.bindings.length}</small>}
+      </button>)}
+    </nav>
+    <div className="dx-inspector-scroll" key={tab}>
+      {!selected.length ? tab === 1 ? <CanvasSettings editor={editor} /> : <ProjectSettings {...props} />
+        : tab === 2 && single ? <MotionEditor editor={editor} target={single} onManage={onManage} initialEffect={motionFocus}
+            revision={props.revision} suspended={props.suspended} />
+        : tab === 1 && single ? <BindingEditor editor={editor} target={single} onManage={onManage}
+            initialEffect={single.uuid === props.bindingFor ? props.initialEffect : undefined}
+            onMotion={effect => { setMotionFocus(effect); setTab(2) }} />
+          : <Appearance editor={editor} selected={selected} revision={props.revision} />}
+    </div>
+  </div>
+}

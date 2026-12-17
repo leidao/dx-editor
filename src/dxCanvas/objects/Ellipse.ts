@@ -25,6 +25,7 @@ export class Ellipse extends Object2D {
   endAngle = 360;
   offset = new Vector2(0, 0)
   _style: StandStyle = new StandStyle();
+  style: StandStyleType = {};
   public get tag() { return 'Ellipse'; }
   constructor(attr: EllipseType = {}) {
     super();
@@ -50,9 +51,9 @@ export class Ellipse extends Object2D {
 
   /* 绘图 */
   drawShape(ctx: CanvasRenderingContext2D) {
-    const { width, height, startAngle, endAngle, _style } = this;
+    const { width, height, startAngle, endAngle } = this;
     // 应用样式
-    this.applyStyle(ctx);
+    const _style = this.applyStyle(ctx);
 
     ctx.beginPath();
     const centerX = 0;

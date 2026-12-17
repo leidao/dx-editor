@@ -5,14 +5,13 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-10-30 09:23:02
  */
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect } from 'react'
 import EditorContext from '@/dxEditor/context'
 
 
 const Bottom = () => {
   const editor = useContext(EditorContext)
 
-  const [opacity, setOpacity] = useState(100)
 
   useEffect(() => {
     if (!editor) return

@@ -6,9 +6,10 @@
  * @LastEditTime: 2024-11-07 10:29:55
  */
 import { EditorView } from "../index"
+import { pendingShape } from '../design'
 import { getClosestTimesVal } from "../utils"
 import globalConfig from '../config'
-import { Bounds, Box, Img, IObject, Object2D, Rect, Text } from "@/dxCanvas"
+import { Box, Group, Img, IObject, Object2D, Rect, Text } from "@/dxCanvas"
 import { PointerEvent, DragEvent, EditorEvent, KeyEvent } from '../event'
 import { LeafList } from "./leafList"
 import { EditToolCreator } from "./editTool/EditToolCreator"
@@ -16,7 +17,6 @@ import { IPointerEvent } from "@/dxCanvas/event"
 import { VirtualGroup } from "./virtualGroup"
 import EditOuter from "./editTool/editTool"
 import ImgEditOuter from "./editOuter/imgEditOuter"
-import TextEditOuter from "./editOuter/textEditOuter"
 import TextEditInner from "./editInner/textEditInner"
 import { SelectArea } from "./selectArea"
 import BoxEditInner from "./editInner/boxEditInner"
@@ -38,7 +38,7 @@ Object2D.setEditInner = function (toolName: string): void {
 
 export default class Selector {
   hoverTarget: Object2D | null = null
-  target: Object2D | Object2D[] | null = null
+  get target() { return this.leafList.length ? this.list : null }
 
   editToolList: IObject = {}
 
@@ -48,22 +48,25 @@ export default class Selector {
 
   // 状态
 
-  get multiple(): boolean { return this.list.length > 1 }
-  get single(): boolean { return this.list.length === 1 }
+  get multiple(): boolean { return this.leafList.length > 1 }
+  get single(): boolean { return this.leafList.length === 1 }
 
   dragging: boolean = false
   editing = false
   /** 元素是否响应交互事件，默认为 true */
   hittable = true
 
+  private downHit = false
+  private beforeMarquee?: LeafList
+  private childOnTap?: Object2D
+  private dragStart: { node: Object2D, x: number, y: number }[] = []
   downData?: IPointerEvent
   selectArea!: SelectArea
   // 组件
   get element() {
     if (this.multiple) {
       this.simulateTarget.clear()
-      this.list.forEach(item => this.simulateTarget.add(item))
-      this.simulateTarget.computeBoundsBox()
+      this.simulateTarget.add(...this.list)
       return this.simulateTarget
     } else {
       return this.list[0] as Object2D
@@ -99,17 +102,17 @@ export default class Selector {
   // }
   // select 
   select(...targets: Object2D[]): void {
+    if (this.editing) this.closeInnerEditor()
     const oldList = this.leafList.clone()
     this.leafList.reset()
     targets.forEach(item => this.addItem(item))
     this.compareSelectChange(this.leafList, oldList)
-    this.target = targets
   }
   cancel(): void {
+    if (this.editing) this.closeInnerEditor()
     const oldList = this.leafList.clone()
     this.leafList.reset()
     this.compareSelectChange(this.leafList, oldList)
-    this.target = null
   }
 
   // item
@@ -118,16 +121,19 @@ export default class Selector {
   }
 
   public addItem(item: Object2D): void {
-    if (!this.hasItem(item) && !item.locked) {
-      this.leafList.add(item)
-      this.target = this.leafList.list
+    if (item === pendingShape(this.editor)) return
+    for (let parent: Object2D | undefined = item; parent; parent = parent.parent) {
+      if (!parent.visible || parent.locked || !parent.hittable || this.hasItem(parent)) return
     }
+    if (item instanceof Group && this.leafList.length) {
+      item.traverse(child => this.removeItem(child))
+    }
+    this.leafList.add(item)
   }
 
   public removeItem(item: Object2D): void {
     if (this.hasItem(item)) {
       this.leafList.remove(item)
-      this.target = this.leafList.list
     }
   }
 
@@ -175,13 +181,27 @@ export default class Selector {
   }
 
   onDown = (e: PointerEvent) => {
+    this.beforeMarquee = undefined
     // 在编辑中或者不允许交互不进入判断
     if (this.editing || !this.hittable) return
     if (this.editor.vertexEditor?.capture(e)) return
     // const { app } = this
     const oldList = this.leafList.clone()
     const find = this.findUI(e)
+    this.downHit = !!find
+    this.downData = e.origin as IPointerEvent
+    this.needRemoveItem = null
+    this.childOnTap = undefined
     if (find) {
+      // A selected group can be dragged by any child. A simple click drills
+      // into it only after the pointer is released without a drag.
+      let parent = find.parent
+      while (parent && !this.hasItem(parent)) parent = parent.parent
+      if (parent) {
+        if (this.isMultipleSelect()) this.needRemoveItem = parent
+        else this.childOnTap = find
+        return
+      }
       if (this.isMultipleSelect()) {
         if (this.hasItem(find)) {
           // 等待tap事件再实际移除
@@ -196,16 +216,22 @@ export default class Selector {
         }
       }
     } else {
+      this.beforeMarquee = oldList
       if (!this.isMultipleSelect()) {
         this.leafList.reset()
-        this.target = null
       }
     }
     this.compareSelectChange(this.leafList, oldList, e)
   }
   onTap = (e: PointerEvent) => {
+    this.beforeMarquee = undefined
     // 不允许交互
     if (!this.hittable) return
+    if (this.childOnTap) {
+      this.select(this.childOnTap)
+      this.childOnTap = undefined
+      return
+    }
     if (this.needRemoveItem) {
       // const { app } = this
       const oldList = this.leafList.clone()
@@ -216,20 +242,19 @@ export default class Selector {
   }
 
   compareSelectChange(value: LeafList, oldValue: LeafList, event?: PointerEvent) {
-    const len = Math.max(value.length, oldValue.length)
-    for (let i = 0; i < len; i++) {
-      const element = value.indexAt(i) as Object2D
-      const oldElement = oldValue.indexAt(i) as Object2D
-      // 新的有，老的列表中也存在新的，这个元素什么也不用做
-      if (element && oldValue.has(element) && oldElement && value.has(oldElement)) continue
-      // 新的有，老的列表中没有新的，需要添加新的元素
-      if (element && !oldValue.has(element)) {
-        this.editor.dispatchEvent(EditorEvent.SELECT, new EditorEvent('select', { target: element, origin: event }))
-      }
-      // 老的有，新的元素中没有老的，需要去除老的元素
-      if (oldElement && !value.has(oldElement)) {
-        this.editor.dispatchEvent(EditorEvent.SELECT, new EditorEvent('unselect', { target: oldElement, origin: event }))
-      }
+    let changed = false
+    for (const item of oldValue.data.values()) {
+      if (value.has(item)) continue
+      changed = true
+      this.editor.dispatchEvent(EditorEvent.SELECT, new EditorEvent('unselect', { target: item, origin: event }))
+    }
+    for (const item of value.data.values()) {
+      if (oldValue.has(item)) continue
+      changed = true
+      this.editor.dispatchEvent(EditorEvent.SELECT, new EditorEvent('select', { target: item, origin: event }))
+    }
+    if (changed) {
+      this.editor.dispatchEvent(EditorEvent.SELECTION_CHANGE, new EditorEvent('update', { target: value.list, origin: event }))
     }
   }
 
@@ -237,20 +262,23 @@ export default class Selector {
     // 不允许交互
     if (!this.hittable) return
     if (this.editor.vertexEditor?.capturing) return
-    const find = this.findUI(event)
-    this.dragging = !!find
-    this.downData = event.origin as IPointerEvent
+    this.dragging = this.downHit
+    this.childOnTap = undefined
+    this.needRemoveItem = null
+    this.downData ??= event.origin as IPointerEvent
     if (this.dragging) {
+      this.dragStart = this.list.map(node => ({ node, x: node.position.x, y: node.position.y }))
       this.list.forEach(element => {
         const tag = element.editOuter as string
         const editTool = this.editToolList[tag] = this.editToolList[tag] || EditToolCreator.get(tag, this.editor)
         editTool?.onDragStart && editTool.onDragStart(event)
       })
     } else {
-      const { clientX, clientY } = event.origin as IPointerEvent
+      const { clientX, clientY } = this.downData
       const worldPoint = this.editor.sky.getPageByClient(clientX, clientY)
       this.selectArea.setPoistion(worldPoint)
     }
+    this.onDrag(event)
   }
   onDrag = (event: DragEvent) => {
     // 不允许交互
@@ -262,10 +290,10 @@ export default class Selector {
       const origin = event.origin as IPointerEvent
       const { moveSize } = globalConfig
       const distance = this.editor.tree.getPageLenByWorld(moveSize, 0).x
-      let x = getClosestTimesVal(origin!.x, distance)
-      let y = getClosestTimesVal(origin!.y, distance)
-      let x2 = getClosestTimesVal(downData!.x, distance)
-      let y2 = getClosestTimesVal(downData!.y, distance)
+      const x = getClosestTimesVal(origin!.x, distance)
+      const y = getClosestTimesVal(origin!.y, distance)
+      const x2 = getClosestTimesVal(downData!.x, distance)
+      const y2 = getClosestTimesVal(downData!.y, distance)
       event.moveX = x - x2
       event.moveY = y - y2
       if (event.moveX === 0 && event.moveY === 0) return
@@ -297,47 +325,81 @@ export default class Selector {
     } else {
       this.selectArea.clear()
     }
-    // if (this.dragging) {
-    //   this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-    // }
+    this.resetDrag()
+  }
+
+  cancelDrag() {
+    if (this.dragging) {
+      for (const { node, x, y } of this.dragStart) {
+        node.position.set(x, y)
+        node.computeBoundsBox(true)
+      }
+      this.editor.render()
+      this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: this.list }))
+    } else if (this.beforeMarquee) {
+      if (this.editor.dragging) this.selectArea.clear()
+      this.select(...this.beforeMarquee.list)
+    }
+    this.resetDrag()
+  }
+
+  private resetDrag() {
+    this.beforeMarquee = undefined
+    this.dragStart = []
+    this.childOnTap = undefined
+    this.needRemoveItem = null
     this.dragging = false
+    this.downData = undefined
+    this.downHit = false
   }
   onDoubleTap = (e: PointerEvent) => {
     // 不允许交互
     if (!this.hittable) return
     const find = this.findUI(e)
     if (find && find.visible) {
+      if (find instanceof Rect && find.userData.table && find.editable && !find.locked) {
+        this.select(find)
+        const pointer = e.origin as IPointerEvent
+        const local = this.editor.tree.getWorldByClient(pointer.clientX, pointer.clientY).applyMatrix3(find.worldMatrix.clone().invert())
+        const cells = find.userData.table.cells
+        const cell = {
+          row: Math.min(cells.length - 1, Math.max(0, Math.floor(local.y / find.height * cells.length))),
+          col: Math.min(cells[0].length - 1, Math.max(0, Math.floor(local.x / find.width * cells[0].length)))
+        }
+        this.editor.dispatchEvent(EditorEvent.EDIT_TABLE, new EditorEvent('editTable', { target: find, cell }))
+        return
+      }
       this.openInnerEditor()
     }
   }
+  private inner?: { target: Object2D, tool: TextEditInner }
+
   openInnerEditor(target?: Object2D) {
-    // 将当前操作图形设为选中并且取消其他图形选中
-    target && this.select(target)
-    // debugger
-    if (this.single && this.element.editable) {
-      const editTarget = this.element
-      const tag = editTarget.editInner || 'EditTool'
-      const editTool = this.editToolList[tag] = this.editToolList[tag] || EditToolCreator.get(tag, this.editor)
-      if (editTool.openInnerEditor) {
-        this.editing = true
-        editTool.openInnerEditor()
-        this.editor.dispatchEvent(EditorEvent.OPENINNEREDIT, new EditorEvent('openInnerEdit', { target: editTarget as Object2D }))
-      }
-    }
+    if (this.editing) this.closeInnerEditor()
+    if (target) this.select(target)
+    if (!this.single) return
+    const current = this.list[0]
+    const text = current instanceof Box ? current.children[0] : current
+    if (!current.editable || !(text instanceof Text) || !text.visible) return
+    const tag = current.editInner
+    const tool = this.editToolList[tag] ??= EditToolCreator.get(tag, this.editor)
+    if (!(tool instanceof TextEditInner)) return
+    this.inner = { target: current, tool }
+    this.editing = true
+    tool.openInnerEditor(text)
+    this.editor.dispatchEvent(EditorEvent.OPENINNEREDIT, new EditorEvent('openInnerEdit', { target: current }))
   }
+
   closeInnerEditor(cancel = false) {
-    if (this.single && this.element.editable) {
-      const editTarget = this.element
-      const tag = editTarget.editInner || 'EditTool'
-      const editTool = this.editToolList[tag] = this.editToolList[tag] || EditToolCreator.get(tag, this as any)
-      if (editTool.closeInnerEditor) {
-        this.editing = false
-        editTool.closeInnerEditor()
-        this.editor.dispatchEvent(EditorEvent.CLOSEINNEREDIT, new EditorEvent('closeInnerEdit', { target: editTarget as Object2D, cancel }))
-        if (!cancel) this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-      }
-    }
+    const inner = this.inner
+    if (!inner) return
+    this.inner = undefined
+    this.editing = false
+    inner.tool.closeInnerEditor(cancel)
+    this.editor.dispatchEvent(EditorEvent.CLOSEINNEREDIT, new EditorEvent('closeInnerEdit', { target: inner.target, cancel }))
+    if (!cancel) this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
   }
+
   onHover = (event: EditorEvent) => {
     const { type } = event
     const element = event.target!
@@ -374,14 +436,20 @@ export default class Selector {
     }
   }
 
+  private nudge?: { code: string, keys: string, group: symbol }
   onKeyDown = (event: KeyEvent) => {
     if (this.dragging || this.editing || !this.hittable || this.list.length === 0) return
     const origin = event.origin as KeyboardEvent
+    if (origin.ctrlKey || origin.metaKey || origin.altKey) return
     const target = origin.target as HTMLElement | null
     if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
     const { code } = origin
     if (!['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(code)) return
     origin.preventDefault()
+    const keys = JSON.stringify(this.leafList.keys)
+    if (!origin.repeat || this.nudge?.code !== code || this.nudge.keys !== keys) {
+      this.nudge = { code, keys, group: Symbol() }
+    }
     const { moveSize } = globalConfig
     const distance = this.editor.tree.getPageLenByWorld(moveSize, 0).x
     switch (code) {
@@ -407,7 +475,9 @@ export default class Selector {
     })
     this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: this.list }))
     this.editor.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: this.list }))
+    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', {
+      target: this.list, historyGroup: this.nudge.group, historyLabel: '移动'
+    }))
   }
 
 

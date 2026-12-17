@@ -23,6 +23,12 @@ export class Bounds {
   get width(): number { return this.max.x - this.min.x }
   get height(): number { return this.max.y - this.min.y }
 
+  /** Empty groups start with inverted extrema. They contribute no extent. */
+  include(other: Pick<Bounds, 'min' | 'max'>) {
+    const { min, max } = other
+    if (min.x <= max.x && min.y <= max.y) this.expand(min, max)
+  }
+
   set(min: Vector2, max: Vector2) {
     this.min.x = min.x
     this.min.y = min.y

@@ -10,8 +10,9 @@ import ToolBase from './toolBase'
 import globalConfig from '@/dxEditor/config'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import { EditorEvent, KeyEvent, PointerEvent } from '@/dxEditor/event'
-import { Group, IPointerEvent, Line, Text } from '@/dxCanvas'
+import { Group, IPointerEvent, Text } from '@/dxCanvas'
 import { Box } from '@/dxCanvas/objects/Box'
+import { hasRoom } from '../design'
 export default class ToolDrawBtn extends ToolBase {
   readonly type = 'drawBtn'
   btn: Group | null = null
@@ -22,10 +23,11 @@ export default class ToolDrawBtn extends ToolBase {
   }
 
   onTap = (event: PointerEvent) => {
+    if (!hasRoom(this.editor, 2)) return
     const { clientX, clientY } = event.origin as IPointerEvent
     const worldPoint = this.editor.tree.getWorldByClient(clientX, clientY)
-    let x = getClosestTimesVal(worldPoint.x, globalConfig.moveSize)
-    let y = getClosestTimesVal(worldPoint.y, globalConfig.moveSize)
+    const x = getClosestTimesVal(worldPoint.x, globalConfig.moveSize)
+    const y = getClosestTimesVal(worldPoint.y, globalConfig.moveSize)
     this.btn = new Box({
       position: [x, y],
       cornerRadius: 6,
@@ -51,7 +53,7 @@ export default class ToolDrawBtn extends ToolBase {
         textAlign: 'center',
         textBaseline: 'middle'
       },
-      hitable: false,
+      hittable: false,
     })
     this.btn.add(text)
     this.editor.tree.add(this.btn)

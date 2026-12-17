@@ -9,9 +9,18 @@ import { EditorView } from '@/dxEditor'
 import ToolBase from './toolBase'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import globalConfig from '@/dxEditor/config'
-import { Ellipse, IPointerEvent, Line, radToDeg, Vector2 } from '@/dxCanvas'
+import { IPointerEvent, Line, radToDeg, Vector2 } from '@/dxCanvas'
+import { WireSnapMarker } from '../selector/selectionLayer'
 import { EditorEvent, KeyEvent, PointerEvent } from '../event'
-import { findWirePort, WirePort } from '../wireConnections'
+import { findWirePort, isSameConnection, WirePort } from '../wireConnections'
+import { hasRoom } from '../design'
+
+function appendUniquePoint(points: { x: number; y: number }[], next: { x: number; y: number }) {
+  const prev = points[points.length - 1]
+  if (prev && prev.x === next.x && prev.y === next.y) return
+  points.push(next)
+}
+
 /** 绘制导线 */
 export default class ToolDrawWire extends ToolBase {
   readonly type = 'drawWire'
@@ -19,31 +28,59 @@ export default class ToolDrawWire extends ToolBase {
   /** 重新计算 */
   resetCalculation = true
   private activePort: WirePort | null = null
-  ellipse = new Ellipse({
-    width: 6,
-    height: 6,
-    style: {
-      fillStyle: "rgb(255,5,5)",
-      globalAlpha: 0
-    },
-    hoverStyle: {
-      globalAlpha: 1
-    },
-  })
+  private readonly snapIndicator = new WireSnapMarker()
   private angle = 0
+  private cuts: number[] = []
+  private undone: { x: number, y: number }[][] = []
+  get pending() { return !!this.wire }
+  get canRedoPoint() { return !!this.wire && this.undone.length > 0 }
+  get hint() {
+    if (this.wire) return '单击加点　撤销可退回上个落点　Enter 完成　Esc 取消'
+  }
+
+  // One click may commit both an automatic elbow and the chosen point.
+  undoPoint() {
+    const from = this.cuts.pop()
+    if (!this.wire || from === undefined) return this.editor.finishTool()
+    this.undone.push(this.wire.userData._points.splice(from))
+    this.showCommitted(this.wire)
+  }
+
+  redoPoint() {
+    const next = this.undone.pop()
+    if (!this.wire || !next) return
+    const points = this.wire.userData._points
+    this.cuts.push(points.length)
+    points.push(...next)
+    this.showCommitted(this.wire)
+  }
+
+  private showCommitted(wire: Line) {
+    const { x, y } = wire.position
+    const points: { x: number, y: number }[] = wire.userData._points
+    wire.userData._movePoints = points.slice()
+    wire.setPoints(points.map(point => [point.x - x, point.y - y]))
+    this.activePort = null
+    this.snapIndicator.point = undefined
+    this.resetCalculation = true
+    this.editor.render()
+    this.pointsChanged()
+  }
   constructor(editor: EditorView) {
     super(editor)
-
   }
+
   onTap = (event: PointerEvent) => {
     this.onMove(event)
     // 获取world坐标
     const { clientX, clientY } = event.origin as IPointerEvent
     const pagePoint = this.editor.tree.getWorldByClient(clientX, clientY)
     // 获取网格的倍数坐标
-    let x = this.activePort?.position.x ?? getClosestTimesVal(pagePoint.x, globalConfig.moveSize)
-    let y = this.activePort?.position.y ?? getClosestTimesVal(pagePoint.y, globalConfig.moveSize)
+    const x = this.activePort?.position.x ?? getClosestTimesVal(pagePoint.x, globalConfig.moveSize)
+    const y = this.activePort?.position.y ?? getClosestTimesVal(pagePoint.y, globalConfig.moveSize)
     if (!this.wire) {
+      if (!hasRoom(this.editor)) return
+      this.resetCalculation = true
       this.wire = new Line({
         position: [x, y],
         name: '导线',
@@ -52,45 +89,58 @@ export default class ToolDrawWire extends ToolBase {
           lineWidth: 2,
           lineCap: 'round',
           lineJoin: 'round',
-          strokeStyle: '#008800',
+          strokeStyle: '#254F82',
         },
         hoverStyle: {
-          strokeStyle: '#ff0000',
+          strokeStyle: '#1767DD',
         },
         selectStyle: {
-          strokeStyle: '#ff0000',
+          strokeStyle: '#1767DD',
         },
         userData: {
+          role: 'wire',
           // 记录真实page点位坐标
           _points: [{ x, y }],
-          _movePoints: [],
+          _movePoints: [{ x, y }],
           connections: this.activePort ? { start: this.activePort.connection } : {},
         },
       })
       this.editor.tree.add(this.wire)
+      this.cuts = []
+      this.undone = []
+      this.pointsChanged()
     } else {
-      this.wire.userData._points = this.wire.userData._movePoints.slice()
-      if (this.activePort) {
+      const committed = this.wire.userData._movePoints.slice()
+      if (committed.length > this.wire.userData._points.length) {
+        this.cuts.push(this.wire.userData._points.length)
+        this.undone = []
+        this.wire.userData._points = committed
+        this.pointsChanged()
+      }
+      this.resetCalculation = true
+      if (this.activePort && this.wire.userData._points.length >= 2) {
         this.wire.userData.connections.end = this.activePort.connection
+        const finished = this.wire
         this.wire = null
         /** 触发撤销回退栈栈的收集 */
-        this.editor.dispatchEvent(EditorEvent.ADD,new EditorEvent('add'))
+        this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: finished }))
       }
     }
   }
+
   onMove = (event: PointerEvent) => {
     const { clientX, clientY } = event.origin as IPointerEvent
     const worldPoint = this.editor.tree.getWorldByClient(clientX, clientY)
     this.calculatedAdsorptionEffect(worldPoint)
-    let x = this.activePort?.position.x ?? getClosestTimesVal(worldPoint.x, globalConfig.moveSize)
-    let y = this.activePort?.position.y ?? getClosestTimesVal(worldPoint.y, globalConfig.moveSize)
+    const x = this.activePort?.position.x ?? getClosestTimesVal(worldPoint.x, globalConfig.moveSize)
+    const y = this.activePort?.position.y ?? getClosestTimesVal(worldPoint.y, globalConfig.moveSize)
 
     if (this.wire) {
       const lastPoint = this.wire.userData._points[this.wire.userData._points.length - 1]
       // 计算当前鼠标位置和上一个点位的距离，判断是否进行导线方向计算还是重置之前计算
       const distance = new Vector2(x, y).distanceTo(new Vector2(lastPoint.x, lastPoint.y))
       // 计算当前鼠标位置和上一个点位的角度，得出导线生成方向
-      let angle = radToDeg(new Vector2(x, y).sub(new Vector2(lastPoint.x, lastPoint.y)).angle())
+      const angle = radToDeg(new Vector2(x, y).sub(new Vector2(lastPoint.x, lastPoint.y)).angle())
       if (distance < globalConfig.gridSize || [90, 180, 270, 360].includes(angle)) {
         this.resetCalculation = true
       } else {
@@ -109,8 +159,10 @@ export default class ToolDrawWire extends ToolBase {
       } else if (this.angle >= 225 && this.angle < 315) {
         moveY = y
       }
-      // diffX > diffY 判断导线方向
-      this.wire.userData._movePoints = this.wire.userData._points.concat({ x: moveX, y: moveY }, { x, y })
+      const nextPoints = this.wire.userData._points.slice()
+      appendUniquePoint(nextPoints, { x: moveX, y: moveY })
+      appendUniquePoint(nextPoints, { x, y })
+      this.wire.userData._movePoints = nextPoints
       // 根据_points点位减去x/y坐标得到points
       const { x: px, y: py } = this.wire.position
       const points = this.wire.userData._movePoints.map((point: { x: number, y: number }) => ([point.x - px, point.y - py]))
@@ -124,20 +176,33 @@ export default class ToolDrawWire extends ToolBase {
     switch (code) {
       case 'Enter':
         if (this.wire) {
+          const committed = this.wire.userData._points as { x: number; y: number }[]
+          if (committed.length < 2) {
+            this.editor.tree.remove(this.wire)
+            this.wire = null
+            this.resetCalculation = true
+            this.editor.tree.render()
+            this.pointsChanged()
+            break
+          }
           const { x: px, y: py } = this.wire.position
-          const points = this.wire.userData._points.map((point: { x: number, y: number }) => ([point.x - px, point.y - py]))
+          const points = committed.map((point) => ([point.x - px, point.y - py] as [number, number]))
           this.wire.setPoints(points)
+          const finished = this.wire
           this.wire = null
+          this.resetCalculation = true
           this.editor.tree.render()
           /** 触发撤销回退栈栈的收集 */
-          this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add'))
+          this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: finished }))
         }
         break;
       case 'Escape':
         if (this.wire) {
           this.editor.tree.remove(this.wire)
           this.wire = null
+          this.resetCalculation = true
           this.editor.tree.render()
+          this.pointsChanged()
         } else {
           this.editor.tool.setActiveTool('operationGraph')
         }
@@ -146,34 +211,40 @@ export default class ToolDrawWire extends ToolBase {
         break;
     }
   }
+
   calculatedAdsorptionEffect(point: Vector2) {
     const tolerance = this.editor.tree.getWorldLenByPage(8, 0).x
-    this.activePort = findWirePort(this.editor.tree, point, tolerance)
-    this.ellipse.state = this.activePort ? 'hoverEnter' : 'none'
-    if (this.activePort) {
-      this.ellipse.position.copy(this.activePort.position)
-      this.ellipse.computeBoundsBox(true)
+    const excludeIds = this.wire ? [this.wire.uuid] : undefined
+    let found = findWirePort(this.editor.tree, point, tolerance, excludeIds)
+    if (found && this.wire && isSameConnection(this.wire.userData.connections?.start, found.connection)) {
+      found = null
     }
+    this.activePort = found
+    this.snapIndicator.point = found?.position
     this.editor.sky.render()
   }
 
   active() {
     this.editor.selector.hittable = false
     this.editor.guideline.visible = true
-    this.editor.sky.add(this.ellipse)
+    this.editor.sky.add(this.snapIndicator)
     this.editor.sky.render()
     this.editor.addEventListener(PointerEvent.TAP, this.onTap)
     this.editor.addEventListener(PointerEvent.MOVE, this.onMove)
     this.editor.addEventListener(KeyEvent.HOLD, this.onKeydown)
   }
   inactive() {
+    this.cuts = []
+    this.undone = []
     if (this.wire) {
       this.editor.tree.remove(this.wire)
       this.wire = null
+      this.editor.tree.render()
     }
-    this.ellipse.state = 'none'
+    this.resetCalculation = true
+    this.snapIndicator.point = undefined
     this.activePort = null
-    this.editor.sky.remove(this.ellipse)
+    this.editor.sky.remove(this.snapIndicator)
     this.editor.selector.hittable = true
     this.editor.guideline.visible = false
     this.editor.sky.render()
@@ -181,5 +252,4 @@ export default class ToolDrawWire extends ToolBase {
     this.editor.removeEventListener(PointerEvent.MOVE, this.onMove)
     this.editor.removeEventListener(KeyEvent.HOLD, this.onKeydown)
   }
-
 }

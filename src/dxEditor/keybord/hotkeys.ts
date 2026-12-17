@@ -5,65 +5,99 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-05 17:30:52
  */
-import { Vector2 } from "@/dxCanvas";
+import { applyPose, translateWorld } from '../transform'
+import { transformedPose, worldPose, type Pose } from '../affine'
+import { assertEditGeometry } from '@/monitor/document'
+import { designChildren, pendingShape, snapshotChildren } from '../design'
+import { Group, type Object2D } from '@/dxCanvas'
 import { EditorView } from "@/dxEditor";
 import { EditorEvent } from "../event";
 import { remapWireConnections } from '../wireConnections';
 
 export default class Hotkeys {
   constructor(public editor: EditorView) { }
+
+  private finishText() {
+    // Inline editing hides the real text. Restore it before cloning or recording a transform.
+    if (this.editor.selector.editing) this.editor.selector.closeInnerEditor()
+  }
+
+  /** Keep painter order regardless of selection order. A selected group already
+   * contains its descendants, so visiting it completes the whole branch. */
+  private selectedRoots() {
+    this.finishText()
+    const preview = pendingShape(this.editor)
+    const list = this.editor.selector.list.filter(item => item !== preview)
+    if (list.length < 2) return list
+    const selected = new Set(list)
+    const roots: Object2D[] = []
+    const collect = (group: Group) => {
+      for (const item of group.children) {
+        if (selected.has(item)) roots.push(item)
+        else if (item instanceof Group) collect(item)
+      }
+    }
+    collect(this.editor.tree)
+    return roots
+  }
+
   /** 删除选中 */
   deleteSelected = () => {
-    const list = this.editor.selector.list || []
+    const list = this.selectedRoots()
+    if (!list.length) return
     this.editor.selector.cancel()
-    list.forEach(item => {
-      item.parent?.remove(item)
-    })
-    this.editor.tree.render()
-    if (list.length > 0) {
-      // 撤销回退需要
-      this.editor.dispatchEvent(EditorEvent.REMOVE,new EditorEvent('remove'))
+    const batches = new Map<Group, Object2D[]>()
+    for (const item of list) {
+      if (!item.parent) continue
+      const batch = batches.get(item.parent)
+      if (batch) batch.push(item)
+      else batches.set(item.parent, [item])
     }
+    for (const [parent, batch] of batches) parent.remove(...batch)
+    this.editor.tree.render()
+    this.editor.dispatchEvent(EditorEvent.REMOVE, new EditorEvent('remove', { target: list }))
   }
   /** 全选 */
   selectAll = () => {
-    const graph = this.editor.tree.children
+    this.finishText()
+    const graph = designChildren(this.editor)
     this.editor.selector.select(...graph)
   }
   /** 复制 */
   copy = () => {
-    const list = this.editor.selector.list
-    if (list.length === 0) return
+    const list = this.selectedRoots()
+    if (!list.length) return false
+    const copies: Object2D[] = []
+    try {
+      if (!list.some(item => Number.isFinite(item.bounds.x) && Number.isFinite(item.bounds.y))) {
+        throw new Error('所选组合为空，请先加入图形')
+      }
+      for (const item of list) {
+        const pose = worldPose(item)
+        const copy = item.clone()
+        applyPose(copy, pose)
+        // The flattened root list is already in painter order. Its old indices
+        // belonged to potentially different parent coordinate systems.
+        copy.index = 0
+        copies.push(copy)
+      }
+      remapWireConnections(list, copies)
+      assertEditGeometry(snapshotChildren(copies))
+    } catch (error) {
+      this.editor.reportError('未更改剪贴板。' + (error as Error).message)
+      return false
+    }
     this.editor.pasteData.clear()
     this.editor.pasteData.position.set(0, 0)
-    const copies: typeof list = []
-    list.forEach(element => {
-      const copyElement = element.clone()
-      const matrix = element.parent
-        ? element.parent.worldMatrix.multiply(element.matrix)
-        : element.matrix
-      const { position, rotate, scale } = matrix.decompose()
-      copyElement.position.copy(position)
-      copyElement.rotate = rotate
-      copyElement.scale.copy(scale)
-      this.editor.pasteData.add(copyElement)
-      copies.push(copyElement)
-    })
-    remapWireConnections(list, copies)
-    this.editor.dispatchEvent(EditorEvent.PASTE_CHANGE,new EditorEvent('copy'))
+    this.editor.pasteData.add(...copies)
+    this.editor.dispatchEvent(EditorEvent.PASTE_CHANGE, new EditorEvent('copy'))
+    return true
   }
   /** 剪切 */
   cut = () => {
-    const list = [...this.editor.selector.list]
-    if (list.length === 0) return
-    this.copy()
-    this.editor.selector.cancel()
-    list.forEach(element => {
-      element.remove()
-    })
-    this.editor.tree.render()
-    this.editor.dispatchEvent(EditorEvent.REMOVE, new EditorEvent('remove'))
-    this.editor.dispatchEvent(EditorEvent.PASTE_CHANGE,new EditorEvent('shear'))
+    if (!this.copy()) return
+    this.deleteSelected()
+    this.editor.dispatchEvent(EditorEvent.PASTE_CHANGE, new EditorEvent('shear'))
   }
   /** 缩小 */
   zoomOut = () => {
@@ -80,7 +114,8 @@ export default class Hotkeys {
     // 画布中没有图形则不做任何操作
     const list = this.editor.tree.children
     if (list.length > 0) {
-      this.editor.orbitControler.zoomGraph(list)
+      this.editor.fitToWindow = true
+      this.editor.orbitControler.zoomGraph(list, 48, 2)
     }
     this.editor.selector.hoverTarget = null
     this.editor.tree.render()
@@ -88,11 +123,10 @@ export default class Hotkeys {
   /** 适应选中图形 */
   showSelectGraph = () => {
     // 没有选中图形则自适应画布，画布中没有图形则不做任何操作
-    let list = this.editor.selector.list
-    if (list.length === 0) list = this.editor.tree.children
-    if (list.length > 0) {
-      this.editor.orbitControler.zoomGraph(list)
-    }
+    const list = this.editor.selector.list
+    if (list.length === 0) return this.showAll()
+    this.editor.fitToWindow = false
+    this.editor.orbitControler.zoomGraph(list, 48, 2)
     this.editor.selector.hoverTarget = null
     this.editor.tree.render()
   }
@@ -110,31 +144,25 @@ export default class Hotkeys {
     this.editor.orbitControler.zoom(scale)
   }
   /** 旋转 */
-  rotate = (angle: number) => {
+  private transformEach(change: { rotate: number } | { flip: 'x' | 'y' }) {
+    this.finishText()
     const list = this.editor.selector.list
-    list.forEach(element => {
-      const { x, y } = element.bounds
-      element.rotate += angle
-      element.computeBoundsBox()
-      const P = new Vector2(element.bounds.x - x, element.bounds.y - y)
-      element.position.sub(P)
-      element.computeBoundsBox(true)
-    })
-    this.editor.tree.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+    if (!list.length) return
+    let poses: Pose[]
+    try {
+      poses = list.map(item => transformedPose(item, change))
+    } catch (error) {
+      this.editor.reportError((error as Error).message)
+      return
+    }
+    list.forEach((item, index) => applyPose(item, poses[index]))
+    this.commit()
   }
-  /** 翻转 */
-  flip = (axis: 'x' | 'y') => {
-    const list = this.editor.selector.list
-    list.forEach(element => {
-      const { x: scaleX, y: scaleY } = element.scale
-      const { x, y } = element.bounds
-      element.scale.set(axis === 'x' ? scaleX * -1 : scaleX, axis === 'y' ? scaleY * -1 : scaleY)
-      element.computeBoundsBox()
-      const P = new Vector2(element.bounds.x - x, element.bounds.y - y)
-      element.position.sub(P)
-      element.computeBoundsBox(true)
-    })
+
+  rotate = (angle: number) => this.transformEach({ rotate: angle })
+  flip = (axis: 'x' | 'y') => this.transformEach({ flip: axis })
+
+  private commit() {
     this.editor.tree.render()
     this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
   }
@@ -143,147 +171,43 @@ export default class Hotkeys {
   setRulerVisible = () => {
     this.editor.ruler.visible = !this.editor.ruler.visible
   }
-  /** 左对齐 */
-  alignLeft = () => {
+  private align(axis: 'x' | 'y', anchor: 'minX' | 'maxX' | 'x' | 'minY' | 'maxY' | 'y') {
     const list = this.editor.selector.list
-    const element = this.editor.selector.element
-    if (!element) return
-    const { minX, min } = element.bounds
-    list.forEach(item => {
-      if (item.bounds.minX === minX) return
-      const P = item.bounds.min.clone().sub(min)
-      item.position.x -= P.x
-      item.computeBoundsBox(true)
-    })
-    element.computeBoundsBox()
-    this.editor.tree.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+    if (list.length < 2) return
+    const target = this.editor.selector.element.bounds[anchor]
+    for (const item of list) {
+      const distance = target - item.bounds[anchor]
+      translateWorld(item, axis === 'x' ? distance : 0, axis === 'y' ? distance : 0)
+    }
+    this.commit()
   }
 
-  /** 右对齐 */
-  alignRight = () => {
-    const list = this.editor.selector.list
-    const element = this.editor.selector.element
-    if (!element) return
-    const { maxX, max } = element.bounds
-    list.forEach(item => {
-      if (item.bounds.maxX === maxX) return
-      const P = max.clone().sub(item.bounds.max)
-      item.position.x += P.x
-      item.computeBoundsBox(true)
-    })
-    element.computeBoundsBox()
-    this.editor.tree.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-  }
-  /** 顶对齐 */
-  alignTop = () => {
-    const list = this.editor.selector.list
-    const element = this.editor.selector.element
-    if (!element) return
-    const { minY, min } = element.bounds
-    list.forEach(item => {
-      if (item.bounds.minY === minY) return
-      const P = item.bounds.min.clone().sub(min)
-      item.position.y -= P.y
-      item.computeBoundsBox(true)
-    })
-    element.computeBoundsBox()
-    this.editor.tree.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-  }
-  /** 底对齐 */
-  alignBottom = () => {
-    const list = this.editor.selector.list
-    const element = this.editor.selector.element
-    if (!element) return
-    const { maxY, max } = element.bounds
-    list.forEach(item => {
-      if (item.bounds.maxY === maxY) return
-      const P = max.clone().sub(item.bounds.max)
-      item.position.y += P.y
-      item.computeBoundsBox(true)
-    })
-    element.computeBoundsBox()
-    this.editor.tree.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-  }
-  /** 垂直居中 */
-  verticalCenter = () => {
-    const list = this.editor.selector.list
-    const element = this.editor.selector.element
-    if (!element) return
-    const { x = 0 } = element.bounds
-    list.forEach(item => {
-      if (item.bounds.x === x) return
-      const px = item.bounds.x - x
-      item.position.x -= px
-      item.computeBoundsBox(true)
-    })
-    element.computeBoundsBox()
-    this.editor.tree.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-  }
-  /** 水平居中 */
-  horizontalCenter = () => {
-    const list = this.editor.selector.list
-    const element = this.editor.selector.element
-    if (!element) return
-    const { y = 0 } = element.bounds
-    list.forEach(item => {
-      if (item.bounds.y === y) return
-      const py = item.bounds.y - y
-      item.position.y -= py
-      item.computeBoundsBox(true)
-    })
-    element.computeBoundsBox()
-    this.editor.tree.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-  }
-  /** 水平等距分布 */
-  horizontalEquidistance = () => {
-    const list = this.editor.selector.list
-    const element = this.editor.selector.element
-    if (!element) return
-    const size = list.length - 1
-    const { width, minX, maxX } = element.bounds
-    const usedWidth = list.reduce((a, b) => {
-      return a + b.bounds.width
-    }, 0)
-    // 剩余宽度等距分布
-    const equallyWidth = (width - usedWidth) / size
-    // 对列表进行排序，以便按照顺序设置元素位置
-    const sortList = list.slice().sort((a, b) => a.bounds.x - b.bounds.x)
-    sortList.forEach((item, i) => {
-      if (item.bounds.minX === minX || item.bounds.maxX === maxX) return
-      item.position.x = sortList[i-1].bounds.maxX + equallyWidth 
-      item.computeBoundsBox(true)
-    })
-    element.computeBoundsBox()
-    this.editor.tree.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-  }
-  /** 垂直等距分布 */
-  verticalEquidistance = () => {
-    const list = this.editor.selector.list
-    const element = this.editor.selector.element
-    if (!element) return
-    const size = list.length - 1
-    const { height, minY, maxY } = element.bounds
-    const usedHeight = list.reduce((a, b) => {
-      return a + b.bounds.height
-    }, 0)
-    // 剩余高度等距分布
-    const equallyHeight = (height - usedHeight) / size
-    const sortList = list.slice().sort((a, b) => a.bounds.y - b.bounds.y)
-    sortList.forEach((item, i) => {
-      if (item.bounds.minY === minY || item.bounds.maxY === maxY) return
-      item.position.y = sortList[i-1].bounds.maxY + equallyHeight 
-      item.computeBoundsBox(true)
-    })
-    element.computeBoundsBox()
-    this.editor.tree.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+  alignLeft = () => this.align('x', 'minX')
+  alignRight = () => this.align('x', 'maxX')
+  alignTop = () => this.align('y', 'minY')
+  alignBottom = () => this.align('y', 'maxY')
+  verticalCenter = () => this.align('x', 'x')
+  horizontalCenter = () => this.align('y', 'y')
+
+  private distribute(axis: 'x' | 'y') {
+    const list = this.editor.selector.list.filter(item => Number.isFinite(item.bounds[axis]))
+    if (list.length < 3) return
+    const size = axis === 'x' ? 'width' : 'height'
+    const start = axis === 'x' ? 'minX' : 'minY'
+    const end = axis === 'x' ? 'maxX' : 'maxY'
+    const sorted = list.slice().sort((a, b) => a.bounds[axis] - b.bounds[axis])
+    const used = sorted.reduce((sum, item) => sum + item.bounds[size], 0)
+    const origin = sorted[0].bounds[start]
+    const gap = (sorted[sorted.length - 1].bounds[end] - origin - used) / (sorted.length - 1)
+    let edge = origin
+    for (const item of sorted.slice(0, -1)) {
+      const delta = edge - item.bounds[start]
+      translateWorld(item, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
+      edge += item.bounds[size] + gap
+    }
+    this.commit()
   }
 
+  horizontalEquidistance = () => this.distribute('x')
+  verticalEquidistance = () => this.distribute('y')
 }

@@ -13,12 +13,24 @@ import LessPluginImportNodeModules from 'less-plugin-import-node-modules'
 import path from 'path-browserify'
 import { presetUno } from 'unocss'
 import Unocss from 'unocss/vite'
-import { defineConfig } from 'vite'
+import { defineConfig, type PreviewServer, type ViteDevServer } from 'vite'
 import svgr from 'vite-plugin-svgr'
 
-// https://vitejs.dev/config/
+// Preserve the original /dx-editor bookmark, including any query parameters.
+function redirectBookmark(server: ViteDevServer | PreviewServer) {
+  const base = server.config.base
+  const bookmark = base.slice(0, -1)
+  server.middlewares.use((request, response, next) => {
+    const url = request.url || '/'
+    if (!bookmark || url.split('?', 1)[0] !== bookmark) return next()
+    response.writeHead(302, { Location: base + url.slice(bookmark.length) })
+    response.end()
+  })
+}
+
 export default defineConfig({
   plugins: [
+    { name: 'dx-entry', configureServer: redirectBookmark, configurePreviewServer: redirectBookmark },
     react(),
     svgr(),
     // 可以直接使用index.less文件名，会导致debug不准
@@ -38,16 +50,17 @@ export default defineConfig({
   build: {
     outDir: 'docs'
   },
-  base: '/dx-editor',
+  base: '/dx-editor/',
   server: {
     port: 8004,
-    open: true,
+    open: !process.env.DX_HEADLESS,
     host:true,
     // 接口代理地址设置
     proxy: {}
   },
   css: {
     preprocessorOptions: {
+      scss: { api: 'modern' },
       less: {
         // 全局导入
         additionalData: '@import "./src/css/variables.scss";',

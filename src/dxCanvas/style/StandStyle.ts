@@ -35,8 +35,8 @@ class StandStyle extends BasicStyle {
   lineJoin: CanvasLineJoin = 'miter'
   miterLimit = 10
 
-  // 填充和描边的顺序, 默认0，即先填充再描边
-  order: OrderType = 0
+  // 1 先填充再描边。旧文件显式指定 0 时仍先描边再填充。
+  order: OrderType = 1
 
   constructor(attr: StandStyleType = {}) {
     super()
@@ -69,7 +69,7 @@ class StandStyle extends BasicStyle {
 
     if (strokeStyle) {
       ctx.strokeStyle = strokeStyle
-      ctx.lineWidth = lineWidth 
+      ctx.lineWidth = lineWidth
       ctx.lineCap = lineCap
       ctx.lineJoin = lineJoin
       ctx.miterLimit = miterLimit

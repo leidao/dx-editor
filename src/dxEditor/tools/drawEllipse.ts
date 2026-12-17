@@ -4,6 +4,7 @@ import type { EditorView } from '@/dxEditor'
 import globalConfig from '@/dxEditor/config'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import ToolBase from './toolBase'
+import { hasRoom } from '../design'
 
 export default class ToolDrawEllipse extends ToolBase {
   readonly type: string
@@ -25,6 +26,7 @@ export default class ToolDrawEllipse extends ToolBase {
   onDown = (event: PointerEvent) => { this.start.copy(this.point(event)) }
 
   onDragStart = (event: DragEvent) => {
+    if (!hasRoom(this.editor)) return
     this.ellipse = new Ellipse({
       name: this.circle ? '圆' : '椭圆', position: this.start.toArray(), width: 0, height: 0,
       style: { fillStyle: '#d9d9d9', strokeStyle: '#666', lineWidth: 1 }

@@ -1,31 +1,34 @@
-/*
- * @Description: 
- * @Author: ldx
- * @Date: 2024-08-20 14:33:49
- * @LastEditors: ldx
- * @LastEditTime: 2024-08-31 14:48:52
- */
-import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App'
+import { App as AntApp, ConfigProvider } from 'antd'
+import zhCN from 'antd/locale/zh_CN'
 import '@/css/reset.css'
 import '@/css/common.scss'
 import 'uno.css'
-import { ConfigProvider } from 'antd'
 
-const theme = {
-  components: {
-    // Slider: {
-    //   dotActiveBorderColor:'red',
-    //   dotBorderColor:'#ffff00',
-    //   dotSize:6,
-    // },
-  },
+const host = document.getElementById('root')!
+// Keep the two imports in separate statements. Merging them into one
+// conditional expression can give Vite the editor preload list in both modes.
+async function entry() {
+  if (new URL(window.location.href).searchParams.get('mode') === 'viewer') {
+    document.title = 'DX 运行查看器'
+    const { default: Viewer } = await import('./monitor/viewer')
+    return <Viewer />
+  }
+  const { default: App } = await import('./App')
+  return <App />
 }
-createRoot(document.getElementById('root')!).render(
-  // <StrictMode>
-    <ConfigProvider theme={theme}>
-      <App />
-    </ConfigProvider>
-  // </StrictMode>,
-)
+
+entry().then(screen => createRoot(host).render(
+  <ConfigProvider locale={zhCN} button={{ autoInsertSpace: false }} theme={{
+    token: {
+      colorPrimary: '#1767DD', colorText: '#183452', colorTextSecondary: '#617895', colorBorder: '#D3DFEC',
+      colorSuccess: '#008879', colorWarning: '#CE5B18', borderRadius: 6,
+      fontFamily: '"PingFang SC", "Microsoft YaHei", system-ui, sans-serif'
+    }
+  }}>
+    <AntApp component={false}>{screen}</AntApp>
+  </ConfigProvider>
+)).catch(error => {
+  console.error(error)
+  host.textContent = '加载失败，请检查网络和静态资源后刷新页面。'
+})

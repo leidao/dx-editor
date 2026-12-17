@@ -7,7 +7,6 @@
  */
 
 import { IEvent } from './IEvent'
-import { Object2D } from '../objects/Object2D'
 export class OrbitEvent extends IEvent {
     static CHANGE = 'orbitEvent.change'
     constructor(type: string, event?: WheelEvent | PointerEvent) {

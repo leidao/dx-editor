@@ -1,5 +1,4 @@
 export * from './Creator'
-import { Vector2 } from '../math'
 import { IObject } from "../objects"
 
 export const getDprScale = () => {

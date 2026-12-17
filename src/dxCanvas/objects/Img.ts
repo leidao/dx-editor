@@ -7,10 +7,10 @@
  */
 import { Matrix3 } from '../math/Matrix3'
 import { Vector2 } from '../math/Vector2'
-import { BasicStyle, BasicStyleType } from '../style/BasicStyle'
+import { BasicStyle } from '../style/BasicStyle'
 import { Object2D, Object2DType, IObject } from './Object2D'
 import { ImgEvent } from '../event'
-import { copyPrimitive, Creator } from '../utils'
+import { Creator } from '../utils'
 import { generateUUID } from '../math'
 export type ImgType = Object2DType & {
   image?: CanvasImageSource
@@ -46,12 +46,20 @@ export class Img extends Object2D {
   constructor(attr: ImgType = {}) {
     super()
     this.setOption(attr)
+    // The displayed bitmap can change on hover. Keep its design source in
+    // memory for resetting the bitmap and write it only once in the file.
+    const source = this.style.src || attr.src
+    if (source) {
+      this.style = { ...this.style, src: source }
+      if (source !== attr.src) this.src = source
+    }
     this.image.onload = (event) => {
       const scene = this.getScene()
       if (scene) scene.render()
       this.dispatchEvent(ImgEvent.LOAD, new ImgEvent('load', event))
     }
   }
+  get loaded() { return this.image.complete && this.image.naturalWidth > 0 }
   get src() { return this.image.src }
   set src(value: string) {
     if (this.image instanceof Image) {
@@ -100,6 +108,7 @@ export class Img extends Object2D {
   drawShape(ctx: CanvasRenderingContext2D) {
     
     const { image, offset, size, view } = this
+    if (!this.loaded) return
     // 应用样式
     this.applyStyle(ctx)
     // document.getElementById('root')?.children[0].appendChild(image)
@@ -153,6 +162,7 @@ export class Img extends Object2D {
     object.offset = this.offset.toArray()
     object.size = this.size.toArray()
     object.src = this.style.src || this.src
+    delete object.style.src
     if (this.view) object.view = JSON.parse(JSON.stringify(this.view))
     return object
   }

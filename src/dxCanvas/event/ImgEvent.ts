@@ -7,7 +7,6 @@
  */
 
 import { IEvent } from './IEvent'
-import { Object2D } from '../objects/Object2D'
 export class ImgEvent extends IEvent {
     static LOAD = 'imgEvent.load'
     constructor(type: string, event: Event) {

@@ -12,6 +12,8 @@ import globalConfig from '@/dxEditor/config'
 import { IPointerEvent, Vector2 } from '@/dxCanvas'
 import { EditorEvent, KeyEvent, PointerEvent } from '../event'
 import { remapWireConnections } from '../wireConnections'
+import { assertAppend } from '@/monitor/document'
+import { snapshotChildren } from '../design'
 /** 放置剪贴板图形 */
 export default class ToolPasteGraph extends ToolBase {
   readonly type = 'pasteGraph'
@@ -20,16 +22,27 @@ export default class ToolPasteGraph extends ToolBase {
   constructor(editor: EditorView) {
     super(editor)
   }
-  onTap = () => {
+  onTap = (event?: PointerEvent) => {
     const { position, children } = this.editor.pasteData
     if (children.length === 0) return
+    if (event?.origin) this.onMove(event)
+    const siblings = this.editor.tree.children
+    const front = siblings[siblings.length - 1]?.index ?? 0
     const placed = children.map(child => {
       const element = child.clone()
+      element.index = front
       element.position.add(position)
-      this.editor.tree.add(element)
       return element
     })
     remapWireConnections(children, placed)
+    try {
+      assertAppend(this.editor.getDocument(), snapshotChildren(placed))
+    } catch (error) {
+      this.editor.tool.setActiveTool('operationGraph')
+      this.editor.reportError('无法粘贴，请检查原图并重新复制。' + (error as Error).message)
+      return
+    }
+    this.editor.tree.add(...placed)
     this.editor.selector.select(...placed)
     this.editor.tree.render()
     this.editor.dispatchEvent(EditorEvent.PASTE_CHANGE,new EditorEvent('paste'))
@@ -41,8 +54,8 @@ export default class ToolPasteGraph extends ToolBase {
     const pagePoint = this.editor.tree.getWorldByClient(clientX,clientY)
     const px = pagePoint.x - this.previewOrigin.x
     const py = pagePoint.y - this.previewOrigin.y
-    let x = getClosestTimesVal(px, globalConfig.moveSize)
-    let y = getClosestTimesVal(py, globalConfig.moveSize)
+    const x = getClosestTimesVal(px, globalConfig.moveSize)
+    const y = getClosestTimesVal(py, globalConfig.moveSize)
     this.editor.pasteData.position.set(x,y)
     this.editor.pasteData.computeBoundsBox(true)
     this.editor.sky.render()
@@ -61,7 +74,13 @@ export default class ToolPasteGraph extends ToolBase {
   active() {
     this.editor.sky.add(this.editor.pasteData)
     this.editor.pasteData.computeBoundsBox(true)
-    this.previewOrigin.set(this.editor.pasteData.bounds.x, this.editor.pasteData.bounds.y)
+    const { x, y } = this.editor.pasteData.bounds
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      this.editor.reportError('剪贴板没有可放置的图形，请重新复制')
+      this.editor.tool.setActiveTool('operationGraph')
+      return
+    }
+    this.previewOrigin.set(x, y)
     this.editor.selector.hittable = false
     this.editor.guideline.visible = true
     this.editor.sky.render()

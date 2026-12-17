@@ -229,7 +229,7 @@ test('scene destruction visits every child and removes its canvas', t => {
 })
 
 test('arrow movement records an undoable update and prevents page scrolling', () => {
-  const { editor, selector, events } = makeSelectorEditor()
+  const { selector, events } = makeSelectorEditor()
   const item = new Rect({ width: 10, height: 10 })
   selector.select(item)
   selector.editToolList.EditTool = {
@@ -286,6 +286,7 @@ function makeClipboardEditor() {
   let selected = [original]
   const editor = {
     tree, sky,
+    getDocument: EditorView.prototype.getDocument,
     pasteData: new Group(),
     selector: {
       get list() { return selected },
@@ -320,6 +321,114 @@ test('copy replaces the clipboard and repeated placement creates distinct object
   assert.equal(editor.tree.children.length, 3)
   assert.equal(new Set(editor.tree.children.map(item => item.uuid)).size, 3)
   assert.deepEqual(original.position.toArray(), [20, 30])
+})
+
+test('bulk copy, paste, cut and delete each change a sibling list once in layer order', () => {
+  const { editor, events } = makeClipboardEditor()
+  const batch = Array.from({ length: 200 }, (_, index) =>
+    new Rect({ name: '图形' + index, width: 5, height: 6, position: [index, 0] }))
+  editor.tree.add(...batch)
+  editor.selector.select(...[...batch].reverse())
+  const hotkeys = new Hotkeys(editor)
+  const paste = new PasteGraph(editor)
+  editor.tool = { setActiveTool() {} }
+  const added = [], removed = []
+  editor.pasteData.on('*', (_, event) => { if (event.type === 'add') added.push(event.value.length) })
+  editor.tree.on('*', (_, event) => {
+    if (event.type === 'add') added.push(event.value.length)
+    if (event.type === 'remove') removed.push(event.value.length)
+  })
+  hotkeys.copy()
+  paste.onTap()
+  const pasted = editor.selector.list.map(node => node.name)
+  hotkeys.cut()
+  editor.selector.select(...batch)
+  hotkeys.deleteSelected()
+  assert.deepEqual(added, [200, 200, 200])
+  assert.deepEqual(removed, [200, 200])
+  assert.deepEqual(pasted, batch.map(node => node.name))
+  assert.equal(events.filter(type => type === EditorEvent.ADD).length, 1)
+  assert.equal(events.filter(type => type === EditorEvent.REMOVE).length, 2)
+})
+
+test('copying a group with selected descendants keeps each node exactly once', () => {
+  const { editor, original } = makeClipboardEditor()
+  const parent = new Group().add(original)
+  editor.tree.add(parent)
+  editor.selector.select(original, parent)
+  new Hotkeys(editor).copy()
+  assert.equal(editor.pasteData.children.length, 1)
+  assert.equal(editor.pasteData.children[0].children.length, 1)
+})
+
+test('paste uses the tap coordinate even without an intermediate move event', () => {
+  const { editor } = makeClipboardEditor()
+  editor.tree.getWorldByClient = (x, y) => new Vector2(x, y)
+  const paste = new PasteGraph(editor)
+  editor.tool = { setActiveTool() { paste.inactive() } }
+  new Hotkeys(editor).copy()
+  paste.active()
+  paste.onTap({ origin: { clientX: 150, clientY: 200 } })
+  const [placed] = editor.selector.list
+  assert.deepEqual([placed.bounds.x, placed.bounds.y], [150, 200])
+})
+
+test('select all skips the temporary wire without losing committed graphics and rejects a damaged clipboard', () => {
+  const { editor, original } = makeClipboardEditor()
+  const wire = new Line({ points: [[0, 0]], userData: { role: 'wire' } })
+  const errors = []
+  editor.tree.add(wire)
+  editor.tool = { activeTool: { wire }, setActiveTool() {} }
+  editor.reportError = text => errors.push(text)
+  const hotkeys = new Hotkeys(editor)
+  hotkeys.selectAll()
+  assert.deepEqual(editor.selector.list.map(item => item.uuid), [original.uuid])
+  hotkeys.copy()
+  assert.equal(editor.pasteData.children.length, 1)
+  editor.pasteData.add(wire.clone())
+  new PasteGraph(editor).onTap()
+  assert.equal(editor.tree.children.length, 2)
+  assert.match(errors[0], /顶点/)
+})
+
+test('a clipboard whose equipment has been deleted cannot reintroduce an orphan binding', () => {
+  const { editor, original, events } = makeClipboardEditor()
+  original.userData = { entityId: 'removed' }
+  new Hotkeys(editor).cut()
+  const errors = []
+  editor.project = { entities: [], points: [] }
+  editor.getDocument = EditorView.prototype.getDocument
+  editor.reportError = message => errors.push(message)
+  const paste = new PasteGraph(editor)
+  editor.tool = { setActiveTool() { paste.inactive() } }
+  paste.active()
+  paste.onTap()
+  assert.equal(editor.tree.children.length, 0)
+  assert.equal(events.includes(EditorEvent.ADD), false)
+  assert.equal(editor.pasteData.children.length, 1)
+  assert.equal(editor.selector.hittable, true)
+  assert.match(errors[0], /实体/)
+})
+
+test('paste checks nested object count and UTF-8 file size before changing the scene', () => {
+  const { editor, original } = makeClipboardEditor()
+  const errors = []
+  editor.project = { entities: [], points: [] }
+  editor.getDocument = EditorView.prototype.getDocument
+  editor.reportError = message => errors.push(message)
+  const paste = new PasteGraph(editor)
+  editor.tool = { setActiveTool() {} }
+  const clipboard = editor.pasteData
+  clipboard.add(new Group().add(new Rect({ width: 3, height: 5 })))
+  const previous = editor.getDocument()
+  editor.getDocument = () => ({ ...previous, children: Array(9999).fill(previous.children[0]) })
+  paste.onTap()
+  assert.deepEqual(editor.tree.children, [original])
+  assert.match(errors[0], /10000/)
+  editor.getDocument = () => ({ ...previous, project: { ...previous.project, description: '图'.repeat(5600000) } })
+  paste.onTap()
+  assert.deepEqual(editor.tree.children, [original])
+  assert.match(errors[1], /16 MB/)
 })
 
 test('cut removes the selection through history while retaining clipboard contents', () => {
@@ -565,7 +674,8 @@ test('drawing between image ports persists both endpoint references', () => {
 
 test('copying connected images and wires links each pasted set to its own images', () => {
   const { editor } = makeClipboardEditor()
-  const image = new Img({ position: [10, 20], userData: { ellipseData: [{ x: 5, y: 5 }] } })
+  const image = new Img({ position: [10, 20], src: 'data:image/svg+xml,%3Csvg%2F%3E',
+    userData: { ellipseData: [{ x: 5, y: 5 }] } })
   const wire = new Line({ points: [[15, 25], [30, 25]], userData: {
     connections: { start: { targetId: image.uuid, portIndex: 0 } }
   } })
@@ -683,7 +793,7 @@ test('canceling or leaving a new text empty removes the uncommitted object', () 
   assert.equal(tree.children.length, 0)
 })
 
-test('local draft marks unsaved work and can be restored without marking it saved', t => {
+test('local draft marks unsaved work and can be restored without marking it saved', async t => {
   const originalWindow = globalThis.window
   const originalStorage = globalThis.localStorage
   const values = new Map()
@@ -702,7 +812,7 @@ test('local draft marks unsaved work and can be restored without marking it save
     removeEventListener(type) { listeners.delete(type) },
     importJson(value) { document = value; session.markSaved() }
   }
-  const session = new DocumentSession(editor)
+  const session = new DocumentSession(editor, window.confirm)
   document = { children: [{ tag: 'Rect' }] }
   listeners.get(EditorEvent.UPDATE)()
   assert.equal(session.dirty, true)
@@ -713,7 +823,7 @@ test('local draft marks unsaved work and can be restored without marking it save
   document = { children: [] }
   session.markSaved()
   values.set('dx-editor-draft-v1', JSON.stringify({ version: 1, document: { children: [{ tag: 'Rect' }] } }))
-  session.restoreDraft()
+  await session.restoreDraft(window.confirm)
   assert.equal(session.dirty, true)
   assert.equal(document.children.length, 1)
   session.destroy()
@@ -737,7 +847,7 @@ test('starting a JSON download keeps a recovery copy before clearing the dirty f
     addEventListener(type, callback) { listeners.set(type, callback) },
     removeEventListener(type) { listeners.delete(type) }
   }
-  const session = new DocumentSession(editor)
+  const session = new DocumentSession(editor, window.confirm)
   drawing = { children: [{ tag: 'Rect' }] }
   listeners.get(EditorEvent.UPDATE)()
   assert.equal(session.dirty, true)
@@ -754,7 +864,7 @@ test('starting a JSON download keeps a recovery copy before clearing the dirty f
   session.destroy()
 })
 
-test('declining startup recovery keeps the drawing available for later restoration', t => {
+test('declining startup recovery keeps the drawing available for later restoration', async t => {
   const originalWindow = globalThis.window
   const originalStorage = globalThis.localStorage
   const values = new Map([['dx-editor-draft-v1', JSON.stringify({ version: 1, document: { children: [{ tag: 'Rect' }] } })]])
@@ -773,8 +883,8 @@ test('declining startup recovery keeps the drawing available for later restorati
     removeEventListener() {},
     importJson(value) { drawing = value; session.markSaved() }
   }
-  const session = new DocumentSession(editor)
-  session.restoreDraft()
+  const session = new DocumentSession(editor, window.confirm)
+  await session.restoreDraft(window.confirm)
   assert.equal(drawing.children.length, 0)
   assert.equal(values.has('dx-editor-draft-v1'), false)
   const [copy] = session.getRecoveryCopies()
@@ -784,7 +894,7 @@ test('declining startup recovery keeps the drawing available for later restorati
   assert.equal(JSON.parse(values.get('dx-editor-draft-v1')).document.children[0].tag, 'Text')
   assert.equal(session.getRecoveryCopies()[0].id, copy.id)
   shouldConfirm = true
-  assert.equal(session.restoreRecoveryCopy(copy.id), true)
+  assert.equal(await session.restoreRecoveryCopy(copy.id), true)
   assert.equal(drawing.children[0].tag, 'Rect')
   assert.equal(session.dirty, true)
   assert.equal(session.getRecoveryCopies().length, 0)
@@ -808,7 +918,7 @@ test('a failed recovery backup does not mark an edited drawing saved', t => {
     addEventListener(type, callback) { listeners.set(type, callback) },
     removeEventListener(type) { listeners.delete(type) }
   }
-  const session = new DocumentSession(editor)
+  const session = new DocumentSession(editor, window.confirm)
   drawing = { children: [{ tag: 'Rect' }] }
   listeners.get(EditorEvent.UPDATE)()
   const oldWarn = console.warn
@@ -839,7 +949,7 @@ test('failed download keeps the drawing unsaved and recent backups do not evict 
     addEventListener(type, callback) { listeners.set(type, callback) },
     removeEventListener(type) { listeners.delete(type) }
   }
-  const session = new DocumentSession(editor)
+  const session = new DocumentSession(editor, window.confirm)
   drawing = { children: [{ tag: 'Rect', index: 0 }] }
   listeners.get(EditorEvent.UPDATE)()
   assert.throws(() => session.startDownload(() => { throw new Error('download failed') }), /download failed/)
@@ -854,6 +964,26 @@ test('failed download keeps the drawing unsaved and recent backups do not evict 
   assert.deepEqual(copies.filter(copy => copy.kind === 'download').map(copy => copy.document.children[0].index), [4, 3, 2])
   assert.equal(copies.find(copy => copy.id === 'deferred-draft').kind, 'deferred')
   session.destroy()
+})
+
+test('reconfirming a transformed endpoint coordinate preserves the port and does not record a change', () => {
+  const start = { targetId: 'image', portIndex: 0 }
+  const line = new Line({ points: [[0, 0], [10, 0]], position: [23.456789, 0], rotate: 0.52, userData: {
+    connections: { start }
+  } })
+  const events = []
+  const vertices = Object.create(LineVertexEditor.prototype)
+  vertices.editor = {
+    selector: { single: true, element: line },
+    render() {},
+    dispatchEvent(type) { events.push(type) }
+  }
+  vertices.refresh = () => {}
+  vertices.changeCoordinate(0, 'x', 23.456789)
+  vertices.changeCoordinate(0, 'y', 0)
+  assert.deepEqual(line.userData.connections, { start })
+  assert.deepEqual(line.getPoints(), [[0, 0], [10, 0]])
+  assert.deepEqual(events, [])
 })
 
 test('editing line vertices detaches a moved endpoint and preserves intermediate points', () => {
@@ -948,4 +1078,293 @@ test('circle tool creates equal dimensions from a drag', () => {
   assert.equal(tree.children[0].height, 20)
   tool.onDragEnd({ origin: { clientX: 30, clientY: 20 } })
   assert.equal(tree.children.length, 1)
+})
+
+test('hidden or locked overlays allow picking below and cannot be selected via their descendants', () => {
+  const { editor, selector } = makeSelectorEditor()
+  const back = new Rect({ width: 50, height: 50 })
+  const hidden = new Rect({ width: 50, height: 50, visible: false })
+  const locked = new Rect({ width: 50, height: 50, locked: true })
+  const protectedChild = new Rect({ width: 50, height: 50 })
+  const group = new Group({ locked: true })
+  group.add(protectedChild)
+  const tree = new Group()
+  tree.add(back, hidden, locked, group)
+  editor.tree = tree
+  const point = new Vector2(20, 20)
+  assert.equal(Scene.prototype.isPointInGraph.call(tree, point)?.uuid, back.uuid)
+  assert.equal(group.isPointInGraph(point), false)
+  selector.select(protectedChild, hidden, locked, back)
+  assert.deepEqual(selector.list.map(item => item.uuid), [back.uuid])
+  new Hotkeys(editor).selectAll()
+  assert.deepEqual(selector.list.map(item => item.uuid), [back.uuid])
+})
+
+test('quick drag of thin geometry uses the original pointer down instead of a new hit test', () => {
+  const { editor, selector } = makeSelectorEditor()
+  const target = new Line({ points: [[0, 0], [100, 0]] })
+  selector.findUI = event => event.origin.clientY === 20 ? target : null
+  const origin = { x: 10, y: 20, clientX: 10, clientY: 20 }
+  selector.onDown({ origin })
+  editor.tree.getWorldLenByPage = (x, y) => new Vector2(x, y)
+  editor.sky = { getPageByClient: () => new Vector2(), add() {}, render() {} }
+  selector.onDragStart({ origin: { x: 30, y: 50, clientX: 30, clientY: 50 } })
+  assert.equal(selector.dragging, true)
+  assert.deepEqual(target.position.toArray(), [20, 30])
+})
+
+test('moving a straight wire between two fixed ports does not drift its local geometry', () => {
+  const { editor, selector } = makeSelectorEditor()
+  const wire = new Line({
+    points: [[0, 0], [10, 10]], position: [10, 10],
+    userData: { role: 'wire', connections: { start: { targetId: 'first', portIndex: 0 }, end: { targetId: 'second', portIndex: 0 } } }
+  })
+  editor.tree.getWorldLenByPage = (x, y = 0) => new Vector2(x, y)
+  selector.select(wire)
+  selector.onKeyDown({ origin: { code: 'ArrowRight', preventDefault() {} } })
+  assert.deepEqual(wire.position.toArray(), [10, 10])
+  assert.deepEqual(wire.getPoints(), [[0, 0], [10, 10]])
+})
+
+test('distributing centered shapes aligns their visible edges and leaves extremes intact', () => {
+  const { editor, selector } = makeSelectorEditor()
+  const a = new Rect({ width: 20, height: 20 })
+  const b = new Ellipse({ position: [40, 40], width: 20, height: 20 })
+  const c = new Rect({ position: [100, 100], width: 20, height: 20 })
+  const tree = new Group()
+  tree.add(a, b, c)
+  selector.select(a, b, c)
+  const keys = new Hotkeys(editor)
+  keys.horizontalEquidistance()
+  keys.verticalEquidistance()
+  assert.equal(b.bounds.minX - a.bounds.maxX, c.bounds.minX - b.bounds.maxX)
+  assert.equal(b.bounds.minY - a.bounds.maxY, c.bounds.minY - b.bounds.maxY)
+  assert.deepEqual(b.position.toArray(), [60, 60])
+})
+
+test('rotate and flip keep grouped artwork centered and its child bounds current', () => {
+  const { editor, selector } = makeSelectorEditor()
+  const shape = new Rect({ position: [15, 30], width: 100, height: 20 })
+  const group = new Group({ position: [15, 20] })
+  group.add(shape)
+  selector.select(group)
+  const keys = new Hotkeys(editor)
+  const { x, y } = group.bounds
+  keys.rotate(Math.PI / 2)
+  assert.ok(Math.abs(group.bounds.x - x) < 1e-6 && Math.abs(group.bounds.y - y) < 1e-6)
+  keys.flip('x')
+  assert.ok(Math.abs(group.bounds.x - x) < 1e-6 && Math.abs(group.bounds.y - y) < 1e-6)
+})
+
+test('one selection notification per batch keeps large select-all linear while retaining per-object style events', () => {
+  const { selector, events } = makeSelectorEditor()
+  const nodes = Array.from({ length: 500 }, () => new Rect({ width: 8, height: 8 }))
+  selector.select(...nodes)
+  selector.select(...nodes)
+  assert.equal(events.filter(type => type === EditorEvent.SELECT).length, nodes.length)
+  assert.equal(events.filter(type => type === EditorEvent.SELECTION_CHANGE).length, 1)
+  selector.cancel()
+  assert.equal(events.filter(type => type === EditorEvent.SELECTION_CHANGE).length, 2)
+  assert.equal(selector.single || selector.multiple, false)
+})
+
+test('resizing every corner in a transformed group keeps the opposite corner fixed', async () => {
+  const { ResizeGesture, shapeCorners } = await server.ssrLoadModule('/src/dxEditor/selector/resize.ts')
+  const group = new Group({ rotate: 0.35, scale: [1.3, -1.2], position: [14, 79] })
+  const shapes = [
+    new Rect({ position: [60, 110], width: 60, height: 30, rotate: Math.PI / 2 }),
+    new Ellipse({ position: [60, 110], width: 60, height: 30, scale: [-1, 1.5] }),
+    new Img({ size: [60, 30], offset: [-30, 5], rotate: -1.02, scale: [-2, 1.1], position: [10, 90] })
+  ]
+  group.add(...shapes)
+  for (const shape of shapes) {
+    const original = shape.toJSON()
+    for (const index of [0, 1, 2, 3]) {
+      const opposite = (index + 2) % 4
+      const corners = shapeCorners(shape)
+      const start = corners[index]
+      const pointer = start.clone().sub(corners[opposite]).multiplyScalar(1.5).add(corners[opposite])
+      const drag = new ResizeGesture(shape, index, start)
+      drag.apply(pointer, false, 1)
+      drag.apply(pointer, false, 1)
+      assert.equal(drag.changed, true)
+      const resized = shapeCorners(shape)
+      assert.ok(resized[opposite].distanceTo(corners[opposite]) < 1e-6)
+      assert.ok(resized[index].distanceTo(pointer) < 1e-6)
+      assert.deepEqual(shape instanceof Img ? shape.size.toArray() : [shape.width, shape.height], [90, 45])
+      drag.restore()
+      assert.equal(drag.changed, false)
+      assert.deepEqual(shape.toJSON(), original)
+    }
+  }
+})
+
+test('cutting an empty group leaves the old clipboard, graph, selection and history undisturbed', () => {
+  const { editor, events } = makeClipboardEditor()
+  const hotkeys = new Hotkeys(editor)
+  hotkeys.copy()
+  const previous = editor.pasteData.children[0]
+  const empty = new Group({ name: '备用间隔' })
+  editor.tree.add(empty)
+  editor.selector.select(empty)
+  const errors = []
+  editor.reportError = error => errors.push(error)
+  events.length = 0
+  hotkeys.cut()
+  assert.equal(editor.tree.children.length, 2)
+  assert.equal(editor.selector.list[0]?.uuid, empty.uuid)
+  assert.equal(editor.pasteData.children[0]?.uuid, previous.uuid)
+  assert.deepEqual(events, [])
+  assert.match(errors[0], /空|边界/)
+})
+
+test('paste rejects bad positions even inside a nested group before writing an edit', () => {
+  const { editor, events } = makeClipboardEditor()
+  editor.pasteData.add(new Group().add(new Rect({ width: 8, height: 4, position: [Infinity, NaN] })))
+  const errors = []
+  editor.tool = { setActiveTool() {} }
+  editor.reportError = message => errors.push(message)
+  new PasteGraph(editor).onTap()
+  assert.equal(editor.tree.children.length, 1)
+  assert.equal(events.includes(EditorEvent.ADD), false)
+  assert.match(errors[0], /position|坐标/)
+})
+
+test('an empty container does not poison fit-to-window or multi-selection bounds', () => {
+  const { editor, selector } = makeSelectorEditor()
+  const rect = new Rect({ position: [100, 200], width: 40, height: 20 })
+  const empty = new Group()
+  new Group().add(empty, rect)
+  selector.select(rect, empty)
+  assert.equal(selector.element.bounds.x, 120)
+  const camera = { zoom: 1, position: new Vector2() }
+  const orbit = new OrbitControler({ camera, viewPort: { viewportWidth: 300, viewportHeight: 260 } })
+  orbit.zoomGraph([empty, rect], 0, 2)
+  assert.equal(camera.zoom, 2)
+  assert.deepEqual(camera.position.toArray(), [90, 290])
+  editor.orbitControler = orbit
+  selector.select(empty)
+  new Hotkeys(editor).showSelectGraph()
+  assert.deepEqual(camera.position.toArray(), [90, 290])
+})
+
+test('cutting a sheared child never deletes it or overwrites the previous clipboard', () => {
+  const { editor, events, original } = makeClipboardEditor()
+  const hotkeys = new Hotkeys(editor)
+  hotkeys.copy()
+  const previous = editor.pasteData.children[0]
+  original.rotate = Math.PI / 4
+  const parent = new Group({ scale: [2, 1] }).add(original)
+  editor.tree.add(parent)
+  const errors = []
+  editor.reportError = error => errors.push(error)
+  events.length = 0
+  hotkeys.cut()
+  assert.equal(parent.children[0]?.uuid, original.uuid)
+  assert.equal(editor.selector.list[0]?.uuid, original.uuid)
+  assert.equal(editor.pasteData.children[0]?.uuid, previous.uuid)
+  assert.deepEqual(events, [])
+  assert.match(errors[0], /无损|上级|变换/)
+})
+
+test('flattening selected roots from different parents preserves painter order', () => {
+  const { editor, original } = makeClipboardEditor()
+  original.index = 4
+  original.name = '先画'
+  const parent = new Group().add(original)
+  const last = new Rect({ width: 4, height: 6, index: 0, name: '后画' })
+  editor.tree.add(parent, last)
+  editor.selector.select(last, original)
+  new Hotkeys(editor).copy()
+  assert.deepEqual(editor.pasteData.children.map(node => node.name), ['先画', '后画'])
+  editor.tool = { setActiveTool() {} }
+  new PasteGraph(editor).onTap()
+  assert.deepEqual(editor.tree.children.slice(2).map(node => node.name), ['先画', '后画'])
+  assert.equal(original.index, 4)
+})
+
+test('world rotation respects mirrored parents and rejects the entire batch on a non-representable pose', () => {
+  const { editor, selector, events } = makeSelectorEditor()
+  const a = new Rect({ width: 20, height: 10 })
+  const b = new Rect({ width: 20, height: 10 })
+  const mirrored = new Group({ scale: [-1, 1] }).add(a)
+  const anisotropic = new Group({ scale: [2, 1] }).add(b)
+  new Group().add(mirrored, anisotropic)
+  const hotkeys = new Hotkeys(editor)
+  selector.select(a)
+  hotkeys.rotate(Math.PI / 2)
+  assert.ok(Math.abs(a.worldMatrix.elements[1] + 1) < 1e-9)
+  selector.select(a, b)
+  const original = [a.toJSON(), b.toJSON()]
+  const errors = []
+  editor.reportError = error => errors.push(error)
+  events.length = 0
+  hotkeys.rotate(Math.PI / 4)
+  assert.deepEqual([a.toJSON(), b.toJSON()], original)
+  assert.equal(events.includes(EditorEvent.UPDATE), false)
+  assert.equal(errors.length, 1)
+})
+
+test('ratio locking, snap steps, zero delta and dragging through a corner keep valid dimensions', async () => {
+  const { ResizeGesture } = await server.ssrLoadModule('/src/dxEditor/selector/resize.ts')
+  const rect = new Rect({ width: 160, height: 80, position: [10, 25] })
+  const drag = new ResizeGesture(rect, 2, new Vector2(170, 105))
+  drag.apply(new Vector2(172, 104), false, 5)
+  assert.equal(drag.changed, false)
+  drag.apply(new Vector2(230, 111), true, 5)
+  assert.deepEqual([rect.width, rect.height], [220, 110])
+  drag.apply(new Vector2(5, 20), false, 5)
+  assert.deepEqual([rect.width, rect.height], [1, 1])
+  drag.apply(new Vector2(170, 105), false, 5)
+  assert.equal(drag.changed, false)
+  assert.deepEqual(rect.position.toArray(), [10, 25])
+})
+
+test('a scene returns nested hits, respecting a group that deliberately captures its own clicks', () => {
+  const back = new Rect({ width: 100, height: 100 })
+  const leaf = new Rect({ width: 20, height: 20 })
+  const inner = new Group().add(leaf)
+  const outer = new Group().add(inner)
+  const tree = new Group().add(back, outer)
+  const hit = () => Scene.prototype.isPointInGraph.call(tree, new Vector2(10, 10))
+  assert.equal(hit()?.uuid, leaf.uuid)
+  inner.hitChildren = false
+  assert.equal(hit()?.uuid, inner.uuid)
+  outer.hitChildren = false
+  assert.equal(hit()?.uuid, outer.uuid)
+  leaf.locked = true
+  assert.equal(hit()?.uuid, back.uuid)
+})
+
+test('dragging a selected group over a child keeps it whole, a stationary tap picks the child', () => {
+  const { editor, selector } = makeSelectorEditor()
+  const leaf = new Rect({ width: 20, height: 20 })
+  const group = new Group().add(new Group().add(leaf))
+  const root = new Group().add(group)
+  editor.tree.getWorldLenByPage = (x, y) => new Vector2(x, y)
+  selector.select(group)
+  selector.findUI = () => leaf
+  const down = { origin: { x: 10, y: 10, clientX: 10, clientY: 10 } }
+  selector.onDown(down)
+  assert.equal(selector.list[0].uuid, group.uuid)
+  const move = { origin: { x: 50, y: 15, clientX: 50, clientY: 15 } }
+  selector.onDragStart(move)
+  selector.onDragEnd(move)
+  assert.deepEqual(group.position.toArray(), [40, 5])
+  assert.deepEqual(leaf.position.toArray(), [0, 0])
+  selector.onDown(move)
+  selector.onTap(move)
+  assert.equal(selector.list[0].uuid, leaf.uuid)
+  assert.equal(group.parent, root)
+})
+
+test('nested selection cannot move a descendant twice, irrespective of insertion order', () => {
+  const { selector } = makeSelectorEditor()
+  const leaf = new Rect({ width: 20, height: 20 })
+  const sibling = new Rect({ width: 10, height: 10 })
+  const group = new Group().add(new Group().add(leaf))
+  for (const order of [[leaf, group], [group, leaf]]) {
+    selector.select(sibling, ...order)
+    assert.deepEqual(selector.list.map(item => item.uuid), [sibling.uuid, group.uuid])
+  }
 })

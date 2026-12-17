@@ -114,22 +114,24 @@ export class OrbitControler extends EventDispatcher {
     const scale = Math.pow(0.95, zoomSpeed)
     this.zoom(scale, origin, event)
   }
-  zoomGraph(graph: Object2D[]) {
+  zoomGraph(graph: Pick<Object2D, 'bounds'>[], padding = 0, fitLimit = this.maxZoom) {
     if (graph.length === 0) return
     const { camera, scene } = this
     // 计算图形的包围盒
     bounds.clear()
     graph.forEach(item => {
-      bounds.expand(item.bounds.min, item.bounds.max)
+      bounds.include(item.bounds)
     })
     const { x, y, width, height } = bounds
     // 获取画布的宽高
     const { viewportWidth, viewportHeight } = scene.viewPort
 
     // 计算缩放比例，保持纵横比
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return
     const fitZoom = Math.min(
-      width > 0 ? viewportWidth / width : Infinity,
-      height > 0 ? viewportHeight / height : Infinity
+      width > 0 ? Math.max(1, viewportWidth - padding * 2) / width : Infinity,
+      height > 0 ? Math.max(1, viewportHeight - padding * 2) / height : Infinity,
+      fitLimit
     )
     const zoom = Math.max(
       this.minZoom,

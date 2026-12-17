@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 352 144" fill="none">
+  <defs>
+    <g id="branch" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M80 8v10m-4-6 4-4 4 4m-4 26v8m0 16v11"/>
+      <circle cx="80" cy="25" r="8"/><circle cx="80" cy="32" r="8"/>
+      <rect x="75" y="46" width="10" height="16"/><path d="m77 49 6 10m0-10-6 10"/>
+      <path d="M22 73h130" stroke-width="4"/>
+      <g id="feeder">
+        <path d="M46 73v15m0 16v21l-4-4m4 4 4-4"/>
+        <rect x="41" y="88" width="10" height="16"/><path d="m43 91 6 10m0-10-6 10"/>
+      </g>
+      <use href="#feeder" x="68"/>
+    </g>
+  </defs>
+  <use href="#branch" x="7" color="#418eff"/>
+  <use href="#branch" x="7" transform="translate(352 0) scale(-1 1)" color="#46d6bc"/>
+  <path d="M159 73h10l13-7m1 7h10" stroke="#ffb245" stroke-width="2"/>
+  <g font-family="Arial,sans-serif" font-size="10" fill="#cfdef5">
+    <text x="103" y="32">T01</text><text x="231" y="32">T02</text>
+    <text x="67" y="99">111</text><text x="135" y="99">112</text>
+    <text x="200" y="99">121</text><text x="268" y="99">122</text>
+  </g>
+</svg>

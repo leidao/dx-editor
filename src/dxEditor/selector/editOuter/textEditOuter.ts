@@ -20,7 +20,7 @@ export default class TextEditOuter extends EditTool {
     element.state = 'hoverEnter'
     this.updateEditBox(element)
   }
-  onHover(event: EditorEvent) {
+  onHover(_event: EditorEvent) {
     // ew-resize 'ns-resize'
   }
   onHoverLeave(event: EditorEvent) {
@@ -44,7 +44,7 @@ export default class TextEditOuter extends EditTool {
     element.state = 'none'
     this.updateEditBox(element)
   }
-  updateEditBox(element: Text) {
+  updateEditBox(_element: Text) {
     this.editor.tree.render()
   }
 }

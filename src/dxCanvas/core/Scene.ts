@@ -19,6 +19,11 @@ type SceneType = {
 }
 
 class Scene extends Group {
+  private frame: number | null = null
+  private pendingSize?: { width: number, height: number }
+  private disposed = false
+  private observer?: ResizeObserver
+  private onFontsReady?: () => void
   /** canvas元素 */
   _canvas = document.createElement('canvas')
   /** canvas 上下文对象 */
@@ -38,7 +43,9 @@ class Scene extends Group {
     this._canvas.style.position = 'absolute'
     this._canvas.style.left = '0px'
     this._canvas.style.top = '0px'
-    this.container.style.position = 'relative'
+    // Respect absolutely positioned editor and preview surfaces. Replacing their
+    // positioning context can collapse the viewport to zero height.
+    if (getComputedStyle(this.container).position === 'static') this.container.style.position = 'relative'
     this.container.appendChild(this._canvas)
     const width = this.container.clientWidth
     const height = this.container.clientHeight
@@ -49,13 +56,23 @@ class Scene extends Group {
 
   /** 设置视口大小 */
   setViewPort(width = 300, height = 150) {
+    this.pendingSize = undefined
     this._canvas.style.width = width + 'px'
     this._canvas.style.height = height + 'px'
-    this._canvas.width = width * this.dpr
-    this._canvas.height = height * this.dpr
+    const pixels = this.bitmapSize(width, height)
+    if (this._canvas.width !== pixels.width) this._canvas.width = pixels.width
+    if (this._canvas.height !== pixels.height) this._canvas.height = pixels.height
+  }
+  private bitmapSize(width: number, height: number) {
+    return { width: Math.trunc(width * this.dpr), height: Math.trunc(height * this.dpr) }
   }
   /** 获取视口大小 */
   get viewPort() {
+    // Camera observers need the new projection before the next paint.
+    if (this.pendingSize) {
+      const { width, height } = this.pendingSize
+      return { ...this.bitmapSize(width, height), viewportWidth: width, viewportHeight: height }
+    }
     return {
       width: this._canvas.width,
       height: this._canvas.height,
@@ -64,16 +81,26 @@ class Scene extends Group {
     }
   }
 
+  // Drawing several objects or loading many SVGs in one tick only needs one frame.
   render = () => {
-    requestAnimationFrame(() => {
-      const { ctx, children, autoClear, camera,_style } = this
+    if (this.disposed || this.frame != null) return
+    this.frame = requestAnimationFrame(() => {
+      this.frame = null
+      this.drawFrame()
+    })
+  }
+  drawFrame() {
+      if (this.disposed) return
+      // Changing either bitmap dimension clears it. Resize and paint in the same frame.
+      if (this.pendingSize) this.setViewPort(this.pendingSize.width, this.pendingSize.height)
+      const { ctx, children, autoClear, camera } = this
       const { width, height } = this.viewPort
       this.computeBoundsBox()
       ctx.save()
       autoClear && ctx.clearRect(0, 0, width, height)
       ctx.scale(this.dpr, this.dpr);
       // 渲染子对象
-      for (let obj of children) {
+      for (const obj of children) {
         ctx.save()
          // 视图投影矩阵
          obj.enableCamera && camera.transformInvert(ctx)
@@ -82,7 +109,6 @@ class Scene extends Group {
         ctx.restore()
       }
       ctx.restore()
-    })
   }
 
   computeBoundsBox = () => {
@@ -130,32 +156,59 @@ class Scene extends Group {
 
   /** 点位是否在图形中 */
   isPointInGraph(mp: Vector2) {
-    const { children, ctx } = this
-    for (let obj of [...children].reverse()) {
-      // ctx.beginPath()
-      // obj.crtPath(ctx)
-      const flag = obj.isPointInGraph(mp)
-      if (flag) return obj
+    const { children } = this
+    for (const obj of [...children].reverse()) {
+      if (!obj.visible || obj.locked || !obj.hittable) continue
+      const hit = obj.isPointInGraph(mp)
+      if (hit) return hit === true ? obj : hit
     }
     return null
   }
   toJSON() {
-    const object = super.toJSON();
-    object.children = this.children.map(item => item.toJSON())
-    return object
+    return super.toJSON()
   }
 
   resize = () => {
-    this.dpr = getDprScale()
+    if (this.disposed) return
     const width = this.container.clientWidth
     const height = this.container.clientHeight
-    this.setViewPort(width, height)
+    if (!width || !height) return
+    const dpr = getDprScale()
+    const { viewportWidth, viewportHeight } = this.viewPort
+    if (width === viewportWidth && height === viewportHeight && dpr === this.dpr) return
+    this.dpr = dpr
+    this.pendingSize = { width, height }
     this.render()
   }
+  /** measureText can initially return fallback metrics while a bundled font loads. */
+  watchFonts(afterLayout: () => void) {
+    this.onFontsReady = afterLayout
+    document.fonts?.addEventListener('loadingdone', this.remeasure)
+  }
+
+  private remeasure = () => {
+    if (this.disposed) return
+    for (const child of this.children) {
+      if (child.tag === 'Text' || child instanceof Group) child.computeBoundsBox(true)
+    }
+    this.onFontsReady?.()
+    this.render()
+  }
+
   listen() {
     window.addEventListener('resize', this.resize)
+    if (typeof ResizeObserver !== 'undefined') {
+      this.observer = new ResizeObserver(this.resize)
+      this.observer.observe(this.container)
+    }
   }
   destroy() {
+    this.disposed = true
+    this.pendingSize = undefined
+    if (this.onFontsReady) document.fonts?.removeEventListener('loadingdone', this.remeasure)
+    this.onFontsReady = undefined
+    this.observer?.disconnect()
+    if (this.frame != null) cancelAnimationFrame(this.frame)
     window.removeEventListener('resize', this.resize)
     for (const obj of [...this.children]) obj.destroy()
     this.children = []

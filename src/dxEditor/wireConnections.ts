@@ -1,8 +1,55 @@
 import { Group, Img, Line, Object2D, Vector2 } from '@/dxCanvas'
 
-export type WireConnection = { targetId: string, portIndex: number }
-export type WireConnections = { start?: WireConnection, end?: WireConnection }
-export type WirePort = { connection: WireConnection, position: Vector2 }
+export type LineRole = 'wire' | 'busbar' | 'drawing'
+
+export type PortConnection = { targetId: string; portIndex: number }
+export type BusbarConnection = { targetId: string; segmentIndex: number; ratio: number }
+export type BusbarSegmentChange = { type: 'insert' | 'remove'; index: number }
+export type WireConnection = PortConnection | BusbarConnection
+export type WireConnections = { start?: WireConnection; end?: WireConnection }
+export type WirePort = { connection: WireConnection; position: Vector2 }
+
+export function getLineRole(line: Line): LineRole {
+  if (line.userData?.role === 'drawing') return 'drawing'
+  if (line.userData?.role === 'busbar') return 'busbar'
+  if (line.userData?.role === 'wire') return 'wire'
+  return line.name === '母线' ? 'busbar' : 'wire'
+}
+
+export function isBusbar(item: Object2D): item is Line {
+  return item instanceof Line && getLineRole(item) === 'busbar'
+}
+
+export function isPortConnection(connection: unknown): connection is PortConnection {
+  if (!connection || typeof connection !== 'object') return false
+  const candidate = connection as Record<string, unknown>
+  return typeof candidate.targetId === 'string' &&
+    typeof candidate.portIndex === 'number' &&
+    Number.isInteger(candidate.portIndex) &&
+    candidate.portIndex >= 0
+}
+
+export function isBusbarConnection(connection: unknown): connection is BusbarConnection {
+  if (!connection || typeof connection !== 'object') return false
+  const candidate = connection as Record<string, unknown>
+  return typeof candidate.targetId === 'string' &&
+    typeof candidate.segmentIndex === 'number' &&
+    Number.isInteger(candidate.segmentIndex) &&
+    candidate.segmentIndex >= 0 &&
+    typeof candidate.ratio === 'number' &&
+    Number.isFinite(candidate.ratio) &&
+    candidate.ratio >= 0 &&
+    candidate.ratio <= 1
+}
+
+export function isSameConnection(a?: WireConnection, b?: WireConnection): boolean {
+  if (!a || !b || a.targetId !== b.targetId) return false
+  if (isPortConnection(a) && isPortConnection(b)) return a.portIndex === b.portIndex
+  if (isBusbarConnection(a) && isBusbarConnection(b)) {
+    return a.segmentIndex === b.segmentIndex && Math.abs(a.ratio - b.ratio) < 1e-6
+  }
+  return false
+}
 
 export function getPortWorldPoint(target: Img, portIndex: number): Vector2 | null {
   const ports = target.userData.ellipseData
@@ -16,49 +63,119 @@ export function getPortWorldPoint(target: Img, portIndex: number): Vector2 | nul
   return new Vector2(x, y).applyMatrix3(target.moMatrix)
 }
 
-export function findWirePort(tree: Group, point: Vector2, tolerance: number): WirePort | null {
+export function getBusbarWorldPoint(target: Line, segmentIndex: number, ratio: number): Vector2 | null {
+  if (!Number.isInteger(segmentIndex) || segmentIndex < 0 || !Number.isFinite(ratio) || ratio < 0 || ratio > 1) {
+    return null
+  }
+  const a = target.pointAt(segmentIndex)
+  const b = target.pointAt(segmentIndex + 1)
+  if (!a || !b) return null
+  const matrix = target.worldMatrix
+  return a.applyMatrix3(matrix).lerp(b.applyMatrix3(matrix), ratio)
+}
+
+export function getConnectionWorldPoint(target: Img | Line | undefined, connection: WireConnection): Vector2 | null {
+  if (!target) return null
+  if (isPortConnection(connection) && target instanceof Img) {
+    return getPortWorldPoint(target, connection.portIndex)
+  }
+  if (isBusbarConnection(connection) && isBusbar(target)) {
+    return getBusbarWorldPoint(target, connection.segmentIndex, connection.ratio)
+  }
+  return null
+}
+
+function isInteractiveTarget(item: Object2D, tree: Group): boolean {
+  let ancestor: Object2D | undefined = item
+  while (ancestor && ancestor !== tree) {
+    if (!ancestor.visible || ancestor.locked) return false
+    // Scene applies the camera to each top-level object and its whole subtree.
+    if (ancestor.parent === tree && !ancestor.enableCamera) return false
+    ancestor = ancestor.parent
+  }
+  return true
+}
+
+export function findWirePort(
+  tree: Group,
+  point: Vector2,
+  tolerance: number,
+  excludeIds?: Iterable<string>,
+  target: 'all' | 'busbar' = 'all'
+): WirePort | null {
+  const excluded = excludeIds ? new Set(excludeIds) : null
   let nearest: WirePort | null = null
-  let nearestDistance = tolerance
+  // Matrix rotation can place a point a few floating-point units beyond the
+  // inclusive radius. Adjust the initial boundary only, not candidate ranking.
+  const roundoff = Math.max(1, Math.abs(point.x), Math.abs(point.y), tolerance) * Number.EPSILON * 8
+  let nearestDistance = tolerance + roundoff
+  let nearestIsPort = false
+
   tree.traverse(item => {
-    if (!(item instanceof Img)) return
-    let ancestor: Object2D | undefined = item
-    while (ancestor && ancestor !== tree) {
-      if (!ancestor.visible || ancestor.locked) return
-      ancestor = ancestor.parent
+    if (excluded?.has(item.uuid)) return
+    if (item instanceof Img) {
+      if (target === 'busbar' || !isInteractiveTarget(item, tree)) return
+      const ports = item.userData.ellipseData
+      if (!Array.isArray(ports)) return
+      ports.forEach((_: unknown, portIndex: number) => {
+        const position = getPortWorldPoint(item, portIndex)
+        if (!position) return
+        const distance = position.distanceTo(point)
+        if (distance < nearestDistance || (distance <= nearestDistance && (!nearest || !nearestIsPort || distance === nearestDistance))) {
+          nearestDistance = distance
+          nearestIsPort = true
+          nearest = { connection: { targetId: item.uuid, portIndex }, position }
+        }
+      })
+      return
     }
-    const ports = item.userData.ellipseData
-    if (!Array.isArray(ports)) return
-    ports.forEach((_: unknown, portIndex: number) => {
-      const position = getPortWorldPoint(item, portIndex)
-      if (!position) return
-      const distance = position.distanceTo(point)
-      if (distance <= nearestDistance) {
-        nearestDistance = distance
-        nearest = { connection: { targetId: item.uuid, portIndex }, position }
+    if (isBusbar(item)) {
+      if (!isInteractiveTarget(item, tree)) return
+      const points = item.getPoints()
+      if (points.length < 2) return
+      for (let segmentIndex = 0; segmentIndex < points.length - 1; segmentIndex++) {
+        const a = new Vector2(points[segmentIndex][0], points[segmentIndex][1]).applyMatrix3(item.worldMatrix)
+        const b = new Vector2(points[segmentIndex + 1][0], points[segmentIndex + 1][1]).applyMatrix3(item.worldMatrix)
+        const dx = b.x - a.x
+        const dy = b.y - a.y
+        const lenSq = dx * dx + dy * dy
+        const ratio = lenSq > 0 ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lenSq)) : 0
+        const position = new Vector2(a.x + dx * ratio, a.y + dy * ratio)
+        const distance = position.distanceTo(point)
+        const beatsNearest = nearestIsPort ? distance < nearestDistance : distance <= nearestDistance
+        if (beatsNearest) {
+          nearestDistance = distance
+          nearestIsPort = false
+          nearest = { connection: { targetId: item.uuid, segmentIndex, ratio }, position }
+        }
       }
-    })
+    }
   })
+
   return nearest
 }
 
-/** Keep endpoints on their image ports while retaining every intermediate vertex. */
+/** Keep endpoints on their image ports or busbar segments while retaining every intermediate vertex. */
 export function syncWireConnections(tree: Group) {
-  const targets = new Map<string, Img>()
+  const targets = new Map<string, Img | Line>()
   const wires: Line[] = []
   tree.traverse(item => {
-    if (item instanceof Img) targets.set(item.uuid, item)
+    if (item instanceof Img || isBusbar(item)) targets.set(item.uuid, item)
     if (item instanceof Line && item.userData.connections && typeof item.userData.connections === 'object') wires.push(item)
   })
   for (const wire of wires) {
     const connections = wire.userData.connections as WireConnections
-    const points = wire.toJSON().points as [number, number][]
+    const points = wire.getPoints()
     if (points.length < 2) continue
     let changed = false
     for (const end of ['start', 'end'] as const) {
       const connection = connections[end]
       if (!connection) continue
-      const target = targets.get(connection.targetId)
-      const position = target && getPortWorldPoint(target, connection.portIndex)
+      if (connection.targetId === wire.uuid) {
+        delete connections[end]
+        continue
+      }
+      const position = getConnectionWorldPoint(targets.get(connection.targetId), connection)
       if (!position) {
         delete connections[end]
         continue
@@ -77,9 +194,10 @@ export function syncWireConnections(tree: Group) {
       return { x: world.x, y: world.y }
     })
   }
+  return { targets, wires }
 }
 
-/** A copied wire only keeps links to images copied in the same operation. */
+/** A copied wire only keeps links to images or busbars copied in the same operation. */
 export function remapWireConnections(originals: Object2D[], copies: Object2D[]) {
   const idMap = new Map<string, string>()
   const pairs: [Object2D, Object2D][] = originals.map((item, index) => [item, copies[index]])
@@ -97,8 +215,84 @@ export function remapWireConnections(originals: Object2D[], copies: Object2D[]) 
       const connection = connections[end]
       if (!connection) continue
       const mapped = idMap.get(connection.targetId)
-      if (mapped) connection.targetId = mapped
+      if (mapped && mapped !== copy.uuid) connection.targetId = mapped
       else delete connections[end]
     }
+  }
+}
+
+/** Remap wire busbar connections after inserting a midpoint or removing a bend vertex. */
+export function remapBusbarSegments(
+  tree: Group,
+  busbar: Line,
+  change: BusbarSegmentChange
+) {
+  if (!isBusbar(busbar)) return
+  const points = busbar.getPoints()
+  const { type, index } = change
+  if (!Number.isInteger(index) || index <= 0) return
+
+  if (type === 'insert') {
+    if (index >= points.length - 1) return
+    const splitSegment = index - 1
+    tree.traverse(item => {
+      if (!(item instanceof Line) || item === busbar || !item.userData.connections || typeof item.userData.connections !== 'object') {
+        return
+      }
+      const connections = item.userData.connections as WireConnections
+      for (const end of ['start', 'end'] as const) {
+        const connection = connections[end]
+        if (!isBusbarConnection(connection) || connection.targetId !== busbar.uuid) continue
+        if (connection.segmentIndex < splitSegment) continue
+        if (connection.segmentIndex > splitSegment) {
+          connection.segmentIndex += 1
+          continue
+        }
+        if (connection.ratio <= 0.5) {
+          connection.segmentIndex = splitSegment
+          connection.ratio = Math.max(0, Math.min(1, connection.ratio * 2))
+        } else {
+          connection.segmentIndex = index
+          connection.ratio = Math.max(0, Math.min(1, (connection.ratio - 0.5) * 2))
+        }
+      }
+    })
+    return
+  }
+
+  if (type === 'remove') {
+    if (index >= points.length) return
+    const mergedSegment = index - 1
+    const a = new Vector2(points[mergedSegment][0], points[mergedSegment][1]).applyMatrix3(busbar.worldMatrix)
+    const b = new Vector2(points[mergedSegment + 1][0], points[mergedSegment + 1][1]).applyMatrix3(busbar.worldMatrix)
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const lenSq = dx * dx + dy * dy
+
+    tree.traverse(item => {
+      if (!(item instanceof Line) || item === busbar || !item.userData.connections || typeof item.userData.connections !== 'object') {
+        return
+      }
+      const connections = item.userData.connections as WireConnections
+      const wirePoints = item.getPoints()
+      for (const end of ['start', 'end'] as const) {
+        const connection = connections[end]
+        if (!isBusbarConnection(connection) || connection.targetId !== busbar.uuid) continue
+        if (connection.segmentIndex < mergedSegment) continue
+        if (connection.segmentIndex > index) {
+          connection.segmentIndex -= 1
+          continue
+        }
+        let ratio = 0
+        if (lenSq > 0 && Number.isFinite(lenSq) && wirePoints.length >= 2) {
+          const endpoint = wirePoints[end === 'start' ? 0 : wirePoints.length - 1]
+          const world = new Vector2(endpoint[0], endpoint[1]).applyMatrix3(item.worldMatrix)
+          const projected = ((world.x - a.x) * dx + (world.y - a.y) * dy) / lenSq
+          ratio = Number.isNaN(projected) ? 0 : Math.max(0, Math.min(1, projected))
+        }
+        connection.segmentIndex = mergedSegment
+        connection.ratio = ratio
+      }
+    })
   }
 }

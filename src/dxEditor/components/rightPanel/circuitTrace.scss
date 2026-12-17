@@ -1,0 +1,32 @@
+.dx-inspector .dx-trace-panel {
+  margin-top: 9px; font-size: 12px;
+  header { display: flex; align-items: center; gap: 6px; }
+  header button { display: inline-flex; gap: 5px; align-items: center; justify-content: center; }
+  header .anticon { color: inherit; }
+  select, input, > header button {
+    font: inherit; color: #32577d; height: 28px; cursor: pointer;
+    border: 1px solid #d2dfed; background: #fff; padding: 0 7px; border-radius: 5px;
+  }
+  select { min-width: 86px; }
+  > header button {
+    flex: 1; color: #1767dd; background: #f6faff;
+    &[aria-pressed=true] { color: #007868; border-color: #98d8ca; background: #edf9f6; }
+  }
+  .dx-trace-result {
+    background: #f2faf9; border: 1px solid #c7eae3; padding: 8px;
+    border-radius: 6px; margin-top: 7px; color: #24645e;
+    header { justify-content: space-between; margin-bottom: 4px; }
+    > div { margin-bottom: 6px; }
+    header button { padding: 3px; color: #007868; }
+    input { width: 100%; cursor: text; margin: 2px 0 5px; }
+    > button {
+      display: flex; align-items: center; width: 100%; gap: 5px;
+      padding: 6px 4px; color: #165f95;
+      &:hover:enabled { background: #dcf2ef; }
+      &:disabled { color: #617895; }
+      strong { flex: 1; font-weight: 500; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    }
+    em, .loose { color: #bc530c; font-style: normal; }
+    p { font-size: 12px; margin: 6px 0 0; color: #526f87; }
+  }
+}

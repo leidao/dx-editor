@@ -7,10 +7,19 @@
  */
 
 import { EditorView } from '@/dxEditor'
+import { EditorEvent } from '../event'
 
 abstract class ToolBase {
   /** 类型 */
   type = 'base'
+  get pending() { return false }
+  get canRedoPoint() { return false }
+  undoPoint() { this.editor.finishTool() }
+  redoPoint() {}
+  protected pointsChanged() {
+    this.editor.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
+  }
+  get hint(): string | undefined { return undefined }
   constructor(public editor: EditorView) {}
   /** 激活 */
   abstract active(data?:any): void

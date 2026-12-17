@@ -8,7 +8,7 @@
 import globalConfig from '../config'
 import { getClosestTimesVal, getStepByZoom } from '../utils';
 import { EditorView } from '..';
-import { degToRad, Group, Line, OrbitEvent, Rect, Text, Vector2 } from '@/dxCanvas';
+import { degToRad, Group, Line, OrbitEvent, Rect, Text } from '@/dxCanvas';
 import { EditorEvent } from '../event';
 
 export class Ruler {
@@ -181,43 +181,28 @@ export class Ruler {
   }
   /** 选中图形的遮罩 */
   drawMask() {
-    const list = this.editor.selector.list || []
-    for (let i = 0; i < list.length; i++) {
-      const element = list[i];
-      const { minX, minY, width, height } = element.bounds
-      const { x, y } = this.editor.sky.getPageByWorld(minX, minY)
-      const { x: w, y: h } = this.editor.sky.getPageLenByWorld(width, height)
-      const rectX = new Rect({
-        width: w,
-        height: 20,
-        style: {
-          fillStyle: globalConfig.rulerMaskColor,
-        },
-        position: [x,0],
-        index: 20
-      })
-      this.group.add(rectX)
-      const rectY = new Rect({
-        width: 20,
-        height: h,
-        style: {
-          fillStyle: globalConfig.rulerMaskColor,
-        },
-        position: [0,y],
-        index: 20
-      })
-      this.group.add(rectY)
-    }
+    const target = this.editor.selector.element
+    if (!target) return
+    // A single span on each ruler describes the whole selection.
+    const { minX, minY, width, height } = target.bounds
+    const { x, y } = this.editor.sky.getPageByWorld(minX, minY)
+    const size = this.editor.sky.getPageLenByWorld(width, height)
+    if (![x, y, size.x, size.y].every(Number.isFinite)) return
+    const style = { fillStyle: globalConfig.rulerMaskColor }
+    this.group.add(
+      new Rect({ width: size.x, height: 20, style, position: [x, 0], index: 20 }),
+      new Rect({ width: 20, height: size.y, style, position: [0, y], index: 20 })
+    )
   }
   listen() {
     this.editor.orbitControler.addEventListener(OrbitEvent.CHANGE, this.drawShape)
-    this.editor.addEventListener(EditorEvent.SELECT, this.drawShape)
+    this.editor.addEventListener(EditorEvent.SELECTION_CHANGE, this.drawShape)
     this.editor.addEventListener(EditorEvent.DRAG,this.drawShape)
     this.editor.addEventListener(EditorEvent.HISTORY_CHANGE,this.drawShape)
   }
   destroy() {
     this.editor.orbitControler.removeEventListener(OrbitEvent.CHANGE, this.drawShape)
-    this.editor.removeEventListener(EditorEvent.SELECT, this.drawShape)
+    this.editor.removeEventListener(EditorEvent.SELECTION_CHANGE, this.drawShape)
     this.editor.removeEventListener(EditorEvent.DRAG,this.drawShape)
     this.editor.removeEventListener(EditorEvent.HISTORY_CHANGE,this.drawShape)
   }

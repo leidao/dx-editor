@@ -6,7 +6,8 @@
  * @LastEditTime: 2024-10-29 16:30:32
  */
 
-import { Button, Divider, Dropdown, MenuProps, Popover, Tooltip } from 'antd'
+import { Button, Divider, Popover } from 'antd'
+import { useCommandMenu, useShortcutHint } from '../../useShortcuts'
 import { useContext, useEffect, useState } from 'react'
 
 import EditorContext from '@/dxEditor/context'
@@ -26,97 +27,85 @@ import 垂直等距分布 from '@/dxEditor/components/toolbar/icons/垂直等距
 import 移到顶层 from '@/dxEditor/components/toolbar/icons/移到顶层.svg?react'
 import 移到底层 from '@/dxEditor/components/toolbar/icons/移到底层.svg?react'
 import { degToRad } from '@/dxCanvas'
-import { isWindows } from '@/dxEditor/utils'
 import { EditorEvent } from '@/dxEditor/event'
 
 const Format = () => {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useCommandMenu()
   const [menus, setMenus] = useState<any[]>([])
   const editor = useContext(EditorContext)
+  const hint = useShortcutHint(editor)
 
   useEffect(() => {
     if (!editor) return
     const menus = [
       {
         name: '逆时针旋转90度',
-        tip: `${isWindows ? 'Ctrl+←' : '⌘←'}`,
         icon: 逆时针旋转90度,
         disabled: true,
         action: () => editor.keybord.hotkeys.rotate(degToRad(-90))
       },
       {
         name: '顺时针旋转90度',
-        tip: `${isWindows ? 'Ctrl+→' : '⌘→'}`,
         icon: 顺时针旋转90度,
         disabled: true,
         action: () => editor.keybord.hotkeys.rotate(degToRad(90))
       },
       {
         name: '水平翻转',
-        tip: `X`,
         icon: 水平翻转,
         disabled: true,
         action: () => editor.keybord.hotkeys.flip('x')
       },
       {
         name: '垂直翻转',
-        tip: `Y`,
         icon: 垂直翻转,
         disabled: true,
         action: () => editor.keybord.hotkeys.flip('y')
       },
       {
         name: '左对齐',
-        tip: `${isWindows ? 'Ctrl+Shift+L' : '⌘⇧l'}`,
         icon: 左对齐,
         disabled: true,
         action: editor.keybord.hotkeys.alignLeft
       },
       {
         name: '右对齐',
-        tip: `${isWindows ? 'Ctrl+Shift+R' : '⌘⇧r'}`,
         icon: 右对齐,
         disabled: true,
         action: editor.keybord.hotkeys.alignRight
       },
       {
         name: '顶对齐',
-        tip: `${isWindows ? 'Ctrl+Shift+T' : '⌘⇧t'}`,
         icon: 顶对齐,
         disabled: true,
         action: editor.keybord.hotkeys.alignTop
       },
       {
         name: '底对齐',
-        tip: `${isWindows ? 'Ctrl+Shift+B' : '⌘⇧b'}`,
         icon: 底对齐,
         disabled: true,
         action: editor.keybord.hotkeys.alignBottom
       },
       {
         name: '水平居中对齐',
-        tip: `${isWindows ? 'Ctrl+Shift+H' : '⌘⇧h'}`,
         icon: 水平居中对齐,
         disabled: true,
         action: editor.keybord.hotkeys.horizontalCenter
       },
       {
         name: '垂直居中对齐',
-        tip: `${isWindows ? 'Ctrl+Shift+E' : '⌘⇧e'}`,
         icon: 垂直居中对齐,
         disabled: true,
         action: editor.keybord.hotkeys.verticalCenter
       },
       {
         name: '水平等距分布',
-        tip: `${isWindows ? 'Ctrl+Alt+H' : '⌘⌥h'}`,
         icon: 水平等距分布,
         disabled: true,
         action: editor.keybord.hotkeys.horizontalEquidistance
       },
       {
         name: '垂直等距分布',
-        tip: `${isWindows ? 'Ctrl+Alt+E' : '⌘⌥e'}`,
         icon: 垂直等距分布,
         disabled: true,
         action: editor.keybord.hotkeys.verticalEquidistance
@@ -126,7 +115,6 @@ const Format = () => {
       },
       {
         name: '移到顶层',
-        // tip: `${isWindows ? 'Ctrl+Alt+E' : '⌘⌥e'}`,
         icon: 移到顶层,
         disabled: true,
         action: () => editor.moveSelectionToEdge('top')
@@ -134,7 +122,6 @@ const Format = () => {
       },
       {
         name: '移到底层',
-        // tip: `${isWindows ? 'Ctrl+Alt+E' : '⌘⌥e'}`,
         icon: 移到底层,
         disabled: true,
         action: () => editor.moveSelectionToEdge('bottom')
@@ -180,10 +167,10 @@ const Format = () => {
       移到底层 && (移到底层.disabled = editor.selector.list.length === 0)
       setMenus(menus.slice())
     }
-    editor.addEventListener(EditorEvent.SELECT, selectChange)
+    editor.addEventListener(EditorEvent.SELECTION_CHANGE, selectChange)
 
     return () => {
-      editor.removeEventListener(EditorEvent.SELECT, selectChange)
+      editor.removeEventListener(EditorEvent.SELECTION_CHANGE, selectChange)
     }
   }, [editor])
 
@@ -207,7 +194,7 @@ const Format = () => {
           }} style={{ cursor: menu.disabled ? 'not-allowed' : 'pointer' }}>
             <menu.icon style={{ fill: menu.disabled ? '#ccc' : '#000' }} />
             <span className='text-12px ml-14px flex-1' style={{ color: menu.disabled ? '#ccc' : '#000' }}>{menu.name}</span>
-            <span className='text-12px' style={{ color: menu.disabled ? '#ccc' : '#000' }}>{menu.tip}</span>
+            <span aria-hidden="true" className="dx-key-hint">{hint(menu.name)}</span>
           </button>
       })}>
       <Button type="text">格式</Button>

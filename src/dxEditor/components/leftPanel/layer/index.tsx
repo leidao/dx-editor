@@ -1,28 +1,73 @@
 import { Empty, Input } from 'antd'
-import { useContext, useEffect, useMemo, useState } from 'react'
+import { SearchOutlined } from '@ant-design/icons'
+import { useContext, useLayoutEffect, useMemo, useReducer, useState } from 'react'
 import { Group, Object2D } from '@/dxCanvas'
+import type { EditorView } from '@/dxEditor'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
+import { blockedLayer, type LayerFocus, type Locate } from '@/dxEditor/layerAccess'
+import { flattenLayers, useLayerWindow } from './useLayerWindow'
 import { HideOutlined, LockFilled, ShowOutlined, UnlockFilled } from './icons'
+import './index.scss'
 
-const Layer = () => {
-  const editor = useContext(EditorContext)
+type Props = {
+  editor?: EditorView
+  focus?: LayerFocus
+  onLocate: Locate
+  onClear: () => void
+}
+
+// Undo and reload may replace the graph while keeping the UUIDs. Check membership by identity.
+function currentTarget(editor: EditorView | null, focus?: LayerFocus) {
+  if (!editor || !focus) return
+  for (let node: Object2D | undefined = focus.target; node; node = node.parent) {
+    if (node === editor.tree) return focus.target
+  }
+}
+
+const Layer: React.FC<Props> = ({ editor: editorProp, focus, onLocate, onClear }) => {
+  const contextEditor = useContext(EditorContext)
+  const editor = editorProp ?? contextEditor
   const [list, setList] = useState<Object2D[]>([])
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
-  const [renaming, setRenaming] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<Object2D | null>(null)
   const [name, setName] = useState('')
   const [dragged, setDragged] = useState<Object2D | null>(null)
   const [query, setQuery] = useState('')
+  const [, refreshSelection] = useReducer(value => value + 1, 0)
+  const term = query.trim().toLocaleLowerCase()
+  const rows = useMemo(() => flattenLayers(list, collapsed, term), [list, collapsed, term])
+  const target = currentTarget(editor, focus)
+  const blocked = target && editor && blockedLayer(target, editor.tree)
+  const highlight = blocked?.node ?? target
+  const { ref, total, pitch, indices, setScrollTop, active } = useLayerWindow(rows, focus, highlight, renaming)
 
-  useEffect(() => {
-    if (!editor) return
+  useLayoutEffect(() => {
+    if (!target) return
+    setQuery('')
+    setCollapsed(previous => {
+      let next = previous
+      for (let ancestor = target.parent; ancestor; ancestor = ancestor.parent) {
+        if (!previous.has(ancestor.uuid)) continue
+        if (next === previous) next = new Set(previous)
+        next.delete(ancestor.uuid)
+      }
+      return next
+    })
+  }, [focus, target, highlight])
+
+  useLayoutEffect(() => {
+    if (!editor || !active) return
     const refresh = () => setList([...editor.tree.children])
-    const events = [EditorEvent.ADD, EditorEvent.REMOVE, EditorEvent.UPDATE,
-      EditorEvent.SELECT, EditorEvent.HISTORY_CHANGE]
+    const events = [EditorEvent.ADD, EditorEvent.REMOVE, EditorEvent.UPDATE, EditorEvent.HISTORY_CHANGE]
     refresh()
     events.forEach(type => editor.addEventListener(type, refresh))
-    return () => events.forEach(type => editor.removeEventListener(type, refresh))
-  }, [editor])
+    editor.addEventListener(EditorEvent.SELECTION_CHANGE, refreshSelection)
+    return () => {
+      events.forEach(type => editor.removeEventListener(type, refresh))
+      editor.removeEventListener(EditorEvent.SELECTION_CHANGE, refreshSelection)
+    }
+  }, [editor, active])
 
   const groupIds = useMemo(() => {
     const ids: string[] = []
@@ -32,37 +77,28 @@ const Layer = () => {
     visit(list)
     return ids
   }, [list])
-  const visibleIds = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase()
-    if (!term) return null
-    const ids = new Set<string>()
-    const visit = (obj: Object2D): boolean => {
-      let childMatches = false
-      if (obj instanceof Group) for (const child of obj.children) if (visit(child)) childMatches = true
-      const matches = obj.name.toLocaleLowerCase().includes(term) || childMatches
-      if (matches) ids.add(obj.uuid)
-      return matches
-    }
-    list.forEach(visit)
-    return ids
-  }, [list, query])
 
-  const change = (obj: Object2D, attr: 'visible' | 'locked') => {
+  const select = (obj: Object2D, shiftKey: boolean) => {
+    if (!editor || !canSelect(obj)) return
+    if (focus) onClear()
+    if (!shiftKey) editor.selector.select(obj)
+    else if (editor.selector.hasItem(obj)) editor.selector.select(...editor.selector.list.filter(item => item !== obj))
+    else editor.selector.select(...editor.selector.list, obj)
+  }
+
+  const change = (obj: Object2D, attr: 'visible' | 'locked' | 'hittable') => {
     if (!editor) return
     obj[attr] = !obj[attr]
-    if ((!obj.visible || obj.locked) && editor.selector.list.includes(obj)) editor.selector.cancel()
+    if (!obj.visible || obj.locked) {
+      const selection = editor.selector.list
+      const remaining = selection.filter(canSelect)
+      if (remaining.length !== selection.length) editor.selector.select(...remaining)
+    }
     editor.tree.render()
     editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: obj }))
   }
 
-  const canSelect = (obj: Object2D) => {
-    let current: Object2D | undefined = obj
-    while (current && current !== editor?.tree) {
-      if (!current.visible || current.locked) return false
-      current = current.parent
-    }
-    return true
-  }
+  const canSelect = (obj: Object2D) => !!editor && !blockedLayer(obj, editor.tree)
 
   const commitName = (obj: Object2D, value: string) => {
     setRenaming(null)
@@ -84,24 +120,33 @@ const Layer = () => {
     editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: source }))
   }
 
-  const renderRows = (objects: Object2D[], depth = 0): React.ReactNode =>
-    [...objects].reverse().filter(obj => !visibleIds || visibleIds.has(obj.uuid)).map(obj => <div key={obj.uuid}>
-      <div className={`h-32px pr-8px flex items-center gap-6px cursor-pointer ${editor?.selector.list.includes(obj) ? 'bg-#e1f2ff' : 'hover:bg-#f2f2f2'}`}
-        style={{ paddingLeft: 8 + depth * 14 }} draggable role="treeitem" tabIndex={0}
-        aria-level={depth + 1} aria-selected={!!editor?.selector.list.includes(obj)}
-        aria-expanded={obj instanceof Group ? !!visibleIds || !collapsed.has(obj.uuid) : undefined}
+  const renderRow = (index: number) => {
+    const { obj, depth } = rows[index]
+    const selected = !!editor?.selector.hasItem(obj)
+    return (
+      <div
+        key={obj.uuid}
+        className={`dx-library-layer-row${selected ? ' is-selected' : ''}${!obj.visible ? ' is-hidden' : ''}`}
+        aria-current={obj === highlight || undefined}
+        style={{ top: index * pitch, paddingLeft: 8 + Math.min(depth, 6) * 12 }}
+        draggable={canSelect(obj)}
+        role="treeitem"
+        tabIndex={0}
+        aria-level={depth + 1}
+        aria-selected={selected}
+        aria-expanded={obj instanceof Group ? !!term || !collapsed.has(obj.uuid) : undefined}
         onDragStart={event => { event.stopPropagation(); setDragged(obj); event.dataTransfer.effectAllowed = 'move' }}
         onDragEnd={() => setDragged(null)}
         onDragOver={event => { if (dragged?.parent === obj.parent) event.preventDefault() }}
         onDrop={event => { event.preventDefault(); event.stopPropagation(); moveBefore(obj) }}
-        onClick={() => { if (canSelect(obj)) editor?.selector.select(obj) }}
+        onClick={event => select(obj, event.shiftKey)}
         onKeyDown={event => {
           if (event.target !== event.currentTarget) return
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault()
-            if (canSelect(obj)) editor?.selector.select(obj)
+            select(obj, event.shiftKey)
           }
-          if (obj instanceof Group && !visibleIds && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+          if (obj instanceof Group && !term && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
             event.preventDefault()
             setCollapsed(previous => {
               const next = new Set(previous)
@@ -110,47 +155,128 @@ const Layer = () => {
             })
           }
         }}
-        onDoubleClick={event => { event.stopPropagation(); setRenaming(obj.uuid); setName(obj.name) }}>
-        {obj instanceof Group ? <button type="button" disabled={!!visibleIds} className="w-12px text-10px" aria-label={collapsed.has(obj.uuid) && !visibleIds ? '展开' : '折叠'}
-          onClick={event => {
-            event.stopPropagation()
-            setCollapsed(previous => {
-              const next = new Set(previous)
-              next.has(obj.uuid) ? next.delete(obj.uuid) : next.add(obj.uuid)
-              return next
-            })
-          }}>{collapsed.has(obj.uuid) && !visibleIds ? '▶' : '▼'}</button> : <span className="w-12px" />}
-        {renaming === obj.uuid ? <input autoFocus className="flex-1 min-w-0 text-12px" value={name}
-          onChange={event => setName(event.target.value)} onBlur={event => commitName(obj, event.currentTarget.value)}
-          onClick={event => event.stopPropagation()}
-          onKeyDown={event => {
-            if (event.key === 'Enter') event.currentTarget.blur()
-            if (event.key === 'Escape') { event.currentTarget.value = obj.name; setRenaming(null); event.currentTarget.blur() }
-          }} /> : <span className={`flex-1 truncate ${obj.visible ? 'text-#333' : 'text-#999'}`}>{obj.name}</span>}
-        <button type="button" title={obj.locked ? '解锁' : '锁定'} aria-label={obj.locked ? '解锁' : '锁定'}
-          onClick={event => { event.stopPropagation(); change(obj, 'locked') }}>
+        onDoubleClick={event => {
+          event.stopPropagation()
+          if (!canSelect(obj) || (event.target as HTMLElement).closest('button, input')) return
+          setRenaming(obj)
+          setName(obj.name)
+        }}
+      >
+        {obj instanceof Group ? (
+          <button
+            type="button"
+            disabled={!!term}
+            className="dx-library-layer-toggle"
+            aria-label={collapsed.has(obj.uuid) && !term ? '展开' : '折叠'}
+            onClick={event => {
+              event.stopPropagation()
+              setCollapsed(previous => {
+                const next = new Set(previous)
+                next.has(obj.uuid) ? next.delete(obj.uuid) : next.add(obj.uuid)
+                return next
+              })
+            }}
+          >
+            {collapsed.has(obj.uuid) && !term ? '▶' : '▼'}
+          </button>
+        ) : (
+          <span className="dx-library-layer-spacer" />
+        )}
+
+        {renaming === obj ? (
+          <input
+            autoFocus
+            className="dx-library-layer-input"
+            value={name}
+            onChange={event => setName(event.target.value)}
+            onBlur={event => commitName(obj, event.currentTarget.value)}
+            onClick={event => event.stopPropagation()}
+            onKeyDown={event => {
+              if (event.key === 'Enter') event.currentTarget.blur()
+              if (event.key === 'Escape') {
+                event.currentTarget.value = obj.name
+                setRenaming(null)
+                event.currentTarget.blur()
+              }
+            }}
+          />
+        ) : (
+          <span className="dx-library-layer-name" title={obj.name}>{obj.name}</span>
+        )}
+
+        <button
+          type="button"
+          className={`dx-library-icon-btn${obj.locked ? ' is-active' : ''}`}
+          title={obj.locked ? '解锁' : '锁定'}
+          aria-label={obj.locked ? '解锁' : '锁定'}
+          onClick={event => { event.stopPropagation(); change(obj, 'locked') }}
+        >
           {obj.locked ? <LockFilled /> : <UnlockFilled />}
         </button>
-        <button type="button" title={obj.visible ? '隐藏' : '显示'} aria-label={obj.visible ? '隐藏' : '显示'}
-          onClick={event => { event.stopPropagation(); change(obj, 'visible') }}>
+        <button
+          type="button"
+          className={`dx-library-icon-btn${!obj.visible ? ' is-active' : ''}`}
+          title={obj.visible ? '隐藏' : '显示'}
+          aria-label={obj.visible ? '隐藏' : '显示'}
+          onClick={event => { event.stopPropagation(); change(obj, 'visible') }}
+        >
           {obj.visible ? <ShowOutlined /> : <HideOutlined />}
         </button>
       </div>
-      {obj instanceof Group && (visibleIds || !collapsed.has(obj.uuid)) && renderRows(obj.children, depth + 1)}
-    </div>)
+    )
+  }
 
-  return <div className="h-100% flex flex-col">
-    <div className="px-6px py-4px flex items-center gap-4px">
-      <Input size="small" placeholder="筛选图层" aria-label="筛选图层" value={query}
-        onChange={event => setQuery(event.target.value)} allowClear />
-      <button type="button" disabled={!!visibleIds} className="text-12px shrink-0" onClick={() => setCollapsed(new Set(groupIds))}>折叠</button>
-      <button type="button" disabled={!!visibleIds} className="text-12px shrink-0" onClick={() => setCollapsed(new Set())}>展开</button>
+  return (
+    <div className="dx-library-pane">
+      <div className="dx-library-toolbar dx-library-toolbar-row">
+        <Input
+          size="small"
+          className="dx-library-search"
+          prefix={<SearchOutlined className="dx-library-search-icon" />}
+          placeholder="筛选图层"
+          aria-label="筛选图层"
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+          allowClear
+        />
+        <button
+          type="button"
+          disabled={!!term || groupIds.length === 0}
+          className="dx-library-text-btn"
+          onClick={() => setCollapsed(new Set(groupIds))}
+        >
+          折叠
+        </button>
+        <button
+          type="button"
+          disabled={!!term || groupIds.length === 0}
+          className="dx-library-text-btn"
+          onClick={() => setCollapsed(new Set())}
+        >
+          展开
+        </button>
+      </div>
+      {target && <div className="dx-library-layer-focus" role="status" aria-label="图层定位">
+        <div>正在定位「{target.name}」</div>
+        {blocked && <strong>「{blocked.node.name}」{blocked.reason}</strong>}
+        <div className="dx-library-layer-actions">
+          {blocked?.reason === '禁止选取' && <button type="button" onClick={() => change(blocked.node, 'hittable')}>允许选取</button>}
+          {!blocked && <button type="button" onClick={() => onLocate(target.uuid, focus?.destination)}>定位图形</button>}
+          <button type="button" onClick={onClear}>结束定位</button>
+        </div>
+      </div>}
+      <div ref={ref} className="dx-library-scroll" role="tree" aria-label="图层" aria-multiselectable="true"
+        onScroll={event => setScrollTop(event.currentTarget.scrollTop)}>
+        {rows.length === 0 ? (
+          <div className="dx-library-empty">
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无图层" />
+          </div>
+        ) : (
+          <div className="dx-library-layer-track" style={{ height: total }}>{indices.map(renderRow)}</div>
+        )}
+      </div>
     </div>
-    <div className="flex-1 overflow-auto" role="tree" aria-label="图层">
-      {list.length === 0 || (visibleIds && visibleIds.size === 0)
-        ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} /> : renderRows(list)}
-    </div>
-  </div>
+  )
 }
 
 export default Layer

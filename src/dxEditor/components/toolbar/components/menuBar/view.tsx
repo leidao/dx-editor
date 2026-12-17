@@ -6,26 +6,27 @@
  * @LastEditTime: 2024-11-05 16:15:39
  */
 import globalConfig from '@/dxEditor/config'
-import { Button, Divider, Dropdown, MenuProps, Popover, Tooltip } from 'antd'
+import { Button, Divider, Popover } from 'antd'
+import { useCommandMenu, useShortcutHint } from '../../useShortcuts'
 import { useContext, useEffect, useState } from 'react'
 
+import { EditorEvent } from '@/dxEditor/event'
 import EditorContext from '@/dxEditor/context'
 
 import 适合窗口 from '@/dxEditor/components/toolbar/icons/适合窗口.svg?react'
 import { CheckOutlined } from '../../icons/check-outlined'
-import { isWindows } from '@/dxEditor/utils'
 
 const View = () => {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useCommandMenu()
   const [menus, setMenus] = useState<any[]>([])
   const editor = useContext(EditorContext)
+  const hint = useShortcutHint(editor)
 
   useEffect(() => {
     if (!editor) return
     const menus = [
       {
         name: '适合窗口',
-        tip: `${isWindows ? 'Ctrl+1' : '⌘1'}`,
         icon: 适合窗口,
         isShow: () => true,
         action: editor.keybord.hotkeys.showAll
@@ -81,11 +82,12 @@ const View = () => {
           <button type="button" key={index} disabled={menu.disabled}
             className='w-100% flex items-center text-left hover:bg-#f5f5f5 p-6px rounded-6px border-0 bg-transparent' onClick={() => {
             menu.action()
+            editor?.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
             setOpen(false);
           }} style={{ cursor: menu.disabled ? 'not-allowed' : 'pointer' }}>
             {menu.isShow() ? <menu.icon style={{ fill: menu.disabled ? '#ccc' : '#000' }} /> : <div className='w-16px h-16px' />}
             <span className='text-12px ml-14px flex-1' style={{ color: menu.disabled ? '#ccc' : '#000' }}>{menu.name}</span>
-            <span className='text-12px' style={{ color: menu.disabled ? '#ccc' : '#000' }}>{menu.tip}</span>
+            <span aria-hidden="true" className="dx-key-hint">{hint(menu.name)}</span>
           </button>
       })}>
       <Button type="text">视图</Button>

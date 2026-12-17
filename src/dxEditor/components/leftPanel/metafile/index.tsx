@@ -1,112 +1,176 @@
 /*
- * @Description:
+ * @Description: 图元与实时组件库
  * @Author: ldx
  * @Date: 2023-12-21 11:03:37
- * @LastEditors: ldx
- * @LastEditTime: 2024-10-24 11:02:15
  */
-import { useContext, useState } from 'react'
-import { Input } from 'antd'
+import { useContext, useMemo, useState } from 'react'
+import { Empty, Input } from 'antd'
+import {
+  BarChartOutlined,
+  BulbOutlined,
+  DownOutlined,
+  FieldNumberOutlined,
+  LineChartOutlined,
+  RightOutlined,
+  PartitionOutlined,
+  SearchOutlined,
+} from '@ant-design/icons'
 
+import type { EditorView } from '@/dxEditor'
 import EditorContext from '@/dxEditor/context'
 
-import imgData, { Children } from './imgs'
+import imgGroups, { SymbolItem } from './imgs'
+
+export type WidgetKind = 'readout' | 'lamp' | 'bar' | 'trend'
+
 type Props = {
+  editor?: EditorView
+  onWidget?: (kind: WidgetKind) => void
+  onBay?: () => void
   className?: string
 }
-const PicAssets: React.FC<Props> = ({ className = '' }) => {
-  const editor = useContext(EditorContext)
-  const [selected, setSelected] = useState('元件')
+
+const WIDGETS: { kind: WidgetKind; label: string; keywords: string; icon: React.ReactNode }[] = [
+  { kind: 'readout', label: '数值', keywords: '数值 实时 读数 readout', icon: <FieldNumberOutlined /> },
+  { kind: 'lamp', label: '指示灯', keywords: '指示灯 状态灯 信号 lamp', icon: <BulbOutlined /> },
+  { kind: 'bar', label: '进度', keywords: '进度 进度条 负荷 bar', icon: <BarChartOutlined /> },
+  { kind: 'trend', label: '趋势', keywords: '趋势 曲线 历史 trend', icon: <LineChartOutlined /> },
+]
+
+const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, className = '' }) => {
+  const contextEditor = useContext(EditorContext)
+  const editor = editorProp ?? contextEditor
   const [query, setQuery] = useState('')
-  const imgs: Children[] = query.trim()
-    ? imgData.flatMap(data => data.children).filter(img => img.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
-    : imgData.find(data => data.name === selected)?.children || []
-  const dragstart = (event: React.DragEvent<HTMLImageElement>) => {
-    const img = event.target as HTMLImageElement | null
-    if (!editor || !img) return
-    editor.tool.setActiveTool('operationGraph')
-    event.dataTransfer.setData('img',img.src)
-    event.dataTransfer.setData('name',img.alt)
-    const container = editor.domElement
-    container.addEventListener('dragenter', editor.dragenter)
-    container.addEventListener('dragleave', editor.dragleave)
-    container.addEventListener('dragover', editor.dragover)
-    container.addEventListener('drop', editor.drop)
-  }
-  const dragend = () => {
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+
+  const term = query.trim().toLocaleLowerCase()
+
+  const filteredWidgets = useMemo(() => {
+    if (!term) return WIDGETS
+    return WIDGETS.filter(item =>
+      item.label.toLocaleLowerCase().includes(term) ||
+      item.keywords.toLocaleLowerCase().includes(term)
+    )
+  }, [term])
+
+  const filteredGroups = useMemo(() => {
+    if (!term) return imgGroups
+    return imgGroups
+      .map(group => ({
+        ...group,
+        children: group.children.filter(img => [img.name, img.keywords].some(value => value?.toLocaleLowerCase().includes(term))),
+      }))
+      .filter(group => group.children.length > 0)
+  }, [term])
+
+  const dragstart = (event: React.DragEvent<HTMLElement>, item: SymbolItem) => {
     if (!editor) return
-    const container = editor.domElement
-    container.removeEventListener('dragenter', editor.dragenter)
-    container.removeEventListener('dragleave', editor.dragleave)
-    container.removeEventListener('dragover', editor.dragover)
-    container.removeEventListener('drop', editor.drop)
+    editor.beginSymbolDrag(item)
+    event.dataTransfer.setData('img', item.url)
+    event.dataTransfer.setData('name', item.name)
+    event.dataTransfer.effectAllowed = 'copy'
   }
-  const styleFn = (value: string): { [key: string]: string } => {
-    return {
-      writingMode: 'vertical-lr',
-      background: selected === value ? '#fff' : '#eee',
-      color: selected === value ? '#0f8fff' : '#000',
-      borderColor: selected === value ? '#fff' : '#dadadc99',
-      width: selected === value ? '44px' : '42px'
-    }
+
+  const toggleGroup = (key: string) => {
+    setCollapsed(prev => ({ ...prev, [key]: !prev[key] }))
   }
+
+  const showBay = onBay && '典型间隔 馈线间隔 断路器 变压器间隔 母联间隔 模板 bay'.includes(term)
+  const hasResults = showBay || filteredWidgets.length > 0 || filteredGroups.length > 0
+
   return (
-    <div className={`${className} w-240px  flex h-100%`}>
-      <div className="w-43px text-#202020 bg-#eee">
-        {imgData.map((data) => {
-          return (
-            <button type="button"
-              key={data.name}
-              className="cursor-pointer hover:text-#0f8fff border-0 p-0 text-left"
-              style={styleFn(data.name)}
-              onClick={() => {
-                setSelected(data.name)
-              }}
-            >
-              <span className="block my-20px mx-10px">{data.name}</span>
-            </button>
-          )
-        })}
+    <div className={`dx-library-pane ${className}`}>
+      <div className="dx-library-toolbar">
+        <Input
+          size="small"
+          className="dx-library-search"
+          prefix={<SearchOutlined className="dx-library-search-icon" />}
+          placeholder="搜索图元或实时组件"
+          aria-label="搜索图元"
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+          allowClear
+        />
       </div>
-      <div className="flex-1 min-w-0 flex flex-col">
-      <Input size="small" className="m-6px w-auto" placeholder="搜索图元；点击后在画布放置" value={query}
-        onChange={event => setQuery(event.target.value)} allowClear />
-      <div
-        className="flex-1 p-10px overflow-auto"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(82px, 1fr))',
-          gridTemplateRows: 'repeat(auto-fill, minmax(72px, 1fr))',
-          gap: '10px 6px'
-        }}
-      >
-        {imgs.map((img) => {
+
+      <div className="dx-library-scroll">
+        {showBay && <button className="dx-library-bay" onClick={onBay} aria-label="典型间隔">
+          <PartitionOutlined />
+          <span>典型间隔</span>
+          <small>馈线 · 主变 · 母联</small>
+          <RightOutlined />
+        </button>}
+        {filteredWidgets.length > 0 && (
+          <section className="dx-library-section" aria-label="实时组件">
+            <div className="dx-library-section-title">实时组件</div>
+            <div className="dx-library-widgets">
+              {filteredWidgets.map(widget => (
+                <button
+                  key={widget.kind}
+                  type="button"
+                  className="dx-library-widget-btn"
+                  onClick={() => onWidget?.(widget.kind)}
+                >
+                  <span className="dx-library-widget-icon" aria-hidden="true">{widget.icon}</span>
+                  <span className="dx-library-widget-label">{widget.label}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {filteredGroups.map(group => {
+          const isCollapsed = !term && !!collapsed[group.key]
           return (
-            <button type="button"
-              key={img.id}
-              aria-label={`放置${img.name}`}
-              className="w-82px h-80px p-6px box-border cursor-pointer border-1px hover:border-#666 rounded-6px border-#fff flex flex-col justify-between"
-              onClick={() => editor?.tool.setActiveTool('addPic', img.url)}
-            >
-              <img
-                src={img.url}
-                alt={img.name}
-                width="70"
-                height="50"
-                onDragStart={dragstart}
-                onDragEnd={dragend}
-                className="cursor-copy"
-              />
-              <span
-                className="block max-w-70px text-center"
-                style={{ font: '16px arial, sans-serif' }}
+            <section key={group.key} className="dx-library-section">
+              <button
+                type="button"
+                className="dx-library-group-header"
+                aria-expanded={!isCollapsed}
+                onClick={() => toggleGroup(group.key)}
               >
-                {img.name}
-              </span>
-            </button>
+                <span className="dx-library-group-caret">
+                  {isCollapsed ? <RightOutlined /> : <DownOutlined />}
+                </span>
+                <span className="dx-library-group-name">{group.name}</span>
+                <span className="dx-library-group-count">{group.children.length}</span>
+              </button>
+              {!isCollapsed && (
+                <div className="dx-library-grid">
+                  {group.children.map(img => (
+                    <button
+                      key={img.id}
+                      type="button"
+                      draggable
+                      aria-label={`放置${img.name}`}
+                      title={`点击或拖拽放置${img.name}`}
+                      className="dx-library-symbol-tile"
+                      onDragStart={event => dragstart(event, img)}
+                      onDragEnd={() => editor?.endSymbolDrag()}
+                      onClick={() => editor?.tool.setActiveTool('addPic', { src: img.url, name: img.name })}
+                    >
+                      <span className="dx-library-symbol-preview">
+                        <img
+                          src={img.url}
+                          alt={img.name}
+                          draggable={false}
+                          className="dx-library-symbol-icon"
+                        />
+                      </span>
+                      <span className="dx-library-symbol-label">{img.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
           )
         })}
-      </div>
+
+        {!hasResults && (
+          <div className="dx-library-empty">
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未找到匹配图元" />
+          </div>
+        )}
       </div>
     </div>
   )

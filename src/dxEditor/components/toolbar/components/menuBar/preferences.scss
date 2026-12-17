@@ -1,0 +1,199 @@
+.dx-shortcuts-modal {
+  max-width: calc(100vw - 16px) !important;
+
+  .ant-modal-content {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 24px);
+    padding: 0;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid #dae3ee;
+  }
+
+  .ant-modal-header {
+    flex: none;
+    margin: 0;
+    padding: 13px 18px;
+    background: #f6f9fd;
+    border-bottom: 1px solid #dae3ee;
+  }
+
+  .ant-modal-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #183452;
+  }
+
+  .ant-modal-close {
+    top: 10px;
+    inset-inline-end: 12px;
+  }
+
+  .ant-modal-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 18px;
+    overflow: hidden;
+  }
+
+  .ant-modal-footer {
+    flex: none;
+    margin: 0;
+    padding: 10px 18px;
+    background: #f6f9fd;
+    border-top: 1px solid #dae3ee;
+  }
+}
+
+.dx-shortcuts-hint {
+  flex: none;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #546982;
+}
+
+.dx-shortcuts-search {
+  flex: none;
+}
+
+.dx-shortcuts-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 4px;
+}
+
+.dx-shortcut-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid #e4ecf5;
+  border-radius: 6px;
+  background: #ffffff;
+
+  &.is-modified {
+    border-color: #b7d2f7;
+    background: #f7faff;
+  }
+
+  &.is-error {
+    border-color: #ffccc7;
+    background: #fff8f8;
+  }
+}
+
+.dx-shortcut-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dx-shortcut-meta {
+  flex: 0 0 180px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dx-shortcut-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #183452;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dx-shortcut-name {
+  font-size: 11px;
+  color: #6c8098;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dx-shortcut-control {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dx-shortcut-input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.dx-shortcut-reset {
+  flex: none;
+}
+
+.dx-shortcut-error {
+  font-size: 12px;
+  color: #cf1322;
+  line-height: 1.4;
+}
+
+.dx-shortcuts-empty {
+  padding: 28px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: #6c8098;
+}
+
+.dx-shortcuts-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dx-shortcuts-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 520px) {
+  .dx-shortcuts-modal {
+    .ant-modal-header,
+    .ant-modal-body,
+    .ant-modal-footer {
+      padding-inline: 12px;
+    }
+
+    .ant-modal-body {
+      padding-block: 10px;
+    }
+  }
+
+  .dx-shortcut-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .dx-shortcut-meta {
+    flex: none;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+  }
+}

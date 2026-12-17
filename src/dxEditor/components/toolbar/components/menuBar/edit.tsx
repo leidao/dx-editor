@@ -6,7 +6,8 @@
  * @LastEditTime: 2024-10-29 16:16:11
  */
 
-import { Button, Divider, Dropdown, MenuProps, Popover, Tooltip } from 'antd'
+import { Button, Divider, Popover } from 'antd'
+import { useCommandMenu, useShortcutHint } from '../../useShortcuts'
 import { useContext, useEffect, useState } from 'react'
 
 import EditorContext from '@/dxEditor/context'
@@ -20,13 +21,14 @@ import 删除 from '../../icons/删除.svg?react'
 import 选择 from '../../icons/选择.svg?react'
 import 拖拽 from '../../icons/拖拽.svg?react'
 import 查找 from '../../icons/查找.svg?react'
-import { isWindows } from '@/dxEditor/utils'
-import { Queue } from '@/dxEditor/history/historyManager'
 import { EditorEvent } from '@/dxEditor/event'
+import { GroupOutlined, UngroupOutlined } from '@ant-design/icons'
+import { groupSelection, ungroupSelection } from '@/dxEditor/grouping'
 
 const Edit = () => {
   const editor = useContext(EditorContext)
-  const [open, setOpen] = useState(false);
+  const hint = useShortcutHint(editor)
+  const [open, setOpen] = useCommandMenu()
   const [menus, setMenus] = useState<any[]>([])
 
   useEffect(() => {
@@ -34,14 +36,12 @@ const Edit = () => {
     const menus = [
       {
         name: '撤销',
-        tip: `${isWindows ? 'Ctrl+Z' : '⌘z'}`,
         icon: 撤销,
         disabled: true,
         action: editor.history.undo
       },
       {
         name: '重做',
-        tip: `${isWindows ? 'Ctrl+Shift+Z' : '⌘⇧z'}`,
         icon: 重做,
         disabled: true,
         action: editor.history.redo
@@ -51,21 +51,18 @@ const Edit = () => {
       },
       {
         name: '复制',
-        tip: `${isWindows ? 'Ctrl+C' : '⌘c'}`,
         icon: 复制,
         disabled: true,
         action: editor.keybord.hotkeys.copy
       },
       {
         name: '剪切',
-        tip: `${isWindows ? 'Ctrl+X' : '⌘x'}`,
         icon: 剪切,
         disabled: true,
         action: editor.keybord.hotkeys.cut
       },
       {
         name: '粘贴',
-        tip: `${isWindows ? 'Ctrl+V' : '⌘v'}`,
         icon: 粘贴,
         disabled: true,
         action: () => {
@@ -77,15 +74,28 @@ const Edit = () => {
         type: 'divider',
       },
       {
+        name: '组合',
+        icon: GroupOutlined,
+        disabled: true,
+        action: () => groupSelection(editor)
+      },
+      {
+        name: '取消组合',
+        icon: UngroupOutlined,
+        disabled: true,
+        action: () => ungroupSelection(editor)
+      },
+      {
+        type: 'divider',
+      },
+      {
         name: '删除',
-        tip: `${isWindows ? 'delete' : 'backspace'}`,
         icon: 删除,
         disabled: true,
         action: editor.keybord.hotkeys.deleteSelected
       },
       {
         name: '选择',
-        tip: `A`,
         icon: 选择,
         action: () => {
           editor.tool.setActiveTool('operationGraph')
@@ -93,7 +103,6 @@ const Edit = () => {
       },
       {
         name: '拖拽',
-        tip: `H`,
         icon: 拖拽,
         action: () => {
           editor.tool.setActiveTool('dragCanvas')
@@ -104,7 +113,6 @@ const Edit = () => {
       },
       {
         name: '查找',
-        tip: `${isWindows ? 'Ctrl+F' : '⌘f'}`,
         icon: 查找,
         action: () => editor.dispatchEvent(EditorEvent.FIND, new EditorEvent('find'))
       },
@@ -113,9 +121,7 @@ const Edit = () => {
     setMenus(menus)
 
     const historyChange = () => {
-      const {queue,current} = editor.history
-      const undoCmd = queue[current]
-      const redoCmd = queue[current + 1]
+      const { undoName: undoCmd, redoName: redoCmd } = editor.history
       const 撤销 = menus.find(tool => tool.name === '撤销')
       撤销 && (撤销.disabled = !undoCmd)
       const 重做 = menus.find(tool => tool.name === '重做')
@@ -136,14 +142,20 @@ const Edit = () => {
       剪切 && (剪切.disabled = !(editor.selector.list.length > 0))
       const 删除 = menus.find(tool => tool.name === '删除')
       删除 && (删除.disabled = !(editor.selector.list.length > 0))
+      const group = menus.find(item => item.name === '组合')
+      const split = menus.find(item => item.name === '取消组合')
+      if (group) group.disabled = !editor.selector.multiple
+      if (split) split.disabled = !(editor.selector.single && editor.selector.element.tag === 'Group')
       setMenus(menus.slice())
     }
     editor.addEventListener(EditorEvent.HISTORY_CHANGE, historyChange)
-    editor.addEventListener(EditorEvent.SELECT, selectChange)
+    editor.addEventListener(EditorEvent.VIEW_CHANGE, historyChange)
+    editor.addEventListener(EditorEvent.SELECTION_CHANGE, selectChange)
     editor.addEventListener(EditorEvent.PASTE_CHANGE, paste)
     return () => {
       editor.removeEventListener(EditorEvent.HISTORY_CHANGE, historyChange)
-      editor.removeEventListener(EditorEvent.SELECT, selectChange)
+      editor.removeEventListener(EditorEvent.VIEW_CHANGE, historyChange)
+      editor.removeEventListener(EditorEvent.SELECTION_CHANGE, selectChange)
       editor.removeEventListener(EditorEvent.PASTE_CHANGE, paste)
     }
 
@@ -162,14 +174,14 @@ const Edit = () => {
       content={menus?.map((menu, index) => {
         return menu.type === 'divider' ?
           <Divider className='my-2px' key={index}/> :
-          <button type="button" key={index} disabled={menu.disabled}
+          <button type="button" key={index} disabled={menu.disabled} aria-label={menu.name}
             className='w-100% flex items-center text-left hover:bg-#f5f5f5 p-6px rounded-6px border-0 bg-transparent' onClick={() => {
             menu.action()
             setOpen(false);
           }} style={{ cursor: menu.disabled ? 'not-allowed' : 'pointer' }}>
             <menu.icon style={{ fill: menu.disabled ? '#ccc' : '#000' }} />
             <span className='text-12px ml-14px flex-1' style={{ color: menu.disabled ? '#ccc' : '#000' }}>{menu.name}</span>
-            <span className='text-12px' style={{ color: menu.disabled ? '#ccc' : '#000' }}>{menu.tip}</span>
+            <span aria-hidden="true" className="dx-key-hint">{hint(menu.name)}</span>
           </button>
       })}>
       <Button type="text">编辑</Button>

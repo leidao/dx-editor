@@ -6,7 +6,7 @@
  * @LastEditTime: 2024-09-05 09:53:28
  */
 import './index.scss'
-import React, { Component } from 'react';
+import React from 'react';
 
 import {
   Hue,
@@ -19,7 +19,7 @@ import ChromeFields from 'react-color/lib/components/chrome/ChromeFields'
 import Swatch from 'react-color/lib/components/common/Swatch'
 // @ts-expect-error react-color does not publish types for its internal helpers.
 import * as color from 'react-color/lib/helpers/color'
-import { CustomPicker, SketchPicker } from 'react-color';
+import { CustomPicker } from 'react-color';
 
 const HuePointer = () => {
   return <div

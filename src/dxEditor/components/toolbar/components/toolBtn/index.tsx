@@ -6,9 +6,9 @@
  * @LastEditTime: 2024-11-04 15:15:26
  */
 
-import { Button, Divider, Tooltip, Upload } from 'antd'
+import { Button, App as AntApp, Tooltip } from 'antd'
 import { useContext, useEffect, useState } from 'react'
-import { isWindows } from '@/dxEditor/utils'
+import { useShortcutHint } from '../../useShortcuts'
 import EditorContext from '@/dxEditor/context'
 
 import 新建 from '@/dxEditor/components/toolbar/icons/新建.svg?react'
@@ -39,31 +39,26 @@ import 拖拽 from '@/dxEditor/components/toolbar/icons/拖拽.svg?react'
 import 选择 from '@/dxEditor/components/toolbar/icons/选择.svg?react'
 import 导线 from '@/dxEditor/components/toolbar/icons/导线.svg?react'
 import 母线 from '@/dxEditor/components/toolbar/icons/母线.svg?react'
-import 文字 from '@/dxEditor/components/toolbar/icons/文字.svg?react'
 import 按钮 from '@/dxEditor/components/toolbar/icons/按钮.svg?react'
-import 图片 from '@/dxEditor/components/toolbar/icons/图片.svg?react'
-import 矩形 from '@/dxEditor/components/toolbar/icons/矩形.svg?react'
-import 圆 from '@/dxEditor/components/toolbar/icons/圆.svg?react'
-import 椭圆 from '@/dxEditor/components/toolbar/icons/椭圆.svg?react'
 
 import ToolDrawWire from '@/dxEditor/tools/drawWire'
 import ToolBase from '@/dxEditor/tools/toolBase'
 import ToolDragCanvas from '@/dxEditor/tools/dragCanvas'
-import { Queue } from '@/dxEditor/history/historyManager'
 import ToolOperationGraph from '@/dxEditor/tools/operationGraph'
-import ToolDrawText from '@/dxEditor/tools/drawText'
 import ToolDrawBusbar from '@/dxEditor/tools/drawBusbar'
 import ToolDrawBtn from '@/dxEditor/tools/drawBtn'
 import ToolPasteGraph from '@/dxEditor/tools/pasteGraph'
 import { EditorEvent } from '@/dxEditor/event'
 import { degToRad } from '@/dxCanvas'
-import ToolAddPic from '@/dxEditor/tools/addPic'
-import ToolDrawRect from '@/dxEditor/tools/drawRect'
-import ToolDrawEllipse from '@/dxEditor/tools/drawEllipse'
+import { drawingTools, startPlacement } from '../../drawingTools'
+import { TableInsert } from '../../../TablePicker'
+import EditHistory from '../../EditHistory'
+import ToolPlaceBay from '@/dxEditor/tools/placeBay'
+import ToolPlaceJunction from '@/dxEditor/tools/placeJunction'
+import 连接点 from '../../icons/连接点.svg?react'
 
 type Tool = {
   name: string
-  tip: string
   icon: any
   keyboard?: string | string[],
   instance?: ToolBase
@@ -71,9 +66,11 @@ type Tool = {
   action: () => void
 }
 const ToolBtn = () => {
+  const { message } = AntApp.useApp()
   const [selectedName, setSelectedName] = useState('')
   const [tools, setTools] = useState<Array<Tool[]>>([])
   const editor = useContext(EditorContext)
+  const hint = useShortcutHint(editor)
 
   useEffect(() => {
     if (!editor) return
@@ -82,16 +79,14 @@ const ToolBtn = () => {
       [
         {
           name: '新建',
-          tip: `新建`,
           icon: 新建,
-          action: () => {
-            if (!editor.documentSession.confirmDiscard()) return
+          action: async () => {
+            if (!await editor.documentSession.confirmDiscard()) return
             editor.importJson({ children: [] })
           }
         },
         {
           name: '保存',
-          tip: `保存 ${isWindows ? 'Ctrl+S' : '⌘s'}`,
           icon: 保存,
           keyboard: 'ctrl+s',
           action: () => editor.dispatchEvent(EditorEvent.SAVE, new EditorEvent('save'))
@@ -100,7 +95,6 @@ const ToolBtn = () => {
       [
         {
           name: '撤销',
-          tip: `撤销 ${isWindows ? 'Ctrl+Z' : '⌘z'}`,
           icon: 撤销,
           keyboard: 'ctrl+z',
           disabled: true,
@@ -108,15 +102,13 @@ const ToolBtn = () => {
         },
         {
           name: '重做',
-          tip: `重做 ${isWindows ? 'Ctrl+Shift+Z' : '⌘⇧z'}`,
           icon: 重做,
-          keyboard: 'ctrl+shift+z',
+          keyboard: ['ctrl+shift+z', 'ctrl+y'],
           disabled: true,
           action: editor.history.redo
         },
         {
           name: '复制',
-          tip: `复制 ${isWindows ? 'Ctrl+C' : '⌘c'}`,
           icon: 复制,
           keyboard: 'ctrl+c',
           disabled: true,
@@ -124,7 +116,6 @@ const ToolBtn = () => {
         },
         {
           name: '剪切',
-          tip: `剪切 ${isWindows ? 'Ctrl+X' : '⌘x'}`,
           icon: 剪切,
           keyboard: 'ctrl+x',
           disabled: true,
@@ -132,7 +123,6 @@ const ToolBtn = () => {
         },
         {
           name: '粘贴',
-          tip: `粘贴 ${isWindows ? 'Ctrl+V' : '⌘v'}`,
           icon: 粘贴,
           keyboard: 'ctrl+v',
           disabled: true,
@@ -144,17 +134,15 @@ const ToolBtn = () => {
         },
         {
           name: '删除',
-          tip: `删除 ${isWindows ? 'delete' : 'backspace'}`,
           icon: 删除,
           disabled: true,
-          keyboard: isWindows ? 'delete' : 'backspace',
+          keyboard: ['delete', 'backspace'],
           action: editor.keybord.hotkeys.deleteSelected
         }
       ],
       [
         {
           name: '查找',
-          tip: `查找 ${isWindows ? 'Ctrl+F' : '⌘f'}`,
           icon: 查找,
           keyboard: 'ctrl+f',
           // disabled:true,
@@ -162,21 +150,18 @@ const ToolBtn = () => {
         },
         {
           name: '放大',
-          tip: `放大 ${isWindows ? 'Ctrl+=' : '⌘+'}`,
           icon: 放大,
           keyboard: 'ctrl+=',
           action: editor.keybord.hotkeys.zoomIn
         },
         {
           name: '缩小',
-          tip: `缩小 ${isWindows ? 'Ctrl+-' : '⌘-'}`,
           icon: 缩小,
           keyboard: 'ctrl+-',
           action: editor.keybord.hotkeys.zoomOut
         },
         {
           name: '适合窗口',
-          tip: `适合窗口 ${isWindows ? 'Ctrl+1' : '⌘1'}`,
           icon: 适合窗口,
           keyboard: 'ctrl+1',
           action: editor.keybord.hotkeys.showAll
@@ -185,7 +170,6 @@ const ToolBtn = () => {
       [
         {
           name: '逆时针旋转90度',
-          tip: `逆时针旋转90度 ${isWindows ? 'Ctrl+←' : '⌘←'}`,
           icon: 逆时针旋转90度,
           keyboard: 'ctrl+arrowleft',
           disabled: true,
@@ -193,7 +177,6 @@ const ToolBtn = () => {
         },
         {
           name: '顺时针旋转90度',
-          tip: `顺时针旋转90度 ${isWindows ? 'Ctrl+→' : '⌘→'}`,
           icon: 顺时针旋转90度,
           keyboard: 'ctrl+arrowright',
           disabled: true,
@@ -201,7 +184,6 @@ const ToolBtn = () => {
         },
         {
           name: '水平翻转',
-          tip: `水平翻转 X`,
           icon: 水平翻转,
           keyboard: 'x',
           disabled: true,
@@ -209,7 +191,6 @@ const ToolBtn = () => {
         },
         {
           name: '垂直翻转',
-          tip: `垂直翻转 Y`,
           icon: 垂直翻转,
           keyboard: 'y',
           disabled: true,
@@ -217,7 +198,6 @@ const ToolBtn = () => {
         },
         {
           name: '左对齐',
-          tip: `左对齐 ${isWindows ? 'Ctrl+Shift+L' : '⌘⇧l'}`,
           icon: 左对齐,
           keyboard: 'ctrl+shift+l',
           disabled: true,
@@ -225,7 +205,6 @@ const ToolBtn = () => {
         },
         {
           name: '右对齐',
-          tip: `右对齐 ${isWindows ? 'Ctrl+Shift+R' : '⌘⇧r'}`,
           icon: 右对齐,
           keyboard: 'ctrl+shift+r',
           disabled: true,
@@ -233,7 +212,6 @@ const ToolBtn = () => {
         },
         {
           name: '顶对齐',
-          tip: `顶对齐 ${isWindows ? 'Ctrl+Shift+T' : '⌘⇧t'}`,
           icon: 顶对齐,
           keyboard: 'ctrl+shift+t',
           disabled: true,
@@ -241,7 +219,6 @@ const ToolBtn = () => {
         },
         {
           name: '底对齐',
-          tip: `底对齐 ${isWindows ? 'Ctrl+Shift+B' : '⌘⇧b'}`,
           icon: 底对齐,
           keyboard: 'ctrl+shift+b',
           disabled: true,
@@ -249,7 +226,6 @@ const ToolBtn = () => {
         },
         {
           name: '水平居中对齐',
-          tip: `水平居中对齐 ${isWindows ? 'Ctrl+Shift+H' : '⌘⇧h'}`,
           icon: 水平居中对齐,
           keyboard: 'ctrl+shift+h',
           disabled: true,
@@ -257,7 +233,6 @@ const ToolBtn = () => {
         },
         {
           name: '垂直居中对齐',
-          tip: `垂直居中对齐 ${isWindows ? 'Ctrl+Shift+E' : '⌘⇧e'}`,
           icon: 垂直居中对齐,
           keyboard: 'ctrl+shift+e',
           disabled: true,
@@ -265,7 +240,6 @@ const ToolBtn = () => {
         },
         {
           name: '水平等距分布',
-          tip: `水平等距分布 ${isWindows ? 'Ctrl+Alt+H' : '⌘⌥h'}`,
           icon: 水平等距分布,
           keyboard: 'ctrl+alt+h',
           disabled: true,
@@ -273,7 +247,6 @@ const ToolBtn = () => {
         },
         {
           name: '垂直等距分布',
-          tip: `垂直等距分布 ${isWindows ? 'Ctrl+Alt+E' : '⌘⌥e'}`,
           icon: 垂直等距分布,
           keyboard: 'ctrl+alt+e',
           disabled: true,
@@ -283,7 +256,6 @@ const ToolBtn = () => {
       [
         {
           name: '选择',
-          tip: `选择 A`,
           icon: 选择,
           keyboard: 'a',
           instance: new ToolOperationGraph(editor),
@@ -293,7 +265,6 @@ const ToolBtn = () => {
         },
         {
           name: '拖拽',
-          tip: `拖拽 H`,
           icon: 拖拽,
           keyboard: 'h',
           instance: new ToolDragCanvas(editor),
@@ -303,7 +274,6 @@ const ToolBtn = () => {
         },
         {
           name: '导线',
-          tip: `导线 L`,
           icon: 导线,
           keyboard: 'l',
           instance: new ToolDrawWire(editor),
@@ -313,7 +283,6 @@ const ToolBtn = () => {
         },
         {
           name: '母线',
-          tip: `母线 M`,
           icon: 母线,
           keyboard: 'm',
           instance: new ToolDrawBusbar(editor),
@@ -322,18 +291,13 @@ const ToolBtn = () => {
           }
         },
         {
-          name: '文本',
-          tip: `文本 T`,
-          icon: 文字,
-          keyboard: 't',
-          instance: new ToolDrawText(editor),
-          action: () => {
-            editor.tool.setActiveTool('drawText')
-          }
+          name: '连接点',
+          icon: 连接点,
+          instance: new ToolPlaceJunction(editor),
+          action: () => editor.tool.setActiveTool('placeJunction')
         },
         {
           name: '按钮',
-          tip: `按钮 B`,
           icon: 按钮,
           keyboard: 'b',
           instance: new ToolDrawBtn(editor),
@@ -341,24 +305,10 @@ const ToolBtn = () => {
             editor.tool.setActiveTool('drawBtn')
           }
         },
-        {
-          name: '矩形',
-          tip: '矩形 R',
-          icon: 矩形,
-          keyboard: 'r',
-          instance: new ToolDrawRect(editor),
-          action: () => editor.tool.setActiveTool('drawRect')
-        },
-        {
-          name: '圆', tip: '圆 C', icon: 圆, keyboard: 'c',
-          instance: new ToolDrawEllipse(editor, true),
-          action: () => editor.tool.setActiveTool('drawCircle')
-        },
-        {
-          name: '椭圆', tip: '椭圆 E', icon: 椭圆, keyboard: 'e',
-          instance: new ToolDrawEllipse(editor),
-          action: () => editor.tool.setActiveTool('drawEllipse')
-        },
+        ...drawingTools.map(item => ({
+          name: item.name, icon: item.icon, keyboard: item.keyboard,
+          instance: item.instance(editor), action: () => startPlacement(editor, item.type)
+        }))
       ],
     ]
     tools.flat().forEach(tool => {
@@ -369,13 +319,13 @@ const ToolBtn = () => {
         action: tool.action
       })
     })
-    editor.tool.register(new ToolAddPic(editor))
+    editor.tool.register(new ToolPlaceBay(editor))
+    editor.tool.setSelectedName = setSelectedName
+    editor.tool.setActiveTool('operationGraph')
     setTools(tools)
     // 存储栈发生变化
     const historyChange = () => {
-      const { current, queue } = editor.history
-      const undoCmd = queue[current]
-      const redoCmd = queue[current + 1]
+      const { undoName: undoCmd, redoName: redoCmd } = editor.history
       const 撤销 = tools.flat().find(tool => tool.name === '撤销')
       撤销 && (撤销.disabled = !undoCmd)
       const 重做 = tools.flat().find(tool => tool.name === '重做')
@@ -423,56 +373,68 @@ const ToolBtn = () => {
       setTools(tools.slice())
     }
     editor.addEventListener(EditorEvent.HISTORY_CHANGE, historyChange)
-    editor.addEventListener(EditorEvent.SELECT, selectChange)
+    editor.addEventListener(EditorEvent.VIEW_CHANGE, historyChange)
+    editor.addEventListener(EditorEvent.SELECTION_CHANGE, selectChange)
     editor.addEventListener(EditorEvent.PASTE_CHANGE, paste)
     return () => {
+      editor.tool.setSelectedName = undefined
+      editor.tool.unRegister('placeBay')
       tools.flat().forEach(tool => {
-        tool.instance && editor.tool.unRegister(tool.name)
+        tool.instance && editor.tool.unRegister(tool.instance.type)
         tool.keyboard && editor.keybord.unRegister(tool.name)
       })
 
       editor.removeEventListener(EditorEvent.HISTORY_CHANGE, historyChange)
-      editor.removeEventListener(EditorEvent.SELECT, selectChange)
+      editor.removeEventListener(EditorEvent.VIEW_CHANGE, historyChange)
+      editor.removeEventListener(EditorEvent.SELECTION_CHANGE, selectChange)
       editor.removeEventListener(EditorEvent.PASTE_CHANGE, paste)
     }
   }, [editor])
 
 
-  const customRequest = (options: any) => {
-    const url = URL.createObjectURL(options.file)
-    editor?.tool.setActiveTool('addPic',url)
-    
+  const byName = new Map(tools.flat().map(tool => [tool.name, tool]))
+  const groups = {
+    history: ['撤销', '重做'],
+    pointer: ['选择', '拖拽'],
+    electric: ['导线', '母线', '连接点'],
+    drawing: drawingTools.map(item => item.name),
+    edit: ['复制', '粘贴', '删除'],
+    arrange: ['顺时针旋转90度', '水平翻转', '左对齐', '水平居中对齐', '水平等距分布'],
+    find: ['查找']
   }
-
-  return (
-    <div className="flex-1 flex items-center ">
-      {
-        tools.map((item, index) => (
-          <div key={index} className='flex items-center '>
-            {item.map(tool => (
-              <Tooltip key={tool.name} placement="bottom" title={tool.tip} arrow={false}>
-                <Button disabled={tool.disabled} type='text' aria-label={tool.name} className='w-28px h-28px p-6px mx-2px'
-                  icon={<tool.icon style={{ fill: tool.disabled ? '#ccc' : '#000' }} />} onClick={tool.action} />
-              </Tooltip>
-            ))}
-            {index !== tools.length - 1 && <Divider type="vertical" className='bg-#000' />}
-          </div>
-        ))
-      }
-      <div>
-        <Upload
-          showUploadList={false}
-          maxCount={1}
-          accept="image/svg"
-          customRequest={customRequest}>
-          <Tooltip placement="bottom" title='上传图片' arrow={false}>
-            <Button type='text' className='w-28px h-28px p-6px mx-2px'
-              icon={<图片 style={{ fill: '#000' }} />} />
-          </Tooltip>
-        </Upload>
-      </div>
-    </div>
-  )
+  const labels = [...groups.pointer, ...groups.electric]
+  return <div className="dx-tool-buttons" role="toolbar" aria-label="绘图工具">
+    {Object.entries(groups).map(([id, group]) => <div key={id} className={'dx-tool-cluster dx-tools-' + id}>
+      {group.map(name => {
+        const tool = byName.get(name)
+        if (!tool) return null
+        if (name === '表格' && editor) return <TableInsert key={name} editor={editor}>
+          <Button id="dx-insert-table" type="text" aria-label={name} title={name + ' ' + hint(name)}
+            aria-haspopup="grid" aria-pressed={selectedName === 'drawTable'} icon={<tool.icon />} />
+        </TableInsert>
+        const detail = name === '撤销' ? editor?.history.undoName : name === '重做'
+          ? editor?.history.redoName : name === '图片' ? 'SVG、PNG、JPEG、WebP' : ''
+        return <Tooltip key={name} placement="bottom" title={[[name,detail].filter(Boolean).join(' · '), hint(name)].filter(Boolean).join(' ')} arrow={false} mouseEnterDelay={0.5}>
+          <Button disabled={tool.disabled} type="text" aria-label={name} onClick={tool.action}
+            aria-pressed={tool.instance ? tool.instance.type === selectedName : undefined}
+            icon={<tool.icon style={{ fill: 'currentColor' }} />}>
+            {labels.includes(name) && <span className="dx-tool-caption">{name === '拖拽' ? '平移' : name}</span>}
+          </Button>
+        </Tooltip>
+      })}
+      {id === 'history' && editor && <EditHistory history={editor.history} />}
+    </div>)}
+    <input hidden id="dx-drawing-image" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp"
+      onChange={event => {
+        const file = event.currentTarget.files?.[0]
+        event.currentTarget.value = ''
+        if (!file) return
+        if (file.size > 2 * 1024 * 1024) message.error('请选择不超过 2 MB 的图片')
+        else if (/\.svg$/i.test(file.name) || file.type === 'image/svg+xml') {
+          editor?.tool.setActiveTool('addPic', { src: URL.createObjectURL(file), name: file.name.replace(/\.svg$/i, '') })
+        } else editor?.tool.setActiveTool('addPic', file)
+      }} />
+  </div>
 }
 
 export default ToolBtn

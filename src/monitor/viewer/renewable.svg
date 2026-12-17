@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 352 144" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <g id="feed" stroke="currentColor">
+      <path d="M0 46V61M0 77V102M-3 64L3 74M-3 74L3 64"/>
+      <rect x="-5" y="61" width="10" height="16" rx="1"/>
+    </g>
+  </defs>
+  <path d="M32 46H320" stroke="#438FFF" stroke-width="4"/>
+  <path d="M176 46V7M169 14L176 7L183 14" stroke="#86BCFF"/>
+  <use href="#feed" x="62" color="#19C99E"/>
+  <use href="#feed" x="138" color="#19C99E"/>
+  <use href="#feed" x="214" color="#BE95FF"/>
+  <use href="#feed" x="290" color="#FFB245"/>
+  <g stroke="#19C99E">
+    <path d="M51 102H73L77 121H47L51 102M62 102V128M55 128H69M50 111H74M58 102L56 121M66 102L68 121"/>
+    <circle cx="138" cy="115" r="13"/><circle cx="138" cy="115" r="2"/>
+    <path d="M138 113L135 106M140 116L147 118M136 116L131 122"/>
+  </g>
+  <path d="M203 102H225V126H203ZM208 109H220M208 116H220M208 122H220M206 91V80M202 84L206 80L210 84M222 80V91M218 87L222 91L226 87" stroke="#BE95FF"/>
+  <path d="M280 102H298V128H280ZM277 128H301M291 107L285 116H292L288 123M298 109H303Q307 109 307 113V121Q307 123 303 123H302" stroke="#FFB245"/>
+  <g font-family="Arial,sans-serif" font-size="10" fill="#cfdef5">
+    <text x="44" y="36">0.4 kV</text><text x="72" y="73">PV</text><text x="148" y="73">WT</text>
+    <text x="224" y="73">PCS</text><text x="300" y="73">EV</text>
+  </g>
+</svg>

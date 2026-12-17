@@ -1,0 +1,18 @@
+.dx-edit-history {
+  width: min(300px, calc(100vw - 28px)); color: #183452;
+  header, button { display: flex; align-items: center; gap: 12px; }
+  header { font-weight: 600; padding: 12px 16px; border-bottom: 1px solid #e5edf6; }
+  small { margin-left: auto; font-size: 12px; font-weight: 400; color: #667e97; flex: none; }
+  > div { max-height: min(390px, 56dvh); overflow: auto; padding: 6px; }
+  button {
+    width: 100%; padding: 8px 10px; background: transparent; color: inherit;
+    border: 0; cursor: pointer; font-family: inherit; font-size: 13px; line-height: 1.5; border-radius: 5px; text-align: left;
+    span { font: 12px 'SFMono-Regular',Consolas,monospace; color: #6b829c; }
+    b { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-weight: 400; }
+    &.future { color: #627991; }
+    &:hover, &:focus-visible { background: #f2f6fc; }
+    &[aria-current] { background: #e7f1ff; color: #1259bc;
+      b { font-weight: 600; } span,small { color: inherit; } }
+  }
+  p { margin: 0; padding: 10px 16px; border-top: 1px solid #e5edf6; font-size: 12px; color: #60768f; }
+}

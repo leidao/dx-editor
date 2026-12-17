@@ -45,7 +45,7 @@ class VirtualGroup {
     const { children, bounds } = this
     bounds.clear()
     children.forEach(object => {
-      bounds.expand(object.bounds.min,object.bounds.max)
+      bounds.include(object.bounds)
     })
     return this
   }

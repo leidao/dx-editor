@@ -21,7 +21,7 @@ export default class ImgEditOuter extends EditTool {
     element.state = 'hoverEnter'
     this.updateEditBox(element)
   }
-  onHover(event: EditorEvent) {
+  onHover(_event: EditorEvent) {
   }
   onHoverLeave(event: EditorEvent) {
     const element = event.target as Img
@@ -49,7 +49,7 @@ export default class ImgEditOuter extends EditTool {
   onUnSelect(event: EditorEvent) {
     const element = event.target as Img
     this.editor.cursor.setCursor('auto')
-    element.src = element.style.src || ''
+    element.src = element.style.src || element.src
     element.state = 'none'
     this.updateEditBox(element)
   }
@@ -58,15 +58,15 @@ export default class ImgEditOuter extends EditTool {
     const state = element.state
     switch (state) {
       case 'hoverEnter':
-        element.src = element.hoverStyle.src || ''
+        element.src = element.hoverStyle.src || element.style.src || element.src
         break;
       case 'select':
-        element.src = element.selectStyle.src || ''
+        element.src = element.selectStyle.src || element.style.src || element.src
         break;
       case 'hoverLeave':
       case 'none':
       default:
-        element.src = element.style.src || ''
+        element.src = element.style.src || element.src
         break;
     }
     this.editor.sky.render()

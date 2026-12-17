@@ -5,9 +5,8 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-05 16:14:49
  */
-import { IObject, Object2D, Object2DType, StandStyle, StandStyleType, Vector2 } from '@/dxCanvas'
+import { Object2D, Object2DType, StandStyle, StandStyleType, Vector2 } from '@/dxCanvas'
 import globalConfig from '../config'
-import { getClosestTimesVal, getStepByZoom } from '../utils'
 
 export type GuidelineType = Object2DType & {
   style?: StandStyleType

@@ -6,14 +6,12 @@
  * @LastEditTime: 2024-11-06 18:00:04
  */
 
-import { EditToolCreator, registerEditTool, } from "./EditToolCreator"
-import { PointerEvent, DragEvent, EditorEvent } from '../../event'
-import globalConfig from '../../config'
+import { EditToolCreator } from "./EditToolCreator"
+import { DragEvent, EditorEvent } from '../../event'
 // import EditSelect from "./editSelect"
-import { getClosestTimesVal } from "../../utils"
-import { Object2D, Vector2 } from "@/dxCanvas";
+import { Object2D } from "@/dxCanvas";
 import { EditorView } from "@/dxEditor";
-import { IPointerEvent } from "@/dxCanvas/event";
+import { translateWorld } from '../../transform'
 
 export default class EditTool {
   public get tag() { return 'EditTool' }
@@ -26,8 +24,7 @@ export default class EditTool {
   /** 元素移动 */
   onDrag(event: DragEvent) {
     const coord = this.editor.tree.getWorldLenByPage(event.moveX, event.moveY)
-    event.target?.position.add(coord)
-    event.target?.computeBoundsBox(true)
+    if (event.target) translateWorld(event.target, coord.x, coord.y)
   }
   onDragEnd(event: DragEvent) {
     event.target?.computeBoundsBox(true)
@@ -39,7 +36,7 @@ export default class EditTool {
     element.state = 'hoverEnter'
     this.updateEditBox(element)
   }
-  onHover(event: EditorEvent) {
+  onHover(_event: EditorEvent) {
     // ew-resize 'ns-resize'
   }
   onHoverLeave(event: EditorEvent) {
@@ -63,7 +60,7 @@ export default class EditTool {
     element.state = 'none'
     this.updateEditBox(element)
   }
-  updateEditBox(element: Object2D) {
+  updateEditBox(_element: Object2D) {
     this.editor.tree.render()
   }
 }

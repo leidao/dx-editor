@@ -1,168 +1,147 @@
-/*
- * @Description: 历史记录
- * @Author: ldx
- * @Date: 2023-12-09 18:58:58
- * @LastEditors: ldx
- * @LastEditTime: 2024-11-04 10:21:22
- */
-// import { DragEvent, KeyEvent } from 'leafer-ui'
-import { Object2D } from '@/dxCanvas'
-import { EditorView } from '@/dxEditor'
+import type { IObject, Object2D } from '@/dxCanvas'
+import type { EditorView } from '@/dxEditor'
 import { EditorEvent } from '@/dxEditor/event'
-import { produce, enablePatches, applyPatches, Patch } from "immer"
-// import { InnerEditorEvent } from 'leafer-editor'
+import type { Project } from '@/monitor/model'
+import { assertFileSize, assertEditGeometry } from '@/monitor/document'
+import { produce, enablePatches, applyPatches, type Patch } from 'immer'
 import _ from 'lodash'
 import { reconcileSnapshot } from './reconcileSnapshot'
 import { syncWireConnections } from '../wireConnections'
-// import { IKeyEvent } from '@leafer-ui/interface'
+import { describeEdit } from './describeEdit'
 
-export type Queue = { [key: number]: { redo: Patch[], undo: Patch[] } }
+export type Queue = { [key: number]: { redo: Patch[], undo: Patch[], label: string, focus: string[] } }
+type Snapshot = { project?: Project, children: IObject[] }
+const edits = [EditorEvent.ADD, EditorEvent.REMOVE, EditorEvent.UPDATE]
 
 export default class HistoryManager {
-  current = -1 // 前进后退的索引值
-  maxQueueValue = 50 // 最大存放数
-  queue: Queue = {} //  存放所有的操作命令
-  initialState: { [key: string]: any } = {}
-  collect = new Map<string,Object2D>()
+  current = -1
+  maxQueueValue = 50
+  queue: Queue = {}
+  private initialState: Snapshot = { children: [] }
+  private gesture?: { group: symbol, start: Snapshot }
+
+  get undoName() {
+    if (this.editor.tool?.activeTool?.pending) return '上一个落点'
+    return this.queue[this.current]?.label
+  }
+  get redoName() {
+    const tool = this.editor.tool?.activeTool
+    if (tool?.pending) return tool.canRedoPoint ? '恢复落点' : undefined
+    return this.queue[this.current + 1]?.label
+  }
+
   constructor(private editor: EditorView) {
     enablePatches()
-    this.listen()
+    for (const type of edits) editor.addEventListener(type, this.change)
   }
-  listen() {
-    this.editor.addEventListener(EditorEvent.ADD, this.change)
-    this.editor.addEventListener(EditorEvent.REMOVE, this.change)
-    this.editor.addEventListener(EditorEvent.UPDATE, this.change)
-  }
+
   destroy() {
-    this.editor.removeEventListener(EditorEvent.ADD, this.change)
-    this.editor.removeEventListener(EditorEvent.REMOVE, this.change)
-    this.editor.removeEventListener(EditorEvent.UPDATE, this.change)
+    for (const type of edits) this.editor.removeEventListener(type, this.change)
   }
+
+  private snapshot(): Snapshot {
+    // Keep scene order even when multiple objects share the same layer index.
+    return this.editor.getDocument?.() ?? { children: this.editor.tree.toJSON().children ?? [] }
+  }
+
   reset() {
-    const data: { [key: string]: any } = {}
-    this.editor.tree.toJSON().children?.forEach((child: any) => { data[child.uuid] = child })
-    this.initialState = data
+    this.gesture = undefined
+    this.initialState = this.snapshot()
     this.queue = {}
     this.current = -1
     this.editor.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('reset'))
   }
-  change = () => {
+
+  change = (event?: EditorEvent) => {
     syncWireConnections(this.editor.tree)
-    const json = this.editor.tree.toJSON()
-    const data: { [key: string]: any } = {}
-    json.children?.forEach((child: any) => data[child.uuid] = child)
-
-    this.initialState = produce(this.initialState, draft => {
-
-      reconcileSnapshot(draft, data)
-
-    }, (patches, inversePatches) => {
-      // 没有任何变化
-      if (patches.length === 0 && inversePatches.length === 0) return
-      this.current++;
-      this.queue[this.current] = {
-        redo: patches,
-        undo: inversePatches
+    const data = this.snapshot()
+    const change = new EditorEvent('redo')
+    if (data.project) {
+      try {
+        assertEditGeometry(data.children)
+        change.snapshot = JSON.stringify(data)
+        assertFileSize(change.snapshot)
+      } catch (error) {
+        this.gesture = undefined
+        // A label, property or SVG can exceed the file limit even when there
+        // is room for another object. Never archive an unreopenable design.
+        if (this.editor.selector.editing) this.editor.selector.closeInnerEditor(true)
+        if (this.editor.tool?.activeTool) this.editor.finishTool()
+        this.restoreScene(this.initialState)
+        this.editor.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('reset'))
+        this.editor.reportError('未应用本次修改。' + (error as Error).message)
+        return
       }
-      // 把后一个操作删除，不能在反撤销了，cmd不存在直接return
-      delete this.queue[this.current + 1];
-      // 超出最大队列的删除
-      delete this.queue[this.current - this.maxQueueValue];
-      // console.log('patches', patches);
-      // patches.forEach(item => {
-      //   const { op, path, value } = item
-      //   if (op === 'remove') {
-      //     for (let i = 0; i < path.length; i++) {
-      //       const key = path[i] as string;
-      //       if (key.startsWith('id:') && path.length - 1 === i) {
-      //         const element = this.editor.tree.getObjectById(key)
-      //         if(!element) return
-      //         this.collect.set(key,element)
-      //       }
-      //     }
-      //   }
-      // })
-      // console.log('inversePatches', inversePatches);
-      // console.log('this.queue', this.queue);
+    }
+    // A held arrow emits many edits. Re-diff the gesture against its start so a
+    // long press stores one patch pair while the current draft stays up to date.
+    const group = event?.historyGroup
+    const start = group && group === this.gesture?.group ? this.gesture.start : undefined
+    const previous = start ?? this.initialState
+    this.gesture = group ? { group, start: previous } : undefined
+    this.initialState = produce(previous, draft => {
+      reconcileSnapshot(draft, data, previous)
+    }, (redo, undo) => {
+      if (start) delete this.queue[this.current--]
+      if (!redo.length && !undo.length) return
+      for (const index of Object.keys(this.queue)) {
+        if (+index > this.current) delete this.queue[+index]
+      }
+      this.queue[++this.current] = { redo, undo, ...describeEdit(event, redo) }
+      delete this.queue[this.current - this.maxQueueValue]
     })
-    this.editor.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('redo'))
-    // console.log('nextState', this.initialState);
+    if (this.initialState === previous) this.gesture = undefined
+    this.editor.dispatchEvent(EditorEvent.HISTORY_CHANGE, change)
+  }
+
+  private restoreScene(snapshot: Snapshot, focus: string[] = []) {
+    // Canvas constructors retain nested objects, while Immer snapshots are immutable.
+    const { project, children } = _.cloneDeep(snapshot)
+    this.editor.exportJson(children)
+    if (project) this.editor.project = project
+    const selected = this.editor.selector.list?.map(node => node.uuid) ?? []
+    this.editor.selector.cancel()
+    this.editor.selector.hoverTarget = null
+    if (this.editor.selector.select && (selected.length || focus.length)) {
+      const nodes = new Map<string, Object2D>()
+      this.editor.tree.traverse(node => nodes.set(node.uuid, node))
+      const remap = (ids: string[]) => ids.map(id => nodes.get(id)).filter((node): node is Object2D => !!node)
+      const remaining = remap(selected)
+      this.editor.selector.select(...(remaining.length ? remaining : remap(focus)))
+    }
+  }
+
+  jump = (target: number) => {
+    if (target === this.current || !Number.isInteger(target)) return
+    const back = target < this.current
+    const action = back ? 'undo' : 'redo'
+    const patches: Patch[][] = []
+    let focus: string[] = []
+    for (let i = this.current; i !== target; i += back ? -1 : 1) {
+      const command = this.queue[back ? i : i + 1]
+      if (!command) return
+      patches.push(command[action])
+      if (command.focus.length) focus = command.focus
+    }
+    this.gesture = undefined
+    if (this.editor.selector.editing) this.editor.selector.closeInnerEditor(true)
+    if (this.editor.tool?.activeTool) this.editor.finishTool()
+    // Only reconstruct the final drawing. Draft recovery cannot see intermediate states.
+    const next = applyPatches(this.initialState, patches.flat())
+    this.restoreScene(next, focus)
+    this.initialState = next
+    this.current = target
+    this.editor.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent(action))
   }
 
   redo = () => {
-    const cmd = this.queue[this.current + 1] // 找到当前的下一步还原操作
-    // console.log('redo=====', cmd?.redo, cmd);
-
-    if (cmd) {
-    //   cmd.redo.forEach(item => {
-    //     const { op, path, value } = item
-    //     if (op === 'replace') {
-    //       let element: any
-    //       for (let i = 0; i < path.length - 1; i++) {
-    //         const key = path[i] as string;
-    //         if (key.startsWith('id:')) {
-    //           element = this.editor.tree.getObjectById(key)
-    //         } else {
-    //           element = element[key]
-    //         }
-    //       }
-    //       element[path[path.length - 1]] = value
-    //     } else if (op === 'add') {
-    //       for (let i = 0; i < path.length; i++) {
-    //         const key = path[i] as string;
-    //         if (key.startsWith('id:') && path.length - 1 === i) {
-    //           const element = this.collect.get(key)
-    //           if(!element) return
-    //           if(path.length === 1){
-    //             this.editor.tree.add(element)
-    //           }
-    //           element.parent?.add(element)
-    //         }
-    //       }
-          
-    //     }
-    //   })
-      this.initialState = produce(this.initialState, draft => {
-        applyPatches(draft, cmd.redo);
-      })
-      const children = Object.values(this.initialState)
-      this.editor.exportJson(children)
-      this.current++
-      this.editor.selector.cancel()
-      // const selectChildren = children.filter(item => item.state === 'select')
-      // if (selectChildren.length > 0) {
-      //   const list = selectChildren.map(item => this.editor.tree.getObjectById(item.uuid)).filter(v => !!v)
-      //   console.log('list',list);
-        
-      //   this.editor.selector.select(...list)
-      // } else {
-      //   this.editor.selector.cancel()
-      // }
-      // this.editor.tree.render()
-      this.editor.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('redo'))
-    }
+    const tool = this.editor.tool?.activeTool
+    if (tool?.pending) return tool.redoPoint()
+    this.jump(this.current + 1)
   }
   undo = () => {
-    const cmd = this.queue[this.current] // 找到上一步还原
-    // console.log('undo=====', cmd?.undo, cmd);
-    if (cmd) {
-      this.initialState = produce(this.initialState, draft => {
-        applyPatches(draft, cmd.undo);
-      })
-      const children = Object.values(this.initialState)
-      this.editor.exportJson(children)
-      this.current--
-      this.editor.selector.cancel()
-      // const selectChildren = children.filter(item => item.state === 'select')
-      // if (selectChildren.length > 0) {
-      //   const list = selectChildren.map(item => this.editor.tree.getObjectById(item.uuid)).filter(v => !!v)
-      //   console.log('list22',list);
-      //   this.editor.selector.select(...list)
-      // } else {
-      //   this.editor.selector.cancel()
-      // }
-      // this.editor.tree.render()
-      this.editor.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('undo'))
-    }
+    const tool = this.editor.tool?.activeTool
+    if (tool?.pending) return tool.undoPoint()
+    this.jump(this.current - 1)
   }
 }

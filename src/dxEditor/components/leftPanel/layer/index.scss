@@ -1,0 +1,10 @@
+.dx-library-layer-track {
+  position: relative;
+  overflow-anchor: none;
+
+  .dx-library-layer-row {
+    position: absolute;
+    left: 0;
+    right: 0;
+  }
+}

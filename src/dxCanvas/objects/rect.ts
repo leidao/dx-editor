@@ -10,6 +10,7 @@ import { IObject, Object2D, Object2DType } from './Object2D'
 import { StandStyle, StandStyleType } from '../style'
 import { generateUUID, Vector2 } from '../math'
 import { Creator } from '../utils'
+import { drawTable } from './drawingTable'
 
 export type RectType = Object2DType & {
   style?: StandStyleType
@@ -57,9 +58,9 @@ export class Rect extends Object2D {
 
   /* 绘图 */
   drawShape(ctx: CanvasRenderingContext2D) {
-    const { width, height, _style } = this
+    const { width, height } = this
     // 应用样式
-    this.applyStyle(ctx)
+    const _style = this.applyStyle(ctx)
     // 绘制图像
     ctx.beginPath()
     // 绘图
@@ -67,6 +68,7 @@ export class Rect extends Object2D {
       _style[`${method}Style`] &&
         ctx[`${method}Rect`](0, 0, width, height)
     }
+    if (width && height && this.userData.table) drawTable(ctx, this.userData.table, width, height, !!_style.strokeStyle)
   }
 
   /** 获取包围盒数据 */
