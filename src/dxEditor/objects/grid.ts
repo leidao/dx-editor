@@ -17,6 +17,17 @@ export class Grid extends Object2D {
   style: StandStyleType = {}
   _style: StandStyle = new StandStyle()
   get tag() { return 'Grid' }
+  private defaultColor = '#C7D6E7'
+  get color() { return globalConfig.gridColor ?? this.defaultColor }
+
+  adaptTo(background: string) {
+    const rgb = parseInt(background.slice(1), 16)
+    const brightness = 0.299 * (rgb >> 16) + 0.587 * ((rgb >> 8) & 255) + 0.114 * (rgb & 255)
+    const before = this.color
+    this.defaultColor = brightness < 128 ? '#36516E' : '#C7D6E7'
+    if (before !== this.color) this.getScene()?.render()
+  }
+
   drawShape = (ctx: CanvasRenderingContext2D) => {
     const scene = this.getScene()
     if (!scene) return
@@ -30,7 +41,7 @@ export class Grid extends Object2D {
     const startX = (origin.x % gap + gap) % gap
     const startY = (origin.y % gap + gap) % gap
     ctx.save()
-    ctx.fillStyle = globalConfig.gridColor
+    ctx.fillStyle = this.color
     for (let x = startX; x < viewportWidth; x += gap) {
       for (let y = startY; y < viewportHeight; y += gap) {
         ctx.fillRect(Math.round(x), Math.round(y), 1.3, 1.3)

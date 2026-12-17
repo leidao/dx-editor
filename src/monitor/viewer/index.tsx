@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertOutlined, ArrowRightOutlined, FileAddOutlined, SafetyOutlined } from '@ant-design/icons'
 import { fileProblem, readDrawingFile } from '../openFile'
 import { stationExample } from '../example'
@@ -6,6 +6,7 @@ import type { Drawing } from '../model'
 import Preview from '../preview'
 import stationDiagram from './station.svg'
 import renewableDiagram from './renewable.svg'
+import chengjiangDiagram from './chengjiang.svg'
 import './viewer.scss'
 
 export default function Viewer() {
@@ -15,17 +16,35 @@ export default function Viewer() {
   const [loading, setLoading] = useState(false)
   const [dragging, setDragging] = useState(false)
 
-  async function openRenewable() {
+  async function openExample(hub: boolean) {
     setError('')
     setLoading(true)
     try {
-      const { renewableStation } = await import('../renewableStation')
-      setDrawing(renewableStation())
+      if (hub) {
+        const { chengjiangStation } = await import('../chengjiang/drawing')
+        setDrawing(chengjiangStation())
+      } else {
+        const { renewableStation } = await import('../renewableStation')
+        setDrawing(renewableStation())
+      }
     } catch (cause) {
-      setError('无法打开光储充示例，' + fileProblem(cause))
+      setError('无法打开示例，' + fileProblem(cause))
     } finally {
       setLoading(false)
     }
+  }
+
+  // A single bookmark for the built-in, local-only case. Never read a URL
+  // or an arbitrary project name from the fragment.
+  useEffect(() => {
+    if (window.location.hash === '#chengjiang') void openExample(true)
+  }, [])
+
+  function back() {
+    if (window.location.hash === '#chengjiang') {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+    }
+    setDrawing(undefined)
   }
 
   const open = async (files: FileList | null) => {
@@ -53,7 +72,7 @@ export default function Viewer() {
     setDragging(false)
     void open(event.dataTransfer.files)
   }}>
-    {drawing ? <Preview drawing={drawing} onExit={() => setDrawing(undefined)} exitLabel="返回选图" /> : <>
+    {drawing ? <Preview drawing={drawing} onExit={back} exitLabel="返回选图" /> : <>
       <header>
         <img src={import.meta.env.BASE_URL + 'dx.svg'} alt="" width="32" height="32" />
         <strong>DX 运行查看器</strong>
@@ -76,6 +95,16 @@ export default function Viewer() {
             </button>
           </section>
           <section className="dx-viewer-example">
+            <img alt="两台三绕组主变与 110、35、10 kV 分段母线" src={chengjiangDiagram} />
+            <div>
+              <h2>澄江枢纽站 <span>7 种工况</span></h2>
+              <p>110 / 35 / 10 kV · 转供与故障</p>
+              <button type="button" disabled={loading} onClick={() => openExample(true)}>
+                运行澄江示例 <ArrowRightOutlined aria-hidden />
+              </button>
+            </div>
+          </section>
+          <section className="dx-viewer-example">
             <img alt="双进线分段母线与四路馈线示意图" src={stationDiagram} />
             <div>
               <h2>东港配电室 <span>本地模拟</span></h2>
@@ -91,7 +120,7 @@ export default function Viewer() {
             <div>
               <h2>云岚光储充站 <span>本地模拟</span></h2>
               <p>0.4 kV · 双向功率与开关分合</p>
-              <button type="button" disabled={loading} onClick={openRenewable}>
+              <button type="button" disabled={loading} onClick={() => openExample(false)}>
                 运行光储充示例 <ArrowRightOutlined aria-hidden />
               </button>
             </div>

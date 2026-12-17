@@ -153,6 +153,7 @@ export class Presentation {
   private lastReading?: string
   badge = ''
   badgeColor?: string
+  flowFaultId?: string
   animated = false
 
   constructor(readonly node: Object2D, points: Map<string, Point>) {
@@ -251,6 +252,7 @@ export class Presentation {
     this.animated = node.visible && !!(flow?.active || blink?.active || (rotate?.active && this.origin))
     this.badge = ''
     this.badgeColor = undefined
+    this.flowFaultId = undefined
     // Color, value and motion can come from entirely different points.
     const widget = node.userData.widget
     const isTrend = node instanceof Rect && widget === 'trend' && !!value
@@ -294,6 +296,7 @@ export class Presentation {
     const secondary = this.signals.find(s => s.quality !== 'good' && s.point !== value?.point && !(isBar && s.point === bar?.point) &&
       !(s.point === color?.point && (node instanceof Line || widget === 'tie' || widget === 'breaker')))
     if (secondary) {
+      if (!this.badge && secondary === flow && node instanceof Line) this.flowFaultId = flow.point.id
       const multiple = this.signals.some(s => s.point !== secondary.point)
       const reason = (multiple ? secondary.point.name + ' ' : '') + QUALITY_TEXT[secondary.quality]
       this.badge = this.badge ? this.badge + ' · ' + reason : reason

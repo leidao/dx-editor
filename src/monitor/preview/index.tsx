@@ -9,6 +9,8 @@ import { usePanel } from '@/usePanel'
 import type { Drawing } from '../model'
 import { visitObjects } from '../validation'
 import { MonitorRuntime } from '../runtime'
+import { isChengjiang, sampler } from '../chengjiang/plant'
+import StudyBar from '../chengjiang/StudyBar'
 import { alarmState, sourceLabels } from '../rules'
 import { MonitorBoard, type MapLocation } from './board'
 import type { PreviewSelection } from './targets'
@@ -34,7 +36,8 @@ type PreviewProps = { drawing: Drawing, onExit: () => void, exitLabel?: string }
 export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }: PreviewProps) {
   const { project } = drawing
   const { message } = AntApp.useApp()
-  const [runtime] = useState(() => new MonitorRuntime(project))
+  const [study] = useState(() => isChengjiang(project))
+  const [runtime] = useState(() => new MonitorRuntime(project, {}, study ? sampler('split') : undefined))
   const [objectCount] = useState(() => {
     let count = 0
     visitObjects(drawing.children, () => count++)
@@ -43,6 +46,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
   const live = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
   const canvas = useRef<HTMLDivElement>(null)
   const board = useRef<MonitorBoard>()
+  const followingStudy = useRef(false)
   const [tab, setTab] = useState<Tab>('values')
   const [selection, setSelection] = useState<PreviewSelection>({ entityId: '' })
   const [location, setLocation] = useState<MapLocation>()
@@ -78,8 +82,8 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
     board.current?.clearFocus()
     setSelection({ entityId: '' })
   }
-  const locate = (entityId: string, pointId?: string, step = 0) => {
-    const result = board.current?.focusEntity(entityId, pointId, step)
+  const locate = (entityId: string, pointId?: string, step = 0, intent?: 'study' | 'follow') => {
+    const result = board.current?.focusEntity(entityId, pointId, step, study ? 0.92 : 0)
     if (result !== 'ready') {
       const content = result === 'hidden' ? '关联图形已隐藏，请检查图层或显隐条件'
         : result === 'empty' ? '此设备没有可定位的图形，请检查组合内容' : '此设备尚未关联可见图形'
@@ -87,7 +91,13 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
       return
     }
     if (step) return
-    if (tab !== 'values') select({ entityId, pointId })
+    followingStudy.current = !!intent
+    if (intent === 'follow') {
+      setSelection({ entityId, pointId })
+      setKey(value => value + 1)
+      return
+    }
+    if (tab !== 'values' || intent) select({ entityId, pointId })
     if (window.innerWidth < 850) setSide(false)
   }
 
@@ -140,6 +150,18 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
     </header>
     <main className="dx-run-main">
       <div className="dx-run-map" style={{ backgroundColor: project.background }}>
+        {study && <StudyBar runtime={runtime} points={project.points} live={live}
+          showArea={(ids, panelId) => {
+            if (!ids.length && !panelId) board.current?.fit()
+            else if (!board.current?.fitArea(node => panelId ? node.uuid === panelId : ids.includes(node.userData.entityId))) {
+              message.info('该分区没有可见图形')
+            }
+          }}
+          onFocus={(id, follow) => {
+            if (follow && (!followingStudy.current || !board.current?.hasPinnedTarget)) return
+            const point = project.points.find(p => p.id === id)
+            if (point) locate(point.entityId, point.id, 0, follow ? 'follow' : 'study')
+          }} />}
         <div className="dx-run-canvas" ref={canvas} aria-label="只读单线图" />
         {!drawing.children.length && <div className="dx-empty-map">图纸为空，请返回编辑添加图元。</div>}
         <div className="dx-map-tools">

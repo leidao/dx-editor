@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 352 156" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <g id="winding">
+      <path stroke="#ff8082" d="M96 6V33M90 12L96 6L102 12M96 45V51M91 33H101V45H91Z"/>
+      <circle stroke="#ff8082" cx="96" cy="62" r="11"/>
+      <circle stroke="#ffcc69" cx="86" cy="74" r="10"/>
+      <circle stroke="#58cefa" cx="106" cy="74" r="10"/>
+      <path stroke="#ffcc69" d="M86 84V94H24M34 94V112M28 106L34 112L40 106M60 94V112M54 106L60 112L66 106"/>
+      <path stroke="#58cefa" d="M106 84V125M34 125V146M28 140L34 146L40 140M69 125V146M63 140L69 146L75 140M104 125V146M98 140L104 146L110 140M139 125V146M133 140L139 146L145 140"/>
+    </g>
+  </defs>
+  <use href="#winding"/>
+  <use href="#winding" transform="translate(352 0) scale(-1 1)"/>
+  <path stroke="#ff8082" stroke-width="4" d="M23 24H151M201 24H329"/>
+  <path stroke="#58cefa" stroke-width="4" d="M23 125H151M201 125H329"/>
+  <path stroke="#ffcc69" d="M151 24H166L186 15M186 24H201M151 125H166L186 116M186 125H201"/>
+  <g fill="#d5e5f7" font-family="Arial,sans-serif" font-size="11" text-anchor="middle">
+    <text x="49" y="16">110 kV</text><text x="46" y="85">35 kV</text><text x="176" y="144">10 kV</text>
+  </g>
+  <path stroke="#64edc6" d="M134 76H149L158 58L168 87L180 46L192 76L202 63H219"/>
+</svg>

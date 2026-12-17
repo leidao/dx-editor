@@ -44,9 +44,9 @@ export default function CanvasSettings({ editor }: { editor: EditorView }) {
     <h3>辅助线样式</h3>
     {([['gridColor', '网格颜色'], ['rulerBgColor', '标尺底色'], ['rulerTextColor', '标尺文字']] as const)
       .map(([field, title]) => <div key={field} className="dx-prop-row">{title}
-        <ColorPicker size="small" showText disabledAlpha value={globalConfig[field]}
+        <ColorPicker size="small" showText disabledAlpha value={field === 'gridColor' ? editor.grid.color : globalConfig[field]}
           onChange={value => { globalConfig[field] = value.toHexString(); render() }} />
       </div>)}
-    <p className="dx-helper">辅助线只用于编辑。工程底色可在「工程」中调整，会随图纸保存。</p>
+    <p className="dx-helper">网格默认随工程底色切换，手动选色后保持自定颜色。辅助线只用于编辑。</p>
   </div>
 }

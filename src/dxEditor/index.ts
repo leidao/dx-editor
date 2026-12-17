@@ -103,6 +103,7 @@ export class EditorView extends EventDispatcher {
     this.orbitControler.minZoom = 0.3
 
     this.ground.add(this.grid)
+    this.addEventListener(EditorEvent.HISTORY_CHANGE, () => this.grid.adaptTo(this.project.background))
     this.ruler = new Ruler(this)
     this.sky.add(this.guideline, this.selectionLayer)
     this.vertexEditor = new LineVertexEditor(this)

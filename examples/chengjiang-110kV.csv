@@ -1,0 +1,92 @@
+﻿测点ID,设备编码,数据源名称,字段路径,测点名称,类型,单位,小数位,下限,上限,合位文字,分位文字,模拟模式,模拟值,模拟幅度,模拟周期秒
+station-power,CJ,澄江站本地模拟,CJ.CJ.power,净受电有功,number,MW,1,,,合闸,分闸,constant,28.9,0,30
+station-generation,CJ,澄江站本地模拟,CJ.CJ.generation,风光出力,number,MW,1,,,合闸,分闸,constant,23,0,30
+station-demand,CJ,澄江站本地模拟,CJ.CJ.demand,用电负荷,number,MW,1,,,合闸,分闸,constant,49.4,0,30
+station-storage,CJ,澄江站本地模拟,CJ.CJ.storage,储能净充电,number,MW,1,,,合闸,分闸,constant,2.5,0,30
+station-hz,CJ,澄江站本地模拟,CJ.CJ.hz,系统频率,number,Hz,2,49.8,50.2,合闸,分闸,constant,50,0,30
+q101-closed,QF101,澄江站本地模拟,CJ.QF101.closed,进线分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q101-power,QF101,澄江站本地模拟,CJ.QF101.power,受电有功,number,MW,1,,,合闸,分闸,constant,14.5,0,30
+q101-current,QF101,澄江站本地模拟,CJ.QF101.current,进线电流,number,A,0,,,合闸,分闸,constant,79.27631537168158,0,30
+t1-power,T1,澄江站本地模拟,CJ.T1.power,高压侧有功,number,MW,1,,,合闸,分闸,constant,14.5,0,30
+t1-load,T1,澄江站本地模拟,CJ.T1.load,负载率,number,%,1,0,90,合闸,分闸,constant,30.208333333333332,0,30
+t1-oil,T1,澄江站本地模拟,CJ.T1.oil,顶层油温,number,℃,1,,85,合闸,分闸,constant,55.479166666666664,0,30
+t1-tap,T1,澄江站本地模拟,CJ.T1.tap,分接档位,number,档,0,,,合闸,分闸,constant,9,0,30
+t1-hv,T1,澄江站本地模拟,CJ.T1.hv,QF111 高压侧分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+t1-mv,T1,澄江站本地模拟,CJ.T1.mv,QF301 中压侧分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+t1-lv,T1,澄江站本地模拟,CJ.T1.lv,QF901 低压侧分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+t1-medium,T1,澄江站本地模拟,CJ.T1.medium,中压侧有功,number,MW,1,,,合闸,分闸,constant,-2,0,30
+t1-low,T1,澄江站本地模拟,CJ.T1.low,低压侧有功,number,MW,1,,,合闸,分闸,constant,16.5,0,30
+b110-1-voltage,B110-1,澄江站本地模拟,CJ.B110-1.voltage,母线线电压,number,kV,1,102.30000000000001,117.7,合闸,分闸,constant,112.74999999999999,0,30
+b35-1-voltage,B35-1,澄江站本地模拟,CJ.B35-1.voltage,母线线电压,number,kV,2,32.550000000000004,37.45,合闸,分闸,constant,35.875,0,30
+b10-1-voltage,B10-1,澄江站本地模拟,CJ.B10-1.voltage,母线线电压,number,kV,2,9.3,10.700000000000001,合闸,分闸,constant,10.25,0,30
+q102-closed,QF102,澄江站本地模拟,CJ.QF102.closed,进线分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q102-power,QF102,澄江站本地模拟,CJ.QF102.power,受电有功,number,MW,1,,,合闸,分闸,constant,14.4,0,30
+q102-current,QF102,澄江站本地模拟,CJ.QF102.current,进线电流,number,A,0,,,合闸,分闸,constant,78.7295821622217,0,30
+t2-power,T2,澄江站本地模拟,CJ.T2.power,高压侧有功,number,MW,1,,,合闸,分闸,constant,14.4,0,30
+t2-load,T2,澄江站本地模拟,CJ.T2.load,负载率,number,%,1,0,90,合闸,分闸,constant,30,0,30
+t2-oil,T2,澄江站本地模拟,CJ.T2.oil,顶层油温,number,℃,1,,85,合闸,分闸,constant,56.4,0,30
+t2-tap,T2,澄江站本地模拟,CJ.T2.tap,分接档位,number,档,0,,,合闸,分闸,constant,9,0,30
+t2-hv,T2,澄江站本地模拟,CJ.T2.hv,QF112 高压侧分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+t2-mv,T2,澄江站本地模拟,CJ.T2.mv,QF302 中压侧分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+t2-lv,T2,澄江站本地模拟,CJ.T2.lv,QF902 低压侧分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+t2-medium,T2,澄江站本地模拟,CJ.T2.medium,中压侧有功,number,MW,1,,,合闸,分闸,constant,-1,0,30
+t2-low,T2,澄江站本地模拟,CJ.T2.low,低压侧有功,number,MW,1,,,合闸,分闸,constant,15.4,0,30
+b110-2-voltage,B110-2,澄江站本地模拟,CJ.B110-2.voltage,母线线电压,number,kV,1,102.30000000000001,117.7,合闸,分闸,constant,112.30999999999999,0,30
+b35-2-voltage,B35-2,澄江站本地模拟,CJ.B35-2.voltage,母线线电压,number,kV,2,32.550000000000004,37.45,合闸,分闸,constant,35.735,0,30
+b10-2-voltage,B10-2,澄江站本地模拟,CJ.B10-2.voltage,母线线电压,number,kV,2,9.3,10.700000000000001,合闸,分闸,constant,10.209999999999999,0,30
+q100-closed,QF100,澄江站本地模拟,CJ.QF100.closed,分段分合位,boolean,"",1,,,合闸,分闸,constant,false,0,30
+q100-power,QF100,澄江站本地模拟,CJ.QF100.power,Ⅰ 至 Ⅱ 有功,number,MW,1,,,合闸,分闸,constant,0,0,30
+q900-closed,QF900,澄江站本地模拟,CJ.QF900.closed,分段分合位,boolean,"",1,,,合闸,分闸,constant,false,0,30
+q900-power,QF900,澄江站本地模拟,CJ.QF900.power,Ⅰ 至 Ⅱ 有功,number,MW,1,,,合闸,分闸,constant,0,0,30
+q311-closed,QF311,澄江站本地模拟,CJ.QF311.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q311-power,QF311,澄江站本地模拟,CJ.QF311.power,馈线有功,number,MW,1,,,合闸,分闸,constant,-8,0,30
+q311-current,QF311,澄江站本地模拟,CJ.QF311.current,馈线电流,number,A,0,,,合闸,分闸,constant,137.46434980705376,0,30
+q312-closed,QF312,澄江站本地模拟,CJ.QF312.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q312-power,QF312,澄江站本地模拟,CJ.QF312.power,馈线有功,number,MW,1,,,合闸,分闸,constant,-5,0,30
+q312-current,QF312,澄江站本地模拟,CJ.QF312.current,馈线电流,number,A,0,,,合闸,分闸,constant,85.9152186294086,0,30
+q313-closed,QF313,澄江站本地模拟,CJ.QF313.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q313-power,QF313,澄江站本地模拟,CJ.QF313.power,馈线有功,number,MW,1,,,合闸,分闸,constant,11,0,30
+q313-current,QF313,澄江站本地模拟,CJ.QF313.current,馈线电流,number,A,0,,,合闸,分闸,constant,189.01348098469893,0,30
+q321-closed,QF321,澄江站本地模拟,CJ.QF321.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q321-power,QF321,澄江站本地模拟,CJ.QF321.power,馈线有功,number,MW,1,,,合闸,分闸,constant,-6,0,30
+q321-current,QF321,澄江站本地模拟,CJ.QF321.current,馈线电流,number,A,0,,,合闸,分闸,constant,103.09826235529032,0,30
+q322-closed,QF322,澄江站本地模拟,CJ.QF322.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q322-power,QF322,澄江站本地模拟,CJ.QF322.power,馈线有功,number,MW,1,,,合闸,分闸,constant,-4,0,30
+q322-current,QF322,澄江站本地模拟,CJ.QF322.current,馈线电流,number,A,0,,,合闸,分闸,constant,68.73217490352688,0,30
+q323-closed,QF323,澄江站本地模拟,CJ.QF323.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q323-power,QF323,澄江站本地模拟,CJ.QF323.power,馈线有功,number,MW,1,,,合闸,分闸,constant,9,0,30
+q323-current,QF323,澄江站本地模拟,CJ.QF323.current,馈线电流,number,A,0,,,合闸,分闸,constant,154.6473935329355,0,30
+q911-closed,QF911,澄江站本地模拟,CJ.QF911.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q911-power,QF911,澄江站本地模拟,CJ.QF911.power,馈线有功,number,MW,1,,,合闸,分闸,constant,5.2,0,30
+q911-current,QF911,澄江站本地模拟,CJ.QF911.current,馈线电流,number,A,0,,,合闸,分闸,constant,312.7313958110473,0,30
+q912-closed,QF912,澄江站本地模拟,CJ.QF912.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q912-power,QF912,澄江站本地模拟,CJ.QF912.power,馈线有功,number,MW,1,,,合闸,分闸,constant,3.9,0,30
+q912-current,QF912,澄江站本地模拟,CJ.QF912.current,馈线电流,number,A,0,,,合闸,分闸,constant,234.54854685828548,0,30
+q913-closed,QF913,澄江站本地模拟,CJ.QF913.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q913-power,QF913,澄江站本地模拟,CJ.QF913.power,馈线有功,number,MW,1,,,合闸,分闸,constant,4.2,0,30
+q913-current,QF913,澄江站本地模拟,CJ.QF913.current,馈线电流,number,A,0,,,合闸,分闸,constant,252.5907427704613,0,30
+q913-trip,QF913,澄江站本地模拟,CJ.QF913.trip,保护动作,number,"",0,,0,合闸,分闸,constant,0,0,30
+q913-relay,QF913,澄江站本地模拟,CJ.QF913.relay,保护状态,string,"",1,,,合闸,分闸,constant,保护正常,0,30
+q914-closed,QF914,澄江站本地模拟,CJ.QF914.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q914-power,QF914,澄江站本地模拟,CJ.QF914.power,馈线有功,number,MW,1,,,合闸,分闸,constant,2,0,30
+q914-current,QF914,澄江站本地模拟,CJ.QF914.current,馈线电流,number,A,0,,,合闸,分闸,constant,120.28130608117205,0,30
+q915-closed,QF915,澄江站本地模拟,CJ.QF915.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q915-power,QF915,澄江站本地模拟,CJ.QF915.power,馈线有功,number,MW,1,,,合闸,分闸,constant,1.2,0,30
+q915-current,QF915,澄江站本地模拟,CJ.QF915.current,馈线电流,number,A,0,,,合闸,分闸,constant,72.16878364870323,0,30
+q915-soc,QF915,澄江站本地模拟,CJ.QF915.soc,荷电状态,number,%,0,10,95,合闸,分闸,constant,64,0,30
+q921-closed,QF921,澄江站本地模拟,CJ.QF921.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q921-power,QF921,澄江站本地模拟,CJ.QF921.power,馈线有功,number,MW,1,,,合闸,分闸,constant,3.1,0,30
+q921-current,QF921,澄江站本地模拟,CJ.QF921.current,馈线电流,number,A,0,,,合闸,分闸,constant,186.43602442581667,0,30
+q922-closed,QF922,澄江站本地模拟,CJ.QF922.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q922-power,QF922,澄江站本地模拟,CJ.QF922.power,馈线有功,number,MW,1,,,合闸,分闸,constant,2.8,0,30
+q922-current,QF922,澄江站本地模拟,CJ.QF922.current,馈线电流,number,A,0,,,合闸,分闸,constant,168.39382851364087,0,30
+q923-closed,QF923,澄江站本地模拟,CJ.QF923.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q923-power,QF923,澄江站本地模拟,CJ.QF923.power,馈线有功,number,MW,1,,,合闸,分闸,constant,3.7,0,30
+q923-current,QF923,澄江站本地模拟,CJ.QF923.current,馈线电流,number,A,0,,,合闸,分闸,constant,222.5204162501683,0,30
+q924-closed,QF924,澄江站本地模拟,CJ.QF924.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q924-power,QF924,澄江站本地模拟,CJ.QF924.power,馈线有功,number,MW,1,,,合闸,分闸,constant,4.5,0,30
+q924-current,QF924,澄江站本地模拟,CJ.QF924.current,馈线电流,number,A,0,,,合闸,分闸,constant,270.63293868263713,0,30
+q925-closed,QF925,澄江站本地模拟,CJ.QF925.closed,开关分合位,boolean,"",1,,,合闸,分闸,constant,true,0,30
+q925-power,QF925,澄江站本地模拟,CJ.QF925.power,馈线有功,number,MW,1,,,合闸,分闸,constant,1.3,0,30
+q925-current,QF925,澄江站本地模拟,CJ.QF925.current,馈线电流,number,A,0,,,合闸,分闸,constant,78.18284895276183,0,30
+q925-soc,QF925,澄江站本地模拟,CJ.QF925.soc,荷电状态,number,%,0,10,95,合闸,分闸,constant,72,0,30

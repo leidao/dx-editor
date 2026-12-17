@@ -94,6 +94,15 @@ export class PreviewTargets {
 
   selection(node: Object2D) { return this.selections.get(node) }
 
+  hasReadout(pointId: string, entityId: string, inView: (bounds: Bounds) => boolean) {
+    return this.refs.pointObjects.get(pointId)?.some(({ ref, effects }) => {
+      if (ref.tag !== 'Text' || ref.entityId !== entityId || !effects.includes('value')) return false
+      const node = this.nodes.get(ref.uuid)
+      const bounds = node && visibleBounds(node)
+      return bounds && inView(bounds)
+    })
+  }
+
   hit(point: Vector2) {
     for (let i = this.surfaces.length - 1; i >= 0; i--) {
       const { shape, target } = this.surfaces[i]

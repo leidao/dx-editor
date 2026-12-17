@@ -5,6 +5,10 @@ import { listen, poll, type RuntimeIO, type Timer } from './adapters/network'
 
 const HISTORY_LIMIT = 120
 
+// The local model resolves setpoints as a single frame. Missing keys use the
+// default simulation, null means offline. Explicit quality faults always win.
+export type LocalSampler = (elapsed: number, overrides: RuntimeSnapshot['overrides']) => Record<string, Scalar | null>
+
 function initial(project: Project): RuntimeSnapshot {
   return {
     sources: Object.fromEntries(project.sources.map(s => [s.id, { state: 'idle', message: s.kind === 'sim' ? '待启动' : '未连接' }])),
@@ -87,7 +91,7 @@ export class MonitorRuntime {
   private startedAt?: number
   private sequence = 0
 
-  constructor(private readonly project: Project, io: Partial<RuntimeIO> = {}) {
+  constructor(private readonly project: Project, io: Partial<RuntimeIO> = {}, private simulation?: LocalSampler) {
     this.io = {
       now: () => Date.now(),
       setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -101,6 +105,7 @@ export class MonitorRuntime {
       ...io
     }
     this.snapshot = initial(project)
+    if (!this.localOnly()) this.simulation = undefined
   }
 
   getSnapshot = () => this.snapshot
@@ -238,12 +243,31 @@ export class MonitorRuntime {
     this.listeners.clear()
   }
 
+  private localOnly() {
+    return this.project.sources.length === 1 && this.project.sources[0].kind === 'sim'
+  }
+
+  setSimulation(simulation: LocalSampler, resetManual = false) {
+    if (!this.localOnly() || this.startedAt === undefined) return
+    this.simulation = simulation
+    this.simulate(this.project.sources, this.project.points, resetManual ? {} : { ...this.snapshot.overrides }, this.io.now())
+  }
+
   private simulate(batch: SourceConfig[], points: Point[], overrides: RuntimeSnapshot['overrides'], now: number) {
     if (this.startedAt === undefined) return
+    const elapsed = now - this.startedAt
+    const readings = this.simulation?.(elapsed, overrides)
     const changes = new Map<Point, Sample>()
     for (const point of points) {
       const forced = overrides[point.id]
-      changes.set(point, forced ? { ...forced, ts: now } : sample(point, simulatedValue(point, now - this.startedAt), now))
+      const value = readings?.[point.id]
+      if (forced && (forced.quality !== 'good' || value === undefined)) {
+        changes.set(point, { ...forced, ts: now })
+      } else if (value === undefined) {
+        changes.set(point, sample(point, simulatedValue(point, elapsed), now))
+      } else {
+        changes.set(point, sample(point, value, now, value === null ? 'offline' : 'good'))
+      }
     }
     this.update(batch, { state: 'online', message: '本地模拟', lastAt: now }, changes, overrides)
   }
@@ -373,7 +397,7 @@ export class MonitorRuntime {
     const overrides = { ...this.snapshot.overrides }
     if (value === undefined) delete overrides[pointId]
     else overrides[pointId] = sample(point, value, this.io.now(), quality)
-    this.simulate([source], [point], overrides, this.io.now())
+    this.simulate([source], this.simulation ? this.project.points : [point], overrides, this.io.now())
   }
 
   acknowledge(alarmId: string) {

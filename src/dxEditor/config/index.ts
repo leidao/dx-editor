@@ -17,8 +17,8 @@ class GlobalConfig {
   moveType: MoveType = 2
   /** 网格大小 */
   gridSize = 10
-  /** 网格颜色 */
-  gridColor = '#C7D6E7'
+  /** 显式选色优先，否则随工程底色调整。 */
+  gridColor?: string
   /** 移动大小 */
   moveSize = 5
 

@@ -16,6 +16,7 @@ export type MapLocation = {
 export class MonitorBoard extends Scene {
   private controls: OrbitControler
   private fitGraph: Pick<Object2D, 'bounds'>[]
+  private area?: Pick<Object2D, 'bounds'>[]
   private effects: Presentation[] = []
   private targets: PreviewTargets
   private pointed?: Object2D
@@ -52,7 +53,7 @@ export class MonitorBoard extends Scene {
     this.targets = new PreviewTargets(this, drawing)
     this.fitGraph = [...this.children, { bounds: Presentation.rotationBounds(this.effects) }]
     const reframe = () => {
-      if (this.fitToWindow) this.controls.zoomGraph(this.fitGraph, 30, 2.5)
+      if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.fitGraph, 30, 2.5)
       else if (this.pinned && this.pointed) {
         const bounds = visibleBounds(this.pointed)
         if (bounds) this.centerOn(bounds)
@@ -72,15 +73,35 @@ export class MonitorBoard extends Scene {
   }
 
   fit() {
+    this.area = undefined
     this.fitToWindow = true
     this.clearFocus()
     this.controls.zoomGraph(this.fitGraph, 30, 2.5)
     this.render()
   }
 
+  fitArea(include: (node: Object2D) => boolean) {
+    const nodes: Object2D[] = []
+    this.traverse(node => {
+      if (node !== this && include(node) && visibleBounds(node)) nodes.push(node)
+    })
+    if (!nodes.length) return false
+    this.clearFocus()
+    this.fitToWindow = true
+    this.area = nodes
+    this.controls.zoomGraph(nodes, 30, 2.5)
+    this.render()
+    return true
+  }
+
   zoomBy(factor: number) {
     this.fitToWindow = false
+    this.pinned = false
     this.controls.zoom(factor)
+  }
+
+  get hasPinnedTarget() {
+    return this.pinned
   }
 
   private centerOn(bounds: Bounds) {
@@ -97,7 +118,7 @@ export class MonitorBoard extends Scene {
     this.render()
   }
 
-  focusEntity(entityId: string, pointId?: string, step = 0) {
+  focusEntity(entityId: string, pointId?: string, step = 0, minZoom = 0) {
     const { status, nodes, fallback } = this.targets.resolve(entityId, pointId)
     if (!nodes.length) return status
     const previous = this.pointed ? nodes.indexOf(this.pointed) : -1
@@ -108,6 +129,7 @@ export class MonitorBoard extends Scene {
     this.fitToWindow = false
     this.pinned = true
     this.pointed = match
+    if (this.camera.zoom < minZoom) this.controls.zoom(minZoom / this.camera.zoom)
     this.centerOn(bounds)
     this.setLocation({ entityId, pointId, index, total: nodes.length, kind: kindOf(match), fallback })
     return 'ready'
@@ -246,8 +268,15 @@ export class MonitorBoard extends Scene {
     ctx.font = '600 12px Arial, sans-serif'
     const viewport = this.viewPort
     const zoom = this.camera.zoom
-    for (const { node, badge, badgeColor } of this.effects) {
+    // A visible meter already spells out the quality. Keep the fallback on
+    // the wire when that meter is hidden or panned outside the viewport.
+    const inView = (bounds: Bounds) => {
+      const p = this.getPageByWorld(bounds.x, bounds.y)
+      return p.x >= 0 && p.y >= 0 && p.x <= viewport.viewportWidth && p.y <= viewport.viewportHeight
+    }
+    for (const { node, badge, badgeColor, flowFaultId } of this.effects) {
       if (!badge || !shown(node) || !Number.isFinite(node.bounds.x) || !Number.isFinite(node.bounds.maxY)) continue
+      if (flowFaultId && this.targets.hasReadout(flowFaultId, node.userData.entityId, inView)) continue
       const pos = this.getPageByWorld(node.bounds.x, node.bounds.maxY)
       drawBadge(ctx, badge, {
         x: pos.x, bottom: pos.y, width: node.bounds.width * zoom, height: node.bounds.height * zoom

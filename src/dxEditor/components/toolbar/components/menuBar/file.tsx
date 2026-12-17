@@ -149,6 +149,12 @@ const File = () => {
     },
     {
       key: 'examples', label: '打开示例', children: [
+        { key: 'chengjiang', label: '澄江枢纽站 · 三电压等级与转供', onClick: async () => {
+          try {
+            const { chengjiangStation } = await import('@/monitor/chengjiang/drawing')
+            if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(chengjiangStation())
+          } catch (error) { message.error('无法打开澄江站示例。' + (error as Error).message) }
+        } },
         { key: 'station', label: '东港配电室 · 实时监控', onClick: async () => {
           if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(stationExample())
         } },

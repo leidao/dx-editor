@@ -1,0 +1,91 @@
+import { AimOutlined } from '@ant-design/icons'
+import { useState } from 'react'
+import type { Point, RuntimeSnapshot } from '../model'
+import { exceeds, QUALITY_TEXT, reading, sampleQuality } from '../rules'
+import type { MonitorRuntime } from '../runtime'
+import { feeders, modes, sampler, type Mode } from './plant'
+import './study.scss'
+
+const areas = [
+  { label: '两路进线', ids: ['q101', 'q102', 'q100'] },
+  { label: '1 号主变', ids: ['t1'] },
+  { label: '2 号主变', ids: ['t2'] },
+  { label: '35 kV Ⅰ 段', ids: ['b35-1'] },
+  { label: '35 kV Ⅱ 段', ids: ['b35-2'] },
+  { label: '10 kV Ⅰ 段', ids: ['b10-1'] },
+  { label: '10 kV Ⅱ 段', ids: ['b10-2'] }
+]
+for (const feeder of feeders) {
+  const bus = 'b' + feeder.kv + '-' + feeder.bank
+  areas.find(area => area.ids[0] === bus)!.ids.push(feeder.id)
+}
+
+const captions = {
+  'station-power': '全站净受电',
+  't1-load': '1 号主变负载率',
+  'q100-closed': 'QF100',
+  'q900-closed': 'QF900',
+  'q913-closed': 'QF913',
+  'q322-power': '东湖光伏有功'
+}
+
+type Props = {
+  runtime: MonitorRuntime
+  points: Point[]
+  live: RuntimeSnapshot
+  showArea: (entities: string[], panel?: string) => void
+  onFocus: (pointId: string, follow?: boolean) => void
+}
+
+export default function StudyBar({ runtime, points, live, showArea, onFocus }: Props) {
+  const [mode, setMode] = useState<Mode>('split')
+  const current = modes.find(item => item.id === mode)!
+  const point = points.find(item => item.id === current.focus)!
+  const sample = live.samples[point.id]
+  const quality = sampleQuality(point, sample)
+  const warning = quality !== 'good' || exceeds(point, sample.value)
+  const manual = Object.keys(live.overrides).length
+  const change = (id: string) => {
+    const next = modes.find(item => item.id === id)
+    if (!next || mode === id) return
+    setMode(next.id)
+    runtime.setSimulation(sampler(next.id))
+    if (current.focus !== next.focus) onFocus(next.focus, true)
+  }
+
+  return <section className="dx-study" aria-label="澄江站工况">
+    <div className="dx-study-controls">
+      <strong>模拟工况</strong>
+      <div className="dx-study-tabs">
+        {modes.map(item => <button key={item.id} type="button" aria-pressed={mode === item.id}
+          onClick={() => change(item.id)}>{item.label}</button>)}
+      </div>
+      <select aria-label="切换工况" className="dx-study-switch" value={mode}
+        onChange={event => change(event.target.value)}>
+        {modes.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+      </select>
+      <select aria-label="分区查看" value="" onChange={event => {
+        const value = event.target.value
+        const ids = areas.find(area => area.label === value)?.ids ?? []
+        showArea(ids, value === '全站统计' ? 'meter-panel' : undefined)
+      }}>
+        <option value="" disabled>分区查看</option>
+        <option value="全站">全站</option>
+        <option value="全站统计">全站统计</option>
+        {areas.map(area => <option key={area.label}>{area.label}</option>)}
+      </select>
+      <button type="button" className="dx-study-focus" onClick={() => onFocus(current.focus)}>
+        <AimOutlined aria-hidden />查看重点
+      </button>
+    </div>
+    <div className="dx-study-hint">
+      <span role="status">{manual ? '已叠加手动值。馈线分闸时功率设定暂存，合闸后生效。' : current.tip}</span>
+      {manual > 0 && <button type="button" onClick={() => runtime.setSimulation(sampler(mode), true)}>
+        清除 {manual} 项手动值
+      </button>}
+      <output aria-label="工况读数" aria-live="off" className={warning ? 'is-warning' : ''}>
+        {captions[current.focus]} <b>{quality === 'good' ? reading(point, sample) : QUALITY_TEXT[quality]}</b>
+      </output>
+    </div>
+  </section>
+}

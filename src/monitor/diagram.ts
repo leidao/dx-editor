@@ -44,14 +44,19 @@ export function createDiagramTools(children: IObject[]) {
   }
   function symbol(id: string, entityId: string, name: string, at: Position, size: Position,
     ports: Position[], body: keyof typeof paths, color: string, bindings: Binding[] = []): Terminal[] {
+    const widget = body === 'breaker' || body === 'tie' ? body : undefined
+    return device(id, entityId, name, at, size, ports, paths[body], color, bindings, widget)
+  }
+  function device(id: string, entityId: string, name: string, at: Position, size: Position,
+    ports: Position[], artwork: string, color: string, bindings: Binding[] = [], widget?: 'breaker' | 'tie'): Terminal[] {
     const [w, h] = size
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><g stroke="${color}" fill="none" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round">${paths[body]}</g></svg>`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><g stroke="${color}" fill="none" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round">${artwork}</g></svg>`
     const src = 'data:image/svg+xml,' + encodeURIComponent(svg)
     add('Img', id, name, at, {
       index: 2, size, src,
       userData: {
         entityId, bindings, portSize: size, ellipseData: ports.map(([x, y]) => ({ x, y })),
-        ...(body === 'breaker' || body === 'tie' ? { widget: body } : {})
+        ...(widget ? { widget } : {})
       }
     })
     return ports.map(([x, y], portIndex) => ({ at: [x + at[0], y + at[1]], ref: { targetId: id, portIndex } }))
@@ -85,5 +90,5 @@ export function createDiagramTools(children: IObject[]) {
       'breaker',
       color, [createBinding(signal.id, 'color', { when: 'on', activeColor: color, inactiveColor: stopped })])
   }
-  return { add, label, readout, symbol, bus, wire, breaker }
+  return { add, label, readout, symbol, device, bus, wire, breaker }
 }

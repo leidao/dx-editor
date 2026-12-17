@@ -1,0 +1,46 @@
+.dx-run .dx-study {
+  container-type: inline-size;
+  flex: none;
+  background: #112945;
+  color: #edf6ff;
+  border-block: 1px solid #25415d;
+  font-size: 13px;
+
+  .dx-study-controls { display: flex; align-items: center; gap: 10px; padding: 10px 18px 0; }
+  strong { letter-spacing: .05em; color: #b2cbe5; white-space: nowrap; margin-right: 5px; }
+  .dx-study-tabs { display: flex; gap: 4px; margin-right: auto; }
+  .dx-study-switch { display: none; }
+  button, select {
+    min-height: 31px; border-radius: 5px; padding: 4px 10px; font: inherit;
+    white-space: nowrap; cursor: pointer; color: #deedfc; background: #1a3655; border: 1px solid transparent;
+  }
+  select, .dx-study-focus { background: #112945; border-color: #426080; color-scheme: dark; }
+  select { width: 114px; padding-left: 9px; }
+  .dx-study-focus { color: #a4dcff; }
+  button[aria-pressed=true] { color: #081e32; background: #72e6d1; font-weight: 650; }
+  button:hover:enabled, select:hover { background: #2b5075; color: white; }
+  button[aria-pressed=true]:hover { background: #95f1de; color: #081e32; }
+  .dx-study-hint { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 18px 9px; color: #b4cce5; }
+  .dx-study-hint button { color: #ffda90; font-size: 12px; padding: 0 6px; min-height: 20px; }
+  output {
+    margin-left: auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    b { margin-left: 4px; color: #72e6d1; font-variant-numeric: tabular-nums; }
+    &.is-warning b { color: #ffb779; }
+  }
+}
+@container (max-width: 960px) {
+  .dx-run .dx-study {
+    .dx-study-tabs { display: none; }
+    .dx-study-switch { display: block; margin-right: auto; width: 115px; color: #72e6d1; border-color: #378a83; }
+  }
+}
+@container (max-width: 500px) {
+  .dx-run .dx-study {
+    .dx-study-controls { padding: 10px 10px 0; gap: 6px; }
+    strong { display: none; }
+    .dx-study-hint { padding: 6px 12px 8px; font-size: 12px; gap: 4px 8px; }
+    .dx-study-hint > span { width: 100%; }
+    select, .dx-study-switch { width: 0; flex: 1; min-width: 0; padding: 3px 2px; }
+    .dx-study-focus { padding: 3px 6px; }
+  }
+}
