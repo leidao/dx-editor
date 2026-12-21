@@ -7,7 +7,19 @@ import { produce, enablePatches, applyPatches, type Patch } from 'immer'
 import _ from 'lodash'
 import { reconcileSnapshot } from './reconcileSnapshot'
 import { syncWireConnections } from '../wireConnections'
+import { syncWireJumpArcs } from '../wireTopology'
 import { describeEdit } from './describeEdit'
+
+function gestureTargetKey(target: unknown): string {
+  if (!target) return ''
+  if (Array.isArray(target)) {
+    return target
+      .map(item => (item && typeof item === 'object' && 'uuid' in item ? String((item as { uuid?: unknown }).uuid ?? '') : ''))
+      .sort()
+      .join(',')
+  }
+  return typeof target === 'object' && 'uuid' in target ? String((target as { uuid?: unknown }).uuid ?? '') : ''
+}
 
 export type Queue = { [key: number]: { redo: Patch[], undo: Patch[], label: string, focus: string[] } }
 type Snapshot = { project?: Project, children: IObject[] }
@@ -18,7 +30,7 @@ export default class HistoryManager {
   maxQueueValue = 50
   queue: Queue = {}
   private initialState: Snapshot = { children: [] }
-  private gesture?: { group: symbol, start: Snapshot }
+  private gesture?: { group: symbol, targetKey: string, start: Snapshot }
 
   get undoName() {
     if (this.editor.tool?.activeTool?.pending) return '上一个落点'
@@ -54,6 +66,7 @@ export default class HistoryManager {
 
   change = (event?: EditorEvent) => {
     syncWireConnections(this.editor.tree)
+    syncWireJumpArcs(this.editor.tree)
     const data = this.snapshot()
     const change = new EditorEvent('redo')
     if (data.project) {
@@ -76,9 +89,11 @@ export default class HistoryManager {
     // A held arrow emits many edits. Re-diff the gesture against its start so a
     // long press stores one patch pair while the current draft stays up to date.
     const group = event?.historyGroup
-    const start = group && group === this.gesture?.group ? this.gesture.start : undefined
+    const targetKey = gestureTargetKey(event?.target)
+    const start = group && group === this.gesture?.group && targetKey === this.gesture.targetKey
+      ? this.gesture.start : undefined
     const previous = start ?? this.initialState
-    this.gesture = group ? { group, start: previous } : undefined
+    this.gesture = group ? { group, targetKey, start: previous } : undefined
     this.initialState = produce(previous, draft => {
       reconcileSnapshot(draft, data, previous)
     }, (redo, undo) => {
@@ -97,11 +112,12 @@ export default class HistoryManager {
   private restoreScene(snapshot: Snapshot, focus: string[] = []) {
     // Canvas constructors retain nested objects, while Immer snapshots are immutable.
     const { project, children } = _.cloneDeep(snapshot)
-    this.editor.exportJson(children)
-    if (project) this.editor.project = project
     const selected = this.editor.selector.list?.map(node => node.uuid) ?? []
+    // 先解除旧选区再销毁旧节点，防止 onUnSelect 回写已销毁 Img 的 src 触发无用解码
     this.editor.selector.cancel()
     this.editor.selector.hoverTarget = null
+    this.editor.exportJson(children)
+    if (project) this.editor.project = project
     if (this.editor.selector.select && (selected.length || focus.length)) {
       const nodes = new Map<string, Object2D>()
       this.editor.tree.traverse(node => nodes.set(node.uuid, node))

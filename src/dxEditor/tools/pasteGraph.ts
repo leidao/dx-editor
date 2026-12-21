@@ -12,6 +12,7 @@ import globalConfig from '@/dxEditor/config'
 import { IPointerEvent, Vector2 } from '@/dxCanvas'
 import { EditorEvent, KeyEvent, PointerEvent } from '../event'
 import { remapWireConnections } from '../wireConnections'
+import { syncWireJumpArcs } from '../wireTopology'
 import { assertAppend } from '@/monitor/document'
 import { snapshotChildren } from '../design'
 /** 放置剪贴板图形 */
@@ -44,6 +45,7 @@ export default class ToolPasteGraph extends ToolBase {
     }
     this.editor.tree.add(...placed)
     this.editor.selector.select(...placed)
+    syncWireJumpArcs(this.editor.tree)
     this.editor.tree.render()
     this.editor.dispatchEvent(EditorEvent.PASTE_CHANGE,new EditorEvent('paste'))
     this.editor.dispatchEvent(EditorEvent.ADD,new EditorEvent('add',{target: placed}))

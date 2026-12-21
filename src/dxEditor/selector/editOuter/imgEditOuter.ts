@@ -49,8 +49,12 @@ export default class ImgEditOuter extends EditTool {
   onUnSelect(event: EditorEvent) {
     const element = event.target as Img
     this.editor.cursor.setCursor('auto')
-    element.src = element.style.src || element.src
     element.state = 'none'
+    if (!element.parent) {
+      this.editor.sky.render()
+      return
+    }
+    element.src = element.style.src || element.src
     this.updateEditBox(element)
   }
 

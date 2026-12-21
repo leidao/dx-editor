@@ -7,6 +7,7 @@ import { createServer } from 'vite'
 let server, Group, Img, Line, Vector2
 let syncWireJumpArcs, analyzeDrawingTopology
 let syncWireConnections, traceCircuit, insertJunction, branchTarget
+let ToolDrawWire, Hotkeys, EditorView
 let inspectDrawing, normalizeDocument, chengjiangStation, stationExample, emptyProject
 
 before(async () => {
@@ -31,6 +32,12 @@ before(async () => {
     configFile: false,
     logLevel: 'silent',
     appType: 'custom',
+    plugins: [{
+      name: 'ignore-scss-in-node-tests',
+      enforce: 'pre',
+      resolveId(id) { if (id.endsWith('.scss')) return '\0test-style:' + id + '.js' },
+      load(id) { if (id.startsWith('\0test-style:')) return 'export default ""' }
+    }],
     resolve: { alias: { '@': path.resolve('src') } },
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true }
@@ -43,6 +50,9 @@ before(async () => {
   ;({ syncWireConnections } = await server.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
   ;({ traceCircuit } = await server.ssrLoadModule('/src/dxEditor/connectionTrace.ts'))
   ;({ insertJunction, branchTarget } = await server.ssrLoadModule('/src/dxEditor/junction.ts'))
+  ;({ default: ToolDrawWire } = await server.ssrLoadModule('/src/dxEditor/tools/drawWire.ts'))
+  ;({ default: Hotkeys } = await server.ssrLoadModule('/src/dxEditor/keybord/hotkeys.ts'))
+  ;({ EditorView } = await server.ssrLoadModule('/src/dxEditor/index.ts'))
   ;({ inspectDrawing } = await server.ssrLoadModule('/src/monitor/inspection.ts'))
   ;({ normalizeDocument } = await server.ssrLoadModule('/src/monitor/document.ts'))
   ;({ chengjiangStation } = await server.ssrLoadModule('/src/monitor/chengjiang/drawing.ts'))
@@ -325,4 +335,53 @@ test('AC5: 内置案例（澄江枢纽站、东港配电室、10kV 馈线）拓�
       assert.equal(report.busbarNetById.size, 6)
     }
   }
+})
+
+test('AC1/AC3: 交互绘制、删除底层导线与置顶调序即时同步跳弧且不残留幽灵跳弧', () => {
+  const tree = new Group()
+  tree.render = () => {}
+  tree.getWorldByClient = (x, y) => new Vector2(x, y)
+  tree.getWorldLenByPage = x => new Vector2(x, x)
+  const sky = new Group()
+  sky.render = () => {}
+
+  let selected = []
+  const editor = Object.create(EditorView.prototype)
+  editor.tree = tree
+  editor.sky = sky
+  editor.tool = { activeTool: null, setActiveTool() {} }
+  editor.selector = {
+    editing: false,
+    get list() { return selected },
+    select(...items) { selected = items },
+    cancel() { selected = [] }
+  }
+  editor.dispatchEvent = () => {}
+
+  const drawTool = new ToolDrawWire(editor)
+  const drawOrthogonal = (a, b) => {
+    drawTool.onTap({ origin: { clientX: a[0], clientY: a[1] } })
+    drawTool.onMove({ origin: { clientX: b[0], clientY: b[1] } })
+    drawTool.onTap({ origin: { clientX: b[0], clientY: b[1] } })
+    drawTool.onKeydown({ origin: { code: 'Enter' } })
+  }
+
+  // 1. 交互连续绘制两条交叉导线，完成后无需额外 render() 即刻生成跳弧
+  drawOrthogonal([120, 240], [420, 240])
+  drawOrthogonal([260, 120], [260, 360])
+  const [wHoriz, wVert] = tree.children.filter(n => n instanceof Line)
+  assert.equal(wHoriz.getJumpArcs().length, 0)
+  assert.equal(wVert.getJumpArcs().length, 1, '绘制完成交叉导线后上层导线应立即拥有跳弧')
+
+  // 2. 将底层导线置顶后，跳弧应立即切换至新的上层导线
+  editor.selector.select(wHoriz)
+  editor.moveSelectionToEdge('top')
+  assert.equal(wHoriz.getJumpArcs().length, 1, '置顶后原底层导线应接管跳弧')
+  assert.equal(wVert.getJumpArcs().length, 0, '原上层导线退居底层后应清除跳弧')
+
+  // 3. 删除底层导线后，幸存导线不应残留幽灵跳弧
+  const hotkeys = new Hotkeys(editor)
+  editor.selector.select(wVert)
+  hotkeys.deleteSelected()
+  assert.equal(wHoriz.getJumpArcs().length, 0, '删除被跨越导线后应立即清除幽灵跳弧')
 })

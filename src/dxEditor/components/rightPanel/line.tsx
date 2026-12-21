@@ -28,7 +28,7 @@ export default function LineSetting({ selectList }: { selectList: Line[] }) {
   const change = (style: StandStyleType) => {
     for (const line of selectList) Object.assign(line.style, style)
     editor?.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: selectList }))
-    editor?.tree.render()
+    editor?.render()
   }
 
   return <>

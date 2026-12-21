@@ -12,7 +12,8 @@ import { designChildren, pendingShape, snapshotChildren } from '../design'
 import { Group, type Object2D } from '@/dxCanvas'
 import { EditorView } from "@/dxEditor";
 import { EditorEvent } from "../event";
-import { remapWireConnections } from '../wireConnections';
+import { remapWireConnections, syncWireConnections } from '../wireConnections';
+import { syncWireJumpArcs } from '../wireTopology';
 
 export default class Hotkeys {
   constructor(public editor: EditorView) { }
@@ -54,6 +55,10 @@ export default class Hotkeys {
       else batches.set(item.parent, [item])
     }
     for (const [parent, batch] of batches) parent.remove(...batch)
+    if (typeof this.editor.tree?.traverse === 'function') {
+      syncWireConnections(this.editor.tree)
+      syncWireJumpArcs(this.editor.tree)
+    }
     this.editor.tree.render()
     this.editor.dispatchEvent(EditorEvent.REMOVE, new EditorEvent('remove', { target: list }))
   }
@@ -163,6 +168,10 @@ export default class Hotkeys {
   flip = (axis: 'x' | 'y') => this.transformEach({ flip: axis })
 
   private commit() {
+    if (typeof this.editor.tree?.traverse === 'function') {
+      syncWireConnections(this.editor.tree)
+      syncWireJumpArcs(this.editor.tree)
+    }
     this.editor.tree.render()
     this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
   }

@@ -94,7 +94,7 @@ const Layer: React.FC<Props> = ({ editor: editorProp, focus, onLocate, onClear }
       const remaining = selection.filter(canSelect)
       if (remaining.length !== selection.length) editor.selector.select(...remaining)
     }
-    editor.tree.render()
+    editor.render()
     editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: obj }))
   }
 
@@ -116,7 +116,7 @@ const Layer: React.FC<Props> = ({ editor: editorProp, focus, onLocate, onClear }
     siblings.splice(siblings.indexOf(source), 1)
     siblings.splice(siblings.indexOf(target) + 1, 0, source)
     siblings.forEach((item, index) => { item.index = index })
-    editor.tree.render()
+    editor.render()
     editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: source }))
   }
 

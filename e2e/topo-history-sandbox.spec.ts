@@ -51,14 +51,22 @@ test('空白工程交叉导线渲染跨线跳弧且归属不同网络，显式 T
 
   const crossed = await download(page)
   expect(crossed.children.filter(c => c.userData?.role === 'wire')).toHaveLength(2)
-  // 校验竖直线在交点 (260, 240) 右侧拱起 ~7px 处存在真实绘制像素（跨线跳弧）
-  await expect.poll(() => sampleCanvasAlpha(page, 267, 240, 2)).toBeGreaterThan(80)
+  // 校验竖直线在交点 (260, 240) 右侧拱弧肩部 (265, 235) 处存在真实跳弧像素（该点距水平线与竖直线均 5px，无跳弧时 alpha 为 0），且对称左侧 (255, 235) 无像素
+  await expect.poll(() => sampleCanvasAlpha(page, 265, 235, 2)).toBeGreaterThan(80)
+  await expect.poll(() => sampleCanvasAlpha(page, 255, 235, 1)).toBe(0)
 
   // 选中水平导线并开启接线追踪，应仅包含 1 条导线（视觉交叉绝不导通）
   await tap(page, 160, 240)
   await btn(page, '追踪接线').click()
   await expect(page.getByLabel('接线追踪结果')).toContainText('1 条导线')
   await btn(page, '退出追踪').click()
+
+  // 删除底层水平导线后跳弧应立即清除（无幽灵跳弧），撤销后跳弧恢复
+  await tap(page, 160, 240)
+  await page.keyboard.press('Delete')
+  await expect.poll(() => sampleCanvasAlpha(page, 265, 235, 1)).toBe(0)
+  await btn(page, '撤销').click()
+  await expect.poll(() => sampleCanvasAlpha(page, 265, 235, 2)).toBeGreaterThan(80)
 
   // 在水平线上显式插入连接点拆分导线，验证 T 接真实连接点生效
   await tap(page, 160, 240)

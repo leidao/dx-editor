@@ -515,6 +515,7 @@ export class EditorView extends EventDispatcher {
       changed = true
     }
     if (changed) {
+      syncWireJumpArcs(this.tree)
       this.tree.render()
       this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
     }

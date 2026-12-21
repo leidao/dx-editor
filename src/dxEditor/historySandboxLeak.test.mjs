@@ -255,6 +255,38 @@ test('AC1: 拖拽与连续调色单手势单步原子撤销，100% 保留图元 
     assert.equal(afterDev.userData.bindings[0].pointId, 'pt-qf1-ia')
     assert.equal(afterDev.userData.bindings[0].activeColor, '#445566')
     assert.deepEqual(afterWire.userData.connections.start, { targetId: 'dev-qf1', portIndex: 1 })
+
+    // 5. 跨设备即使传入相同 historyGroup Symbol 也绝不合并为同一撤销步
+    const dev2 = new Img({
+      uuid: 'dev-qf2',
+      name: '2号断路器',
+      position: [260, 100],
+      size: [40, 40],
+      src: VALID_SVG,
+      userData: {
+        entityId: 'ent-qf1',
+        bindings: [createBinding('pt-qf1-ia', 'color', { when: 'positive', activeColor: '#008879' })]
+      }
+    })
+    editor.tree.add(dev2)
+    editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: dev2 }))
+    const baseStep = editor.history.current
+
+    const sharedGroup = Symbol('shared-color-group')
+    const curDev1 = editor.tree.getObjectById('dev-qf1')
+    curDev1.userData = { ...curDev1.userData, bindings: [{ ...curDev1.userData.bindings[0], activeColor: '#AA1122' }] }
+    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: curDev1, historyGroup: sharedGroup }))
+    assert.equal(editor.history.current, baseStep + 1)
+
+    const curDev2 = editor.tree.getObjectById('dev-qf2')
+    curDev2.userData = { ...curDev2.userData, bindings: [{ ...curDev2.userData.bindings[0], activeColor: '#33BB44' }] }
+    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: curDev2, historyGroup: sharedGroup }))
+    assert.equal(editor.history.current, baseStep + 2, '不同目标设备绝不得合并进同一撤销步')
+
+    // 撤销 1 步只还原 dev-qf2，dev-qf1 颜色保持不变
+    editor.history.undo()
+    assert.equal(editor.tree.getObjectById('dev-qf2').userData.bindings[0].activeColor, '#008879')
+    assert.equal(editor.tree.getObjectById('dev-qf1').userData.bindings[0].activeColor, '#AA1122')
   } finally {
     editor.destroy()
   }
@@ -452,10 +484,19 @@ test('AC4: 反复切图/撤销重做/取消导入显式销毁旧节点与离屏�
   }
   assert.equal(destroyedImgs, totalClearedImgs, '每次切图都应 100% 显式销毁旧 Img 节点')
 
-  // 3. 验证取消 openFile 丢弃确认时，沙箱预加载对象也被显式释放（不会泄漏）
+  // 3. 验证选中 Img 编辑并撤销后，被淘汰的旧 Img 节点彻底保持 src === ''，不会被 onUnSelect 回写触发无用解码
   const dev = editor.tree.getObjectById('dev-qf1')
+  editor.selector.select(dev)
   dev.position.x += 10
   editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: dev }))
+  editor.history.undo()
+  assert.equal(dev.parent, undefined, '撤销后旧选中 Img 应脱离场景树')
+  assert.equal(dev.src, '', '撤销后旧选中 Img 的 src 不应被 onUnSelect 回写')
+
+  // 4. 验证取消 openFile 丢弃确认时，沙箱预加载对象也被显式释放（不会泄漏）
+  const activeDev = editor.tree.getObjectById('dev-qf1')
+  activeDev.position.x += 10
+  editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: activeDev }))
   const rawValid = JSON.stringify(boundDrawing())
   const file = {
     size: Buffer.byteLength(rawValid, 'utf8'),
@@ -465,7 +506,7 @@ test('AC4: 反复切图/撤销重做/取消导入显式销毁旧节点与离屏�
   await editor.openFile(file, new AbortController().signal)
   assert.deepEqual(editor.getDocument(), before, '用户拒绝丢弃修改时不得替换原图')
 
-  // 4. 验证 Presentation.destroy() 清理离屏着色画布
+  // 5. 验证 Presentation.destroy() 清理离屏着色画布
   const stage = new Group()
   const imgNode = new Img({ uuid: 'p1', src: VALID_SVG, size: [40, 40], userData: { bindings: [] } })
   stage.add(imgNode)

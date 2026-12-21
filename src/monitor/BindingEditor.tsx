@@ -207,10 +207,12 @@ function CommitTextInput({
 function ColorInput({
   label,
   value,
+  resetKey,
   onChange,
 }: {
   label: string
   value: string
+  resetKey: string
   onChange: (hex: string, historyGroup?: symbol) => void
 }) {
   const [text, setText] = useState(value)
@@ -218,6 +220,10 @@ function ColorInput({
   const swatchGroupRef = useRef<symbol | undefined>(undefined)
 
   useEffect(() => setText(value), [value])
+  // 切换选中对象或规则项时强制重置拾色手势分组，防止跨设备误合并为一次撤销
+  useEffect(() => {
+    swatchGroupRef.current = undefined
+  }, [resetKey])
 
   const commitHex = (raw: string) => {
     const trimmed = raw.trim().toUpperCase()
@@ -238,6 +244,9 @@ function ColorInput({
           className="dx-binding-editor__color-swatch"
           value={HEX_COLOR.test(value) ? value : '#1767DD'}
           aria-label={label}
+          onPointerDown={() => {
+            swatchGroupRef.current = Symbol('binding-color')
+          }}
           onFocus={() => {
             swatchGroupRef.current = Symbol('binding-color')
           }}
@@ -551,7 +560,7 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
               value={entityId}
               options={entityOptions}
               filterOption={(input, opt) => (opt?.search ?? '').includes(input.trim().toLowerCase())}
-              onChange={(val) => commitUserData(val || undefined, bindings)}
+              onChange={(val) => commitUserData(val || undefined, latestBindings())}
             />
             {selectedEntity && (
               <div className="dx-binding-editor__meta-row">
@@ -780,6 +789,7 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                                 <ColorInput
                                   label={trendValue ? '曲线颜色' : badgeValue ? '读数标记色条' : meta.activeColor}
                                   value={rule.activeColor}
+                                  resetKey={`${target.uuid}:${rule.effect}:active`}
                                   onChange={(activeColor, historyGroup) => handleUpdateRule(index, { activeColor }, historyGroup)}
                                 />
                               )}
@@ -787,6 +797,7 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                                 <ColorInput
                                   label={meta.inactiveColor}
                                   value={rule.inactiveColor}
+                                  resetKey={`${target.uuid}:${rule.effect}:inactive`}
                                   onChange={(inactiveColor, historyGroup) => handleUpdateRule(index, { inactiveColor }, historyGroup)}
                                 />
                               )}

@@ -13,6 +13,7 @@ import { IPointerEvent, Line, radToDeg, Vector2 } from '@/dxCanvas'
 import { WireSnapMarker } from '../selector/selectionLayer'
 import { EditorEvent, KeyEvent, PointerEvent } from '../event'
 import { findWirePort, isSameConnection, WirePort } from '../wireConnections'
+import { syncWireJumpArcs } from '../wireTopology'
 import { hasRoom } from '../design'
 
 function appendUniquePoint(points: { x: number; y: number }[], next: { x: number; y: number }) {
@@ -122,6 +123,8 @@ export default class ToolDrawWire extends ToolBase {
         this.wire.userData.connections.end = this.activePort.connection
         const finished = this.wire
         this.wire = null
+        syncWireJumpArcs(this.editor.tree)
+        this.editor.tree.render()
         /** 触发撤销回退栈栈的收集 */
         this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: finished }))
       }
@@ -167,6 +170,7 @@ export default class ToolDrawWire extends ToolBase {
       const { x: px, y: py } = this.wire.position
       const points = this.wire.userData._movePoints.map((point: { x: number, y: number }) => ([point.x - px, point.y - py]))
       this.wire.setPoints(points)
+      syncWireJumpArcs(this.editor.tree)
       this.editor.tree.render()
     }
   }
@@ -181,6 +185,7 @@ export default class ToolDrawWire extends ToolBase {
             this.editor.tree.remove(this.wire)
             this.wire = null
             this.resetCalculation = true
+            syncWireJumpArcs(this.editor.tree)
             this.editor.tree.render()
             this.pointsChanged()
             break
@@ -191,6 +196,7 @@ export default class ToolDrawWire extends ToolBase {
           const finished = this.wire
           this.wire = null
           this.resetCalculation = true
+          syncWireJumpArcs(this.editor.tree)
           this.editor.tree.render()
           /** 触发撤销回退栈栈的收集 */
           this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: finished }))
@@ -201,6 +207,7 @@ export default class ToolDrawWire extends ToolBase {
           this.editor.tree.remove(this.wire)
           this.wire = null
           this.resetCalculation = true
+          syncWireJumpArcs(this.editor.tree)
           this.editor.tree.render()
           this.pointsChanged()
         } else {
@@ -239,6 +246,7 @@ export default class ToolDrawWire extends ToolBase {
     if (this.wire) {
       this.editor.tree.remove(this.wire)
       this.wire = null
+      syncWireJumpArcs(this.editor.tree)
       this.editor.tree.render()
     }
     this.resetCalculation = true
