@@ -119,6 +119,12 @@ export class Line extends Object2D {
     if (point[0] === position.x && point[1] === position.y) return false
     point[0] = position.x
     point[1] = position.y
+    // 端点实际移动时清除受影响线段的陈旧跳弧，避免运行预览旋转帧出现几何折返畸变
+    if (this.jumpArcs?.length) {
+      const affectedSegment = end === 'start' ? 0 : this.points.length - 2
+      const remaining = this.jumpArcs.filter(arc => arc.segmentIndex !== affectedSegment)
+      this.jumpArcs = remaining.length ? remaining : undefined
+    }
     this.outline = undefined
     return true
   }

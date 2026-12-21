@@ -59,6 +59,7 @@ export default class ImgEditOuter extends EditTool {
   }
 
   updateEditBox(element: Img) {
+    if (!element.parent) return
     const state = element.state
     switch (state) {
       case 'hoverEnter':

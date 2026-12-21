@@ -148,7 +148,8 @@ export function scanSegmentInteractions<T>(segments: WorldSegment<T>[]) {
   const hits: SegmentHit<T>[] = []
   const overlapsByPair = new Map<string, CollinearOverlap>()
 
-  const pad = 2
+  const maxLineWidth = segments.reduce((max, seg) => Math.max(max, seg.lineWidth), 2)
+  const pad = Math.max(2, maxLineWidth * 0.8 + 1)
   for (let i = 0; i < sorted.length; i++) {
     const a = sorted[i]
     for (let j = i + 1; j < sorted.length; j++) {

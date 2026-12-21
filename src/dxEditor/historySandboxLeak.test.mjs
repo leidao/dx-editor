@@ -506,7 +506,27 @@ test('AC4: 反复切图/撤销重做/取消导入显式销毁旧节点与离屏�
   await editor.openFile(file, new AbortController().signal)
   assert.deepEqual(editor.getDocument(), before, '用户拒绝丢弃修改时不得替换原图')
 
-  // 5. 验证 Presentation.destroy() 清理离屏着色画布
+  // 5. 验证 stageDocument 在 assertFileSize 失败时显式销毁已预创建的 prepared 节点（Minor #6）
+  const createdImgs = []
+  const origImgDestroy = Img.prototype.destroy
+  Img.prototype.destroy = function trackedDestroy() {
+    createdImgs.push(this)
+    return origImgDestroy.call(this)
+  }
+  try {
+    const hugeDoc = boundDrawing()
+    // 填充超大但合法结构的大量文本字段，使 stageDocument 的 assertFileSize(>16MB) 抛出异常
+    hugeDoc.project.description = 'x'.repeat(17 * 1024 * 1024)
+    assert.throws(() => editor.stageDocument(hugeDoc), /16 MB/)
+    assert.ok(createdImgs.length >= 1, 'assertFileSize 抛错时应销毁已预创建的 Img 节点')
+    for (const img of createdImgs) {
+      assert.equal(img.src, '', '被清理的预创建 Img 节点 src 应为空')
+    }
+  } finally {
+    Img.prototype.destroy = origImgDestroy
+  }
+
+  // 6. 验证 Presentation.destroy() 清理离屏着色画布
   const stage = new Group()
   const imgNode = new Img({ uuid: 'p1', src: VALID_SVG, size: [40, 40], userData: { bindings: [] } })
   stage.add(imgNode)
@@ -515,7 +535,7 @@ test('AC4: 反复切图/撤销重做/取消导入显式销毁旧节点与离屏�
   pres.destroy()
   assert.equal(pres.tile, undefined)
 
-  // 5. 销毁编辑器后，window 和 container 上残留监听器净增长为 0
+  // 7. 销毁编辑器后，window 和 container 上残留监听器净增长为 0
   editor.destroy()
   assert.equal(windowListenerCount(), baselineWindowListeners, 'window 监听器应 100% 释放，无泄漏')
   assert.equal(container.listenerCount(), 0, 'container DOM 监听器应 100% 释放，无泄漏')

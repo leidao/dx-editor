@@ -132,7 +132,7 @@ export default function RightPanel(props: ProjectSettingsProps & {
     </nav>
     <div className="dx-inspector-scroll" key={tab}>
       {!selected.length ? tab === 1 ? <CanvasSettings editor={editor} /> : <ProjectSettings {...props} />
-        : tab === 2 && single ? <MotionEditor editor={editor} target={single} onManage={onManage} initialEffect={motionFocus}
+        : tab === 2 && single ? <MotionEditor key={single.uuid} editor={editor} target={single} onManage={onManage} initialEffect={motionFocus}
             revision={props.revision} suspended={props.suspended} />
         : tab === 1 && single ? <BindingEditor key={single.uuid} editor={editor} target={single} onManage={onManage}
             initialEffect={single.uuid === props.bindingFor ? props.initialEffect : undefined}

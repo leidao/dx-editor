@@ -208,22 +208,35 @@ function ColorInput({
   label,
   value,
   resetKey,
+  editor,
   onChange,
 }: {
   label: string
   value: string
   resetKey: string
+  editor: EditorView
   onChange: (hex: string, historyGroup?: symbol) => void
 }) {
   const [text, setText] = useState(value)
   const skipBlurRef = useRef(false)
   const swatchGroupRef = useRef<symbol | undefined>(undefined)
+  const selfCommitRef = useRef(false)
 
   useEffect(() => setText(value), [value])
   // 切换选中对象或规则项时强制重置拾色手势分组，防止跨设备误合并为一次撤销
   useEffect(() => {
     swatchGroupRef.current = undefined
   }, [resetKey])
+  // 外部历史变更（如撤销/重做/其他属性修改）发生后，终止旧拾色分组
+  useEffect(() => {
+    const onHistoryChange = () => {
+      if (!selfCommitRef.current) swatchGroupRef.current = undefined
+    }
+    editor.addEventListener(EditorEvent.HISTORY_CHANGE, onHistoryChange)
+    return () => {
+      editor.removeEventListener(EditorEvent.HISTORY_CHANGE, onHistoryChange)
+    }
+  }, [editor])
 
   const commitHex = (raw: string) => {
     const trimmed = raw.trim().toUpperCase()
@@ -247,6 +260,9 @@ function ColorInput({
           onPointerDown={() => {
             swatchGroupRef.current = Symbol('binding-color')
           }}
+          onClick={() => {
+            swatchGroupRef.current = Symbol('binding-color')
+          }}
           onFocus={() => {
             swatchGroupRef.current = Symbol('binding-color')
           }}
@@ -257,7 +273,14 @@ function ColorInput({
             const next = e.target.value.toUpperCase()
             setText(next)
             const group = swatchGroupRef.current ?? (swatchGroupRef.current = Symbol('binding-color'))
-            if (next !== value.toUpperCase()) onChange(next, group)
+            if (next !== value.toUpperCase()) {
+              selfCommitRef.current = true
+              try {
+                onChange(next, group)
+              } finally {
+                selfCommitRef.current = false
+              }
+            }
           }}
         />
         <Input
@@ -439,15 +462,15 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
       // 防重入且校验目标仍属于当前画布，避免切图/撤销后过期失焦回调并发脏写
       if (committingRef.current) return false
       if (!target.parent || editor.tree.getObjectById(target.uuid) !== target) return false
-      committingRef.current = true
-      setError(null)
-      const nextUserData: Record<string, unknown> = { ...(target.userData || {}) }
-      if (nextEntityId) nextUserData.entityId = nextEntityId
-      else delete nextUserData.entityId
-      if (nextBindings.length > 0) nextUserData.bindings = nextBindings
-      else delete nextUserData.bindings
-
       try {
+        committingRef.current = true
+        setError(null)
+        const nextUserData: Record<string, unknown> = { ...(target.userData || {}) }
+        if (nextEntityId) nextUserData.entityId = nextEntityId
+        else delete nextUserData.entityId
+        if (nextBindings.length > 0) nextUserData.bindings = nextBindings
+        else delete nextUserData.bindings
+
         assertBindings([{ tag: target.tag, name: target.name, userData: nextUserData }], project)
         target.userData = nextUserData
         editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target, historyGroup }))
@@ -790,6 +813,7 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                                   label={trendValue ? '曲线颜色' : badgeValue ? '读数标记色条' : meta.activeColor}
                                   value={rule.activeColor}
                                   resetKey={`${target.uuid}:${rule.effect}:active`}
+                                  editor={editor}
                                   onChange={(activeColor, historyGroup) => handleUpdateRule(index, { activeColor }, historyGroup)}
                                 />
                               )}
@@ -798,6 +822,7 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                                   label={meta.inactiveColor}
                                   value={rule.inactiveColor}
                                   resetKey={`${target.uuid}:${rule.effect}:inactive`}
+                                  editor={editor}
                                   onChange={(inactiveColor, historyGroup) => handleUpdateRule(index, { inactiveColor }, historyGroup)}
                                 />
                               )}

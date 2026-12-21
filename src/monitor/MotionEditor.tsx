@@ -161,19 +161,19 @@ export default function MotionEditor({ target, editor, initialEffect, onManage, 
   const apply = (remove = false) => {
     if (applyingRef.current) return
     if (!target.editable || !target.parent || editor.tree.getObjectById(target.uuid) !== target) return
-    applyingRef.current = true
-    const currentBindings: Binding[] = Array.isArray(target.userData?.bindings) ? target.userData.bindings : []
-    const currentSaved = currentBindings.find(b => b.effect === kind)
-    const next = { ...rule, pointId: point.id }
-    const updated = remove ? currentBindings.filter(b => b !== currentSaved)
-      : currentSaved ? currentBindings.map(b => b === currentSaved ? next : b) : [...currentBindings, next]
-    const config = { ...target.userData }
-    if (updated.length) config.bindings = updated
-    else delete config.bindings
-    const addPoint = creating && !remove
-    if (addPoint && !entityId) config.entityId = point.entityId
-    const nextProject = addPoint ? trial.project : project
     try {
+      applyingRef.current = true
+      const currentBindings: Binding[] = Array.isArray(target.userData?.bindings) ? target.userData.bindings : []
+      const currentSaved = currentBindings.find(b => b.effect === kind)
+      const next = { ...rule, pointId: point.id }
+      const updated = remove ? currentBindings.filter(b => b !== currentSaved)
+        : currentSaved ? currentBindings.map(b => b === currentSaved ? next : b) : [...currentBindings, next]
+      const config = { ...target.userData }
+      if (updated.length) config.bindings = updated
+      else delete config.bindings
+      const addPoint = creating && !remove
+      if (addPoint && !entityId) config.entityId = point.entityId
+      const nextProject = addPoint ? trial.project : project
       if (addPoint) assertProject(nextProject)
       assertBindings([{tag:target.tag, name:target.name, userData:config}], nextProject)
       editor.project = nextProject

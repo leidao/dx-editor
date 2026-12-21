@@ -385,3 +385,39 @@ test('AC1/AC3: 交互绘制、删除底层导线与置顶调序即时同步跳�
   hotkeys.deleteSelected()
   assert.equal(wHoriz.getJumpArcs().length, 0, '删除被跨越导线后应立即清除幽灵跳弧')
 })
+
+test('Minor #4: Line.moveEndpoint 仅清除受影响线段的陈旧 jumpArcs，保留其余段跳弧', () => {
+  const root = new Group()
+  // 2 段折线 (0,50)->(100,50)->(100,150)，分别与两根异网线交叉于段 0 和段 1
+  const bent = makeWire('bent', [[0, 50], [100, 50], [100, 150]])
+  const cross0 = makeWire('c0', [[50, 0], [50, 100]])
+  const cross1 = makeWire('c1', [[50, 100], [150, 100]])
+  root.add(cross0, cross1, bent)
+
+  syncWireJumpArcs(root)
+  assert.equal(bent.getJumpArcs().length, 2, '两段应各有 1 个跳弧')
+
+  // 移动起点（仅影响段 0）：段 0 陈旧跳弧被清除，段 1 跳弧保留
+  assert.equal(bent.moveEndpoint('start', new Vector2(10, 60)), true)
+  const afterStart = bent.getJumpArcs()
+  assert.equal(afterStart.length, 1)
+  assert.equal(afterStart[0].segmentIndex, 1)
+
+  // 移动终点（影响段 1）：段 1 陈旧跳弧也被清除
+  assert.equal(bent.moveEndpoint('end', new Vector2(110, 160)), true)
+  assert.equal(bent.getJumpArcs().length, 0)
+})
+
+test('Minor #7: 粗线宽导线（lineWidth >= 6）平行共线重叠不被 Sweep-and-Prune 提前剪枝', () => {
+  const w1 = makeWire('thick-1', [[0, 0], [0, 120]], {}, { style: { lineWidth: 8 } })
+  const w2 = makeWire('thick-2', [[3, 20], [3, 140]], {}, { style: { lineWidth: 8 } })
+  const doc = normalizeDocument({
+    schemaVersion: 2,
+    project: emptyProject(),
+    children: [w1.toJSON(), w2.toJSON()]
+  })
+  // 垂直线 X 间距 3px，大于旧固定 pad=2 但小于 distTol=(8+8)*0.4=6.4，应检出共线重叠告警
+  const report = analyzeDrawingTopology(doc.children)
+  assert.equal(report.collinearOverlaps.length, 1, '粗线共线重叠不应被固定 pad 漏检')
+  assert.ok(Math.abs(report.collinearOverlaps[0].overlapLength - 100) < 1e-5)
+})

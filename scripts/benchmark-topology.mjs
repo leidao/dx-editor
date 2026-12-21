@@ -189,10 +189,12 @@ try {
   cjRoot.add(...cj.children.map(item => Creator.get(item.tag).one(item)))
   const cjJump = []
   const cjJson = []
+  let cjCrossings = 0
   for (let i = 0; i < 12; i++) {
     const a = performance.now()
     syncWireConnections(cjRoot)
-    syncWireJumpArcs(cjRoot)
+    const cjRes = syncWireJumpArcs(cjRoot)
+    cjCrossings = cjRes.crossings.length
     const b = performance.now()
     analyzeDrawingTopology(cj.children)
     const c = performance.now()
@@ -206,7 +208,7 @@ try {
     objects: cj.children.length,
     wires: cj.children.filter(n => n.userData?.role === 'wire').length,
     busbars: cj.children.filter(n => n.userData?.role === 'busbar').length,
-    crossings: 0,
+    crossings: cjCrossings,
     syncConnectionsAndJumpArcs: stats(cjJump),
     jsonTopologyCheck: stats(cjJson)
   })

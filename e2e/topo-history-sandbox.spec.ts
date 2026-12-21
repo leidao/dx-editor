@@ -20,7 +20,7 @@ async function sampleCanvasAlpha(page: Page, x: number, y: number, radius = 2) {
       const dpr = el.width / Math.max(1, rect.width)
       const cx = Math.round(pos.x * dpr)
       const cy = Math.round(pos.y * dpr)
-      const rr = Math.max(1, Math.round(pos.r * dpr))
+      const rr = Math.max(0, Math.round(pos.r * dpr))
       const data = ctx.getImageData(Math.max(0, cx - rr), Math.max(0, cy - rr), rr * 2 + 1, rr * 2 + 1).data
       let maxAlpha = 0
       for (let i = 3; i < data.length; i += 4) if (data[i] > maxAlpha) maxAlpha = data[i]
@@ -51,9 +51,12 @@ test('空白工程交叉导线渲染跨线跳弧且归属不同网络，显式 T
 
   const crossed = await download(page)
   expect(crossed.children.filter(c => c.userData?.role === 'wire')).toHaveLength(2)
-  // 校验竖直线在交点 (260, 240) 右侧拱弧肩部 (265, 235) 处存在真实跳弧像素（该点距水平线与竖直线均 5px，无跳弧时 alpha 为 0），且对称左侧 (255, 235) 无像素
+  // (a) 校验竖直线在交点 (260, 240) 右拱上下肩部 (265, 235)/(265, 245) 存在真实跳弧像素，
+  // 且对称非拱左侧 (255, 235)/(255, 245) 完全透明（均同时远离水平线与竖直线 5px）
   await expect.poll(() => sampleCanvasAlpha(page, 265, 235, 2)).toBeGreaterThan(80)
+  await expect.poll(() => sampleCanvasAlpha(page, 265, 245, 2)).toBeGreaterThan(80)
   await expect.poll(() => sampleCanvasAlpha(page, 255, 235, 1)).toBe(0)
+  await expect.poll(() => sampleCanvasAlpha(page, 255, 245, 1)).toBe(0)
 
   // 选中水平导线并开启接线追踪，应仅包含 1 条导线（视觉交叉绝不导通）
   await tap(page, 160, 240)
@@ -61,18 +64,41 @@ test('空白工程交叉导线渲染跨线跳弧且归属不同网络，显式 T
   await expect(page.getByLabel('接线追踪结果')).toContainText('1 条导线')
   await btn(page, '退出追踪').click()
 
-  // 删除底层水平导线后跳弧应立即清除（无幽灵跳弧），撤销后跳弧恢复
+  // (b) 删除底层水平导线后跳弧应立即清除（无幽灵跳弧），撤销后跳弧恢复
   await tap(page, 160, 240)
   await page.keyboard.press('Delete')
   await expect.poll(() => sampleCanvasAlpha(page, 265, 235, 1)).toBe(0)
+  await expect.poll(() => sampleCanvasAlpha(page, 265, 245, 1)).toBe(0)
   await btn(page, '撤销').click()
   await expect.poll(() => sampleCanvasAlpha(page, 265, 235, 2)).toBeGreaterThan(80)
 
-  // 在水平线上显式插入连接点拆分导线，验证 T 接真实连接点生效
+  // (c) 选中底层水平导线置顶后，跳弧切换至水平线上拱：左上肩 (255, 235) 出现像素，原竖线右下肩 (265, 245) 清零
+  await tap(page, 160, 240)
+  await page.locator('.dx-menu').getByRole('button', { name: '格式' }).click()
+  await page.getByRole('button', { name: /移到顶层/ }).click()
+  await expect.poll(() => sampleCanvasAlpha(page, 255, 235, 2)).toBeGreaterThan(80)
+  await expect.poll(() => sampleCanvasAlpha(page, 265, 235, 2)).toBeGreaterThan(80)
+  await expect.poll(() => sampleCanvasAlpha(page, 265, 245, 1)).toBe(0)
+  await btn(page, '撤销').click()
+
+  // (d) 显式 T 接同网验证：删除未接竖线，在水平线 (260, 240) 插入显式连接点并从该连接点拉出同网支路，
+  // 真实 T 接交汇处不误渲染跳弧且 3 条导线归属同一网络
+  await tap(page, 260, 160)
+  await page.keyboard.press('Delete')
   await tap(page, 160, 240)
   await btn(page, '连接点').click()
   await tap(page, 260, 240)
+  await expect(page.locator('.dx-status')).toContainText('3 个图形')
+  await drawWire(page, [260, 240], [260, 360])
   await expect(page.locator('.dx-status')).toContainText('4 个图形')
+  // 连接点圆心 (260, 240) 渲染实心连接点，而跳弧肩部单像素 (265, 235)/(265, 245)（距圆心 7.07px > 连接点半径 5px）完全无跳弧像素
+  await expect.poll(() => sampleCanvasAlpha(page, 260, 240, 0)).toBeGreaterThan(200)
+  await expect.poll(() => sampleCanvasAlpha(page, 265, 235, 0)).toBe(0)
+  await expect.poll(() => sampleCanvasAlpha(page, 265, 245, 0)).toBe(0)
+  await tap(page, 160, 240)
+  await btn(page, '追踪接线').click()
+  await expect(page.getByLabel('接线追踪结果')).toContainText('3 条导线')
+  await btn(page, '退出追踪').click()
 })
 
 test('带测点绑定的已连线设备移动保连线，单步撤销重做保留稳定 ID 与测点映射，Esc 中断不脏栈', async ({ page }) => {

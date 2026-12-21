@@ -54,6 +54,7 @@ export class EditorView extends EventDispatcher {
   ground!: Scene
   /** 内容层 */
   tree!: Scene
+  private renderTreeRaw?: () => void
   /** 变化层 */
   sky!: Scene
   /** 控制器 */
@@ -97,6 +98,14 @@ export class EditorView extends EventDispatcher {
     this.camera = new Camera()
     this.ground = new Scene({ container: this.domElement, camera: this.camera })
     this.tree = new Scene({ container: this.domElement, camera: this.camera })
+    // 统一收口所有直接调用 tree.render() 的内容编辑路径，自动同步跨线跳弧；
+    // 镜头平移/缩放走 renderLayers() -> renderTreeRaw()，避免冗余重算。
+    const rawTreeRender = this.tree.render
+    this.renderTreeRaw = rawTreeRender
+    this.tree.render = () => {
+      syncWireJumpArcs(this.tree)
+      rawTreeRender()
+    }
     this.sky = new Scene({ container: this.domElement, camera: this.camera })
     // 控制器相关
     this.orbitControler = new OrbitControler(this.tree)
@@ -125,7 +134,8 @@ export class EditorView extends EventDispatcher {
 
   private renderLayers() {
     this.ground.render()
-    this.tree.render()
+    if (this.renderTreeRaw) this.renderTreeRaw()
+    else this.tree.render()
     this.sky.render()
   }
 
@@ -428,7 +438,8 @@ export class EditorView extends EventDispatcher {
     for (const node of previous) node.destroy()
     this.tree.add(...children)
     syncWireJumpArcs(this.tree)
-    this.tree.render()
+    if (this.renderTreeRaw) this.renderTreeRaw()
+    else this.tree.render()
   }
 
   exportJson(children: IObject[]) {
@@ -460,10 +471,15 @@ export class EditorView extends EventDispatcher {
 
   private stageDocument({ children, project }: Drawing) {
     const prepared = this.prepareChildren(children)
-    // Legacy files can grow during migration. Refuse before disturbing the
-    // active drawing if the resulting v2 file could not be saved and reopened.
-    assertFileSize(JSON.stringify({ schemaVersion: SCHEMA_VERSION, project, children: snapshotChildren(prepared) }))
-    return prepared
+    try {
+      // Legacy files can grow during migration. Refuse before disturbing the
+      // active drawing if the resulting v2 file could not be saved and reopened.
+      assertFileSize(JSON.stringify({ schemaVersion: SCHEMA_VERSION, project, children: snapshotChildren(prepared) }))
+      return prepared
+    } catch (error) {
+      for (const node of prepared) node.destroy()
+      throw error
+    }
   }
 
   private applyDocument(prepared: Object2D[], project: Project) {
