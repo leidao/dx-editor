@@ -21,6 +21,53 @@ export type LineType = Object2DType & {
   pickingBuffer?: number
 }
 
+export type LineJumpArc = {
+  segmentIndex: number
+  points: [number, number][]
+}
+
+function sameJumpArcs(a?: LineJumpArc[], b?: LineJumpArc[]): boolean {
+  const lenA = a?.length ?? 0
+  const lenB = b?.length ?? 0
+  if (lenA !== lenB) return false
+  if (lenA === 0) return true
+  for (let i = 0; i < lenA; i++) {
+    const arcA = a![i]
+    const arcB = b![i]
+    if (arcA.segmentIndex !== arcB.segmentIndex || arcA.points.length !== arcB.points.length) return false
+    for (let j = 0; j < arcA.points.length; j++) {
+      if (Math.abs(arcA.points[j][0] - arcB.points[j][0]) > 1e-4 || Math.abs(arcA.points[j][1] - arcB.points[j][1]) > 1e-4) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function buildJumpPath(points: [number, number][], arcs: LineJumpArc[]): PathPoint[] {
+  if (points.length < 2 || !arcs.length) return points
+  const bySegment = new Map<number, LineJumpArc[]>()
+  for (const arc of arcs) {
+    let list = bySegment.get(arc.segmentIndex)
+    if (!list) {
+      list = []
+      bySegment.set(arc.segmentIndex, list)
+    }
+    list.push(arc)
+  }
+  const result: PathPoint[] = [points[0]]
+  for (let i = 0; i < points.length - 1; i++) {
+    const segArcs = bySegment.get(i)
+    if (segArcs) {
+      for (const arc of segArcs) {
+        for (const pt of arc.points) result.push(pt)
+      }
+    }
+    result.push(points[i + 1])
+  }
+  return result
+}
+
 export class Line extends Object2D {
   /** 图层拾取缓存机制，如 1px 宽度的线鼠标很难拾取(点击)到, 通过设置该参数可扩大拾取的范围 */
   pickingBuffer = 4
@@ -29,6 +76,8 @@ export class Line extends Object2D {
   _style: StandStyle = new StandStyle()
   private points: [number, number][] = []
   private outline?: PathPoint[]
+  /** 瞬态跨线跳弧几何，仅用于渲染与拾取，不写入序列化 JSON */
+  private jumpArcs?: LineJumpArc[]
   /** 类型 */
   public get tag() { return 'Line' }
   constructor(attr: LineType = {}) {
@@ -73,13 +122,30 @@ export class Line extends Object2D {
     this.outline = undefined
     return true
   }
+  /** 读取当前瞬态跨线跳弧 */
+  getJumpArcs(): readonly LineJumpArc[] {
+    return this.jumpArcs ?? []
+  }
+  /** 设置或清除瞬态跨线跳弧（不写入序列化 JSON） */
+  setJumpArcs(arcs?: LineJumpArc[]) {
+    const next = arcs && arcs.length ? arcs : undefined
+    if (sameJumpArcs(this.jumpArcs, next)) return
+    this.jumpArcs = next
+    this.outline = undefined
+    this.computeBoundsBox()
+  }
   /** 只读遍历坐标，避免绘制手柄时逐帧复制整条线路。 */
   forEachPoint(visit: (x: number, y: number, index: number) => void) {
     this.points.forEach((point, index) => visit(point[0], point[1], index))
   }
   private get pathPoints() {
-    if (this.userData.role !== 'drawing') return this.points
-    return this.outline ??= drawingPath(this.userData.pathKind, this.points)
+    if (this.userData.role === 'drawing') {
+      return this.outline ??= drawingPath(this.userData.pathKind, this.points)
+    }
+    if (this.jumpArcs?.length) {
+      return this.outline ??= buildJumpPath(this.points, this.jumpArcs)
+    }
+    return this.points
   }
   forEachPathPoint(visit: (x: number, y: number) => void) {
     for (const [x, y] of this.pathPoints) visit(x, y)

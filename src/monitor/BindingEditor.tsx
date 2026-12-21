@@ -204,9 +204,18 @@ function CommitTextInput({
   )
 }
 
-function ColorInput({ label, value, onChange }: { label: string; value: string; onChange: (hex: string) => void }) {
+function ColorInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: string
+  onChange: (hex: string, historyGroup?: symbol) => void
+}) {
   const [text, setText] = useState(value)
   const skipBlurRef = useRef(false)
+  const swatchGroupRef = useRef<symbol | undefined>(undefined)
 
   useEffect(() => setText(value), [value])
 
@@ -229,10 +238,17 @@ function ColorInput({ label, value, onChange }: { label: string; value: string; 
           className="dx-binding-editor__color-swatch"
           value={HEX_COLOR.test(value) ? value : '#1767DD'}
           aria-label={label}
+          onFocus={() => {
+            swatchGroupRef.current = Symbol('binding-color')
+          }}
+          onBlur={() => {
+            swatchGroupRef.current = undefined
+          }}
           onChange={(e) => {
             const next = e.target.value.toUpperCase()
             setText(next)
-            if (next !== value.toUpperCase()) onChange(next)
+            const group = swatchGroupRef.current ?? (swatchGroupRef.current = Symbol('binding-color'))
+            if (next !== value.toUpperCase()) onChange(next, group)
           }}
         />
         <Input
@@ -288,6 +304,7 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
   const [, setVersion] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const entryCard = useRef<HTMLDivElement>(null)
+  const committingRef = useRef(false)
   const [openEffect, setOpenEffect] = useState<EffectKey | null>(initialEffect ?? null)
   const [nextEffect, setNextEffect] = useState<EffectKey | undefined>(undefined)
   const [nextPointId, setNextPointId] = useState<string | undefined>(undefined)
@@ -409,7 +426,11 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
   )
 
   const commitUserData = useCallback(
-    (nextEntityId: string | undefined, nextBindings: Binding[]): boolean => {
+    (nextEntityId: string | undefined, nextBindings: Binding[], historyGroup?: symbol): boolean => {
+      // 防重入且校验目标仍属于当前画布，避免切图/撤销后过期失焦回调并发脏写
+      if (committingRef.current) return false
+      if (!target.parent || editor.tree.getObjectById(target.uuid) !== target) return false
+      committingRef.current = true
       setError(null)
       const nextUserData: Record<string, unknown> = { ...(target.userData || {}) }
       if (nextEntityId) nextUserData.entityId = nextEntityId
@@ -420,19 +441,26 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
       try {
         assertBindings([{ tag: target.tag, name: target.name, userData: nextUserData }], project)
         target.userData = nextUserData
-        editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target }))
+        editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target, historyGroup }))
         editor.render()
         return true
       } catch (err) {
         setError(err instanceof Error ? err.message : '绑定配置校验未通过')
         return false
+      } finally {
+        committingRef.current = false
       }
     },
     [editor, target, project]
   )
 
+  const latestBindings = (): Binding[] => Array.isArray(target.userData?.bindings) ? target.userData.bindings : []
+
   const handleAddRule = () => {
     if (!nextEffect || !nextPointId) return
+    const current = latestBindings()
+    // 防连点重复提交同一动效类型
+    if (current.some((rule) => rule.effect === nextEffect)) return
     const picked = pointMap.get(nextPointId)
     if (!picked) {
       setError('请选择有效的驱动测点后再添加规则。')
@@ -448,21 +476,25 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
     }
     const defaultWhen = getDefaultCondition(nextEffect, picked)
     const rule = createBinding(picked.id, nextEffect, { when: defaultWhen })
-    if (commitUserData(entityId, [...bindings, rule])) {
+    if (commitUserData(entityId, [...current, rule])) {
       setOpenEffect(rule.effect)
       setNextPointId(undefined)
     }
   }
 
-  const handleUpdateRule = (index: number, patch: Partial<Binding>) => {
+  const handleUpdateRule = (index: number, patch: Partial<Binding>, historyGroup?: symbol) => {
+    const current = latestBindings()
+    if (index < 0 || index >= current.length) return
     commitUserData(
       entityId,
-      bindings.map((item, i) => (i === index ? { ...item, ...patch } : item))
+      current.map((item, i) => (i === index ? { ...item, ...patch } : item)),
+      historyGroup
     )
   }
 
   const handleChangeRulePoint = (index: number, pointId: string) => {
-    const rule = bindings[index]
+    const current = latestBindings()
+    const rule = current[index]
     const nextPoint = pointMap.get(pointId)
     if (!rule || !nextPoint) return
     const allowed = getAllowedConditions(nextPoint)
@@ -479,8 +511,10 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
   }
 
   const handleRemoveRule = (index: number) => {
-    const removed = bindings[index]
-    const next = bindings.filter((_, i) => i !== index)
+    const current = latestBindings()
+    const removed = current[index]
+    if (!removed) return
+    const next = current.filter((_, i) => i !== index)
     if (commitUserData(entityId, next) && openEffect === removed?.effect) setOpenEffect(next[0]?.effect ?? null)
   }
 
@@ -746,14 +780,14 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                                 <ColorInput
                                   label={trendValue ? '曲线颜色' : badgeValue ? '读数标记色条' : meta.activeColor}
                                   value={rule.activeColor}
-                                  onChange={(activeColor) => handleUpdateRule(index, { activeColor })}
+                                  onChange={(activeColor, historyGroup) => handleUpdateRule(index, { activeColor }, historyGroup)}
                                 />
                               )}
                               {meta.inactiveColor && (
                                 <ColorInput
                                   label={meta.inactiveColor}
                                   value={rule.inactiveColor}
-                                  onChange={(inactiveColor) => handleUpdateRule(index, { inactiveColor })}
+                                  onChange={(inactiveColor, historyGroup) => handleUpdateRule(index, { inactiveColor }, historyGroup)}
                                 />
                               )}
                             </div>

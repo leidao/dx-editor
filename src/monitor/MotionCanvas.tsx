@@ -29,6 +29,8 @@ export function MotionCanvas({ target, rule, sample, point, playing, closed }: P
     const { x, y, width, height } = stage.children[0].bounds
     if (![x, y, width, height].every(Number.isFinite) || !(width || height)) {
       ctx.clearRect(0, 0, el.width, el.height)
+      for (const view of views) view.destroy()
+      stage.destroy()
       return
     }
     const turning = kind === 'rotate'
@@ -86,6 +88,7 @@ export function MotionCanvas({ target, rule, sample, point, playing, closed }: P
       observer.disconnect()
       if (frame !== undefined) cancelAnimationFrame(frame)
       stage.traverse(item => { if (item instanceof Img) item.removeEventListener(ImgEvent.LOAD, sync) })
+      for (const view of views) view.destroy()
       stage.destroy()
     }
   }, [target, kind, point])

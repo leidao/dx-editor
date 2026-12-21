@@ -175,6 +175,16 @@ export class Img extends Object2D {
     return new Img(data)
   }
 
+  /** 显式解绑 Image 回调并释放解码资源，防止切图与撤销/重做累积泄漏。 */
+  destroy() {
+    if (this.image instanceof Image) {
+      this.image.onload = null
+      this.image.onerror = null
+      this.image.removeAttribute?.('src')
+    }
+    super.destroy()
+  }
+
 }
 
 Creator.register(Img)

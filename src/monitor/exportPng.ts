@@ -3,6 +3,8 @@ import {
   type IObject, type Object2D, type StandStyleType
 } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
+import { syncWireConnections } from '../dxEditor/wireConnections'
+import { syncWireJumpArcs } from '../dxEditor/wireTopology'
 import { normalizeDocument } from './document'
 import { hasInk } from './ink'
 import { lineInk } from './lineInk'
@@ -235,6 +237,12 @@ export async function exportPng(drawing: Drawing, options: Options = {}): Promis
     if (!ctx) throw new PngError('无法创建 PNG 导出画布')
     if (document.fonts) await withDeadline(document.fonts.ready, '字体加载超时，请稍后重试')
     nodes = makeNodes(children, images)
+    // 导出 PNG 前同步显式连线与非同网跨线跳弧，保证离屏导出与画布视觉一致
+    const staging = new Group()
+    staging.add(...nodes)
+    syncWireConnections(staging)
+    syncWireJumpArcs(staging)
+    staging.clear()
     const frame = viewport ? viewportFrame(viewport, scale) : pngFrame(nodes, ctx, scale)
     await withDeadline(Promise.all(Array.from(images, ([src, image]) => loadImage(src, image))), '内嵌图片加载超时')
     canvas.width = frame.width

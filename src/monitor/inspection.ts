@@ -1,4 +1,5 @@
 import type { IObject } from '@/dxCanvas'
+import { analyzeDrawingTopology } from '../dxEditor/topologyCore'
 import { bindingPoints, buildReferenceIndex, restrictions } from './references'
 import { EFFECTS, getAllowedConditions, type Binding, type Drawing, type Point } from './model'
 import { SOURCE_METHOD } from './rules'
@@ -138,6 +139,30 @@ export function inspectDrawing({ children, project }: Drawing) {
         : new Set((bindings as Binding[]).flatMap(bindingPoints).map(id => pointMap.get(id)?.key))
       const detail = [...Array.from(devices, id => entities.get(id)), ...keys].filter(Boolean).join(' / ')
       findings.push({ ...issue, uuid, label: nameOf(node), path, position: node.position ?? [0, 0], restriction, detail })
+    }
+  }
+  const topology = analyzeDrawingTopology(children)
+  for (const overlap of topology.collinearOverlaps) {
+    for (const [selfId, otherName] of [
+      [overlap.wireAId, overlap.wireBName],
+      [overlap.wireBId, overlap.wireAName]
+    ] as const) {
+      const entry = objects.get(selfId)
+      if (!entry) continue
+      const { node, parents } = entry
+      const path = parents.map(nameOf).join(' / ')
+      const restriction = [...parents, node].map(restrictions).filter(Boolean).join(' · ')
+      findings.push({
+        uuid: selfId,
+        label: nameOf(node),
+        level: 'warning',
+        action: 'wiring',
+        reason: `与非同网导线「${otherName}」存在共线重叠（约 ${Math.round(overlap.overlapLength)} px），未建立电气连接`,
+        path,
+        position: node.position ?? [0, 0],
+        restriction,
+        detail: `仅告警不自动合并拓扑 · 重叠中点 (${Math.round(overlap.midpoint[0])}, ${Math.round(overlap.midpoint[1])})`
+      })
     }
   }
   const withPoints = new Set(project.points.map(point => point.entityId))

@@ -35,8 +35,20 @@ const File = () => {
   const hint = useShortcutHint(editor)
   const inputRef = useRef<HTMLInputElement>(null)
   const reading = useRef<AbortController | null>(null)
+  const busyActionRef = useRef(false)
   const [spinning, setSpinning] = useState(false)
   const [recoveryOpen, setRecoveryOpen] = useState(false)
+
+  /** 串行防重入封装，避免切换示例/新建/导出期间重复点击触发双弹窗或并发覆盖。 */
+  const runExclusive = useCallback(async (action: () => Promise<void>) => {
+    if (busyActionRef.current) return
+    busyActionRef.current = true
+    try {
+      await action()
+    } finally {
+      busyActionRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     if (!editor) return
@@ -80,6 +92,7 @@ const File = () => {
 
   const downloadPng = async (mode: 'project' | 'white' | 'transparent' | 'viewport') => {
     if (!editor) return
+    await runExclusive(async () => {
     setSpinning(true)
     try {
       if (editor.selector.editing) editor.selector.closeInnerEditor()
@@ -116,6 +129,7 @@ const File = () => {
     } catch (error) {
       message.error(error instanceof Error ? error.message : 'PNG 导出失败')
     } finally { setSpinning(false) }
+    })
   }
 
   const readFile = async (file: File) => {
@@ -139,10 +153,10 @@ const File = () => {
   const items: MenuProps['items'] = [
     {
       key: 'new', label: <span className="text-12px ml-10px">新建</span>, icon: <新建 />,
-      onClick: async () => {
+      onClick: () => void runExclusive(async () => {
         if (!editor || !await editor.documentSession.confirmDiscard()) return
         editor.importJson({ schemaVersion: 2, children: [], project: emptyProject() })
-      }
+      })
     },
     {
       key: 'open', label: <span className="text-12px ml-10px">打开</span>, icon: <打开 />,
@@ -150,30 +164,30 @@ const File = () => {
     },
     {
       key: 'examples', label: '打开示例', children: [
-        { key: 'chengjiang', label: '澄江枢纽站 · 三电压等级与转供', onClick: async () => {
+        { key: 'chengjiang', label: '澄江枢纽站 · 三电压等级与转供', onClick: () => void runExclusive(async () => {
           if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(chengjiangStation())
-        } },
-        { key: 'station', label: '东港配电室 · 实时监控', onClick: async () => {
+        }) },
+        { key: 'station', label: '东港配电室 · 实时监控', onClick: () => void runExclusive(async () => {
           if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(stationExample())
-        } },
-        { key: 'renewable', label: '云岚光储充站 · 双向功率', onClick: async () => {
+        }) },
+        { key: 'renewable', label: '云岚光储充站 · 双向功率', onClick: () => void runExclusive(async () => {
           try {
             const { renewableStation } = await import('@/monitor/renewableStation')
             if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(renewableStation())
           } catch (error) { message.error('无法打开光储充示例。' + (error as Error).message) }
-        } },
-        { key: 'feeder', label: '10 kV 馈线 · T 接与图签', onClick: async () => {
+        }) },
+        { key: 'feeder', label: '10 kV 馈线 · T 接与图签', onClick: () => void runExclusive(async () => {
           try {
             const { default: data } = await import('../../../../../../examples/10kV-feeder.json')
             if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(data)
           } catch { message.error('无法打开馈线示例') }
-        } },
-        { key: 'legacy', label: '旧版接线图', onClick: async () => {
+        }) },
+        { key: 'legacy', label: '旧版接线图', onClick: () => void runExclusive(async () => {
           try {
             const { default: data } = await import('@/dxEditor/data.json')
             if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(data)
           } catch { message.error('无法打开旧版示例') }
-        } }
+        }) }
       ]
     },
     { type: 'divider' },

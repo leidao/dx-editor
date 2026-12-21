@@ -153,7 +153,10 @@ export default function App() {
     view.addEventListener(EditorEvent.EDIT_TABLE, event => {
       const target = event.target
       if (!(target instanceof Rect) || !target.userData.table) return
-      setTable({ target, row: event.cell?.row ?? 0, col: event.cell?.col ?? 0 })
+      const nextRow = event.cell?.row ?? 0
+      const nextCol = event.cell?.col ?? 0
+      setTable(prev => (prev?.target === target && prev.row === nextRow && prev.col === nextCol
+        ? prev : { target, row: nextRow, col: nextCol }))
     })
     void view.documentSession.restoreDraft(async name => await ui.current.modal.confirm({
       title: '发现上次未保存的工程草稿',
@@ -214,7 +217,7 @@ export default function App() {
     setRight(true)
   }
   const run = () => {
-    if (!editor) return
+    if (!editor || preview) return
     try {
       editor.finishTool()
       setPreview(normalizeDocument(editor.getDocument()))

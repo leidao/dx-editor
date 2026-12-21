@@ -509,7 +509,12 @@ export default class Selector {
     this.editor.removeEventListener(EditorEvent.SELECT, this.onSelect)
 
     this.editor.removeEventListener(KeyEvent.DOWN, this.onKeyDown)
-
+    this.resetDrag()
+    this.hoverTarget = null
+    this.leafList.reset()
+    this.simulateTarget.clear()
+    this.selectArea.clear()
+    this.editToolList = {}
   }
 
 

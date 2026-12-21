@@ -52,6 +52,7 @@ function record(value: unknown, label: string): asserts value is IObject {
 function fields(value: unknown, allowed: string[], label: string): asserts value is IObject {
   record(value, label)
   for (const key of Object.keys(value)) {
+    check(key !== '__proto__' && key !== 'constructor' && key !== 'prototype', `${label}包含不安全的保留字段「${key}」`)
     check(allowed.includes(key), `${label}包含不支持的字段「${key}」`)
   }
 }
@@ -91,7 +92,7 @@ export function checkImage(src: unknown, checked = new Set<string>()) {
       .replace(/url\(\s*#[\w:.-]+\s*\)/gi, '')
       .replace(/\sxmlns(?::xlink)?\s*=\s*["']http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)["']/g, '')
     check(/^<svg[\s/>]/.test(svg) && !/<(?!\/?(?:svg|defs|g|path|rect|circle|ellipse|line|polyline|polygon|clipPath|mask|linearGradient|radialGradient|stop|title|desc|text|tspan)[\s/>])/.test(svg) &&
-      !/(?:[&\\\0@]|\/[*/]|\b(?:on[\w-]+|href|src|xml:base)\s*=|(?:url|image|image-set)\s*\(|(?:javascript|data|https?|file|blob)\s*:)/i.test(svg),
+      !/(?:[&\\\0@]|\/[*/]|\b(?:on[\w-]+|href|src|xml:base|formaction)\s*=|(?:url|image|image-set|expression)\s*\(|(?:javascript|vbscript|data|https?|file|blob)\s*:)/i.test(svg),
       'SVG 图片包含不支持的标签、脚本或外部资源')
   } else {
     const signatures: Record<string, string> = { png: '\x89PNG\r\n\x1a\n', jpeg: '\xff\xd8\xff', gif: 'GIF8', webp: 'RIFF' }

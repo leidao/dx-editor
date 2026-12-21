@@ -32,6 +32,7 @@ import { emptyProject, SCHEMA_VERSION, type Drawing, type Project } from '@/moni
 import { assertBindings } from '@/monitor/validation'
 import { chengjiangStation } from '@/monitor/chengjiang/drawing'
 import { syncWireConnections } from './wireConnections'
+import { syncWireJumpArcs } from './wireTopology'
 import DocumentSession from './documentSession'
 import LineVertexEditor from './lineVertexEditor'
 
@@ -118,6 +119,7 @@ export class EditorView extends EventDispatcher {
   }
   render = () => {
     syncWireConnections(this.tree)
+    syncWireJumpArcs(this.tree)
     this.renderLayers()
   }
 
@@ -172,7 +174,9 @@ export class EditorView extends EventDispatcher {
     this.cancelResize()
     if (!this.downing) {
       // A wire or busbar remains live between pointer presses.
-      if (pendingShape(this) || this.tool.activeTool?.pending) this.tool.setActiveTool('operationGraph')
+      if ((pendingShape(this) || this.tool.activeTool?.pending) && this.tool.toolMap.has('operationGraph')) {
+        this.tool.setActiveTool('operationGraph')
+      }
       return
     }
     this.pointer = undefined
@@ -181,11 +185,14 @@ export class EditorView extends EventDispatcher {
     this.selector.cancelDrag()
     this.dragging = false
     this.orbitControler.pointerup()
-    if (this.tool.getActiveToolName() !== 'operationGraph') this.tool.setActiveTool('operationGraph')
+    if (this.tool.toolMap.has('operationGraph') && this.tool.getActiveToolName() !== 'operationGraph') {
+      this.tool.setActiveTool('operationGraph')
+    }
   }
 
   onPointerdown = (event: PointerEvent) => {
-    if (this.suspended || event.button !== 0 || this.downing || this.resizing) return
+    // 忽略非主指针及并发重入，确保单手势单指针原子语义
+    if (this.suspended || event.button !== 0 || event.isPrimary === false || this.downing || this.resizing) return
     if (this.selector.editing) this.selector.closeInnerEditor()
     const corner = this.selectionLayer.hit(event)
     if (corner) {
@@ -400,18 +407,27 @@ export class EditorView extends EventDispatcher {
   }
 
   private prepareChildren(children: IObject[]): Object2D[] {
-    const prepared = children.map(item => Creator.get(item.tag).one(item))
-    // Compute geometry before touching the open document. Invalid nested data can throw here.
-    const staging = new Group()
-    staging.add(...prepared)
-    syncWireConnections(staging)
-    staging.clear()
-    return prepared
+    const prepared: Object2D[] = []
+    try {
+      for (const item of children) prepared.push(Creator.get(item.tag).one(item))
+      // Compute geometry before touching the open document. Invalid nested data can throw here.
+      const staging = new Group()
+      staging.add(...prepared)
+      syncWireConnections(staging)
+      staging.clear()
+      return prepared
+    } catch (error) {
+      for (const node of prepared) node.destroy()
+      throw error
+    }
   }
 
   private replaceChildren(children: Object2D[]) {
+    const previous = [...this.tree.children]
     this.tree.clear()
+    for (const node of previous) node.destroy()
     this.tree.add(...children)
+    syncWireJumpArcs(this.tree)
     this.tree.render()
   }
 
@@ -430,7 +446,11 @@ export class EditorView extends EventDispatcher {
     }
     if (stale()) return
     const prepared = this.stageDocument(drawing)
-    if (await this.documentSession.confirmDiscard() && !stale()) this.applyDocument(prepared, drawing.project)
+    if (await this.documentSession.confirmDiscard() && !stale()) {
+      this.applyDocument(prepared, drawing.project)
+    } else {
+      for (const node of prepared) node.destroy()
+    }
   }
 
   importJson(data: unknown) {
@@ -454,10 +474,13 @@ export class EditorView extends EventDispatcher {
     if (this.selector.editing) this.selector.closeInnerEditor(true)
     if (this.tool.toolMap.has('operationGraph')) this.tool.setActiveTool('operationGraph')
     this.selector.cancel()
+    this.selector.hoverTarget = null
     // Clipboard links belong to this project's entity and point IDs. Keep the
     // clipboard intact on validation errors, discard it on actual replacement.
     if (this.pasteData?.children.length) {
+      const staleClipboard = [...this.pasteData.children]
       this.pasteData.clear()
+      for (const node of staleClipboard) node.destroy()
       this.dispatchEvent(EditorEvent.PASTE_CHANGE, new EditorEvent('reset'))
     }
     this.replaceChildren(prepared)
@@ -623,6 +646,8 @@ export class EditorView extends EventDispatcher {
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
     this.selector.destroy()
+    this.pasteData?.destroy()
+    this.selectionLayer?.destroy()
     this.ground.destroy()
     this.tree.destroy()
     this.sky.destroy()

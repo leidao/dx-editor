@@ -308,6 +308,7 @@ export class MonitorBoard extends Scene {
     this.cancelPan()
     this.controls.removeAllListeners()
     this.pointed = undefined
+    for (const effect of this.effects) effect.destroy()
     this.effects = []
     super.destroy()
   }

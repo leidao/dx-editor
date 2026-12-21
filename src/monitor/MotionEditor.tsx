@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Button, Select } from 'antd'
 import { CaretRightOutlined, PauseOutlined, CheckOutlined, DeleteOutlined } from '@ant-design/icons'
 import { EditorEvent } from '@/dxEditor/event'
@@ -89,6 +89,7 @@ export default function MotionEditor({ target, editor, initialEffect, onManage, 
     ? initialEffect : existing && isMotion(existing) ? existing : isLine ? 'flow' : 'blink')
   const [draft, setDraft] = useState<{ target: typeof target, project: typeof project, rule: Binding }>()
   const [error, setError] = useState('')
+  const applyingRef = useRef(false)
   const [playing, setPlaying] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
   const saved = bindings.find(b => b.effect === kind)
   const edited = draft?.target === target && draft.project === project && draft.rule.effect === kind ? draft.rule : undefined
@@ -158,10 +159,14 @@ export default function MotionEditor({ target, editor, initialEffect, onManage, 
     change(next)
   }
   const apply = (remove = false) => {
-    if (!target.editable || !target.parent) return
+    if (applyingRef.current) return
+    if (!target.editable || !target.parent || editor.tree.getObjectById(target.uuid) !== target) return
+    applyingRef.current = true
+    const currentBindings: Binding[] = Array.isArray(target.userData?.bindings) ? target.userData.bindings : []
+    const currentSaved = currentBindings.find(b => b.effect === kind)
     const next = { ...rule, pointId: point.id }
-    const updated = remove ? bindings.filter(b => b !== saved)
-      : saved ? bindings.map(b => b === saved ? next : b) : [...bindings, next]
+    const updated = remove ? currentBindings.filter(b => b !== currentSaved)
+      : currentSaved ? currentBindings.map(b => b === currentSaved ? next : b) : [...currentBindings, next]
     const config = { ...target.userData }
     if (updated.length) config.bindings = updated
     else delete config.bindings
@@ -173,13 +178,14 @@ export default function MotionEditor({ target, editor, initialEffect, onManage, 
       assertBindings([{tag:target.tag, name:target.name, userData:config}], nextProject)
       editor.project = nextProject
       target.userData = config
-      const historyLabel = (remove ? '移除' : saved ? '修改' : '添加') + (remove && saved ? presetFor(saved)?.label : selected?.label)
+      const historyLabel = (remove ? '移除' : currentSaved ? '修改' : '添加') + (remove && currentSaved ? presetFor(currentSaved)?.label : selected?.label)
       editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target, historyLabel }))
       editor.render()
       setDraft(undefined)
       setThreshold(undefined)
       setError('')
     } catch (err) { setError((err as Error).message) }
+    finally { applyingRef.current = false }
   }
   const renderPoint = ({ data }: { data: { label: string, value: string } }) => {
     const item = points.get(data.value)

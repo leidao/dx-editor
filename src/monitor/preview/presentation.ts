@@ -1,5 +1,6 @@
 import { Bounds, boundsInParent, Box, Group, Img, Line, Matrix3, Object2D, Rect, type StandStyleType, Text, Vector2 } from '@/dxCanvas'
 import { syncWireConnections } from '@/dxEditor/wireConnections'
+import { syncWireJumpArcs } from '@/dxEditor/wireTopology'
 import { alignMovingEnds, attachMovingEnds, type MovingEnd } from './wires'
 import { flowDirection } from '../motion'
 import { paintFlow } from './flow'
@@ -182,6 +183,7 @@ export class Presentation {
   static install(root: Group, points: Map<string, Point>) {
     // Establish the design pose before measuring any rotation centers.
     const connections = syncWireConnections(root)
+    syncWireJumpArcs(root)
     const rotations = new Map<Object2D, MovingEnd[]>()
     const views: Presentation[] = []
     function visit(node: Object2D, color?: Evaluated) {
@@ -386,5 +388,15 @@ export class Presentation {
       ctx.stroke()
     }
     ctx.restore()
+  }
+
+  /** 显式释放离屏着色缓存画布，避免切图或关闭预览后残留 GPU/Canvas 内存。 */
+  destroy() {
+    if (this.tile) {
+      this.tile.bitmap.width = 0
+      this.tile.bitmap.height = 0
+      this.tile = undefined
+    }
+    this.lines = []
   }
 }
