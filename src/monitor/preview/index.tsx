@@ -40,6 +40,8 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const { project } = drawing
   const { message } = AntApp.useApp()
   const [study] = useState(() => isChengjiang(project))
+  // 预览会话启动时固化路由配置快照，防止父组件跨断点重渲染导致 MonitorBoard/runtime 意外重建与停机
+  const [sessionRouting] = useState(() => routing)
   const [runtime] = useState(() => new MonitorRuntime(project, {}, study ? sampler('split') : undefined))
   const [objectCount] = useState(() => {
     let count = 0
@@ -127,7 +129,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   }
 
   useLayoutEffect(() => {
-    const viewport = new MonitorBoard(canvas.current!, drawing, select, setZoom, setLocation, routing)
+    const viewport = new MonitorBoard(canvas.current!, drawing, select, setZoom, setLocation, sessionRouting)
     board.current = viewport
     runtime.start()
     return () => {
@@ -135,7 +137,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       board.current = undefined
       runtime.stop()
     }
-  }, [runtime, drawing, select, routing])
+  }, [runtime, drawing, select, sessionRouting])
   useEffect(() => { board.current?.update(live, motion, rate) }, [live, motion, rate])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

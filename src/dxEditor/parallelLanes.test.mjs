@@ -421,8 +421,10 @@ test('Major #3 回归: 拖拽/顶点编辑被中断取消时先复位交互标�
   const observedInteractive = []
   const editor = new EditorView({ container: undefined, requestDiscard: async () => true })
   editor.tree = tree
+  editor.tree.render = () => {}
   editor.sky = { render() {} }
   editor.ground = { render() {} }
+  editor.cursor = { setCursor() {} }
   editor.renderTreeRaw = () => {}
   editor.orbitControler = { pointerup() {} }
   editor.tool = { toolMap: new Map(), activeTool: null, getActiveToolName: () => 'operationGraph' }
@@ -529,4 +531,39 @@ test('Minor #2 & #4 回归: Line.moveEndpoint 清理 routedPoints 时同步清�
   editor.tree.add(oldNode)
   editor.exportJson([])
   assert.equal(cleared, 1)
+})
+
+test('第 2 轮复审 Minor #1 回归: 框选拖拽经 cancelPointer 中断时无条件清除蓝色选框并恢复原选区', () => {
+  const editor = new EditorView({ container: undefined, requestDiscard: async () => true })
+  const tree = new Group()
+  const w1 = makeWire('keep-selected', [[0, 0], [80, 0]])
+  tree.add(w1)
+  editor.tree = tree
+  editor.tree.render = () => {}
+  editor.sky = { render() {} }
+  editor.ground = { render() {} }
+  editor.cursor = { setCursor() {} }
+  editor.renderTreeRaw = () => {}
+  editor.orbitControler = { pointerup() {} }
+  editor.tool = { toolMap: new Map(), activeTool: null, getActiveToolName: () => 'operationGraph' }
+  editor.vertexEditor = { capturing: false, cancel() {} }
+
+  // 先选中 w1，再模拟空白处框选开始：beforeMarquee 保存了原选区 [w1]，且当前处于 dragging=true
+  editor.selector.select(w1)
+  const beforeList = editor.selector.leafList.clone()
+  editor.selector.cancel()
+  editor.selector.beforeMarquee = beforeList
+  editor.selector.dragging = false
+  let marqueeCleared = 0
+  editor.selector.selectArea = {
+    clear() { marqueeCleared++ }
+  }
+  editor.downing = true
+  editor.dragging = true
+
+  // cancelPointer 会先置 editor.dragging = false，随后调用 selector.cancelDrag()
+  editor.cancelPointer()
+  assert.equal(editor.dragging, false)
+  assert.equal(marqueeCleared, 1, '框选取消即使在 editor.dragging 已清零后也必须无条件清除选框')
+  assert.deepEqual(editor.selector.list.map(item => item.uuid), ['keep-selected'])
 })

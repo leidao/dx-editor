@@ -296,3 +296,77 @@ test('DX-20261222-02: 查看器只读模式 (?mode=viewer#chengjiang) 检索定�
   await expect(searchDialog).toBeHidden()
   await expect(preview).toBeVisible()
 })
+
+test('第 2 轮复审回归: 运行预览跨断点缩放窗口后实时数据与工况切换持续响应不僵死', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 })
+  await openEditor(page)
+  await btn(page, '运行预览').click()
+  const preview = page.getByRole('dialog', { name: '运行预览' })
+  await expect(preview).toBeVisible()
+
+  const powerReadout = preview.locator('[data-point-id="station-power"] strong')
+  const studyReadout = preview.getByLabel('工况读数')
+  await expect(powerReadout).toBeVisible()
+  const splitReading = (await powerReadout.textContent())?.trim() || ''
+  expect(splitReading.length).toBeGreaterThan(0)
+
+  // 缩放前验证工况切换正常生效
+  await preview.getByRole('button', { name: '午间反送', exact: true }).click()
+  await expect.poll(async () => (await powerReadout.textContent())?.trim()).not.toBe(splitReading)
+  const noonReading = (await powerReadout.textContent())?.trim() || ''
+
+  // 窗口宽度跨全部断点（1060 / 990 / 880 / 820px）缩放至窄屏，并在窄屏下直接切换工况验证实时读数未僵死
+  await page.setViewportSize({ width: 760, height: 800 })
+  await expect(preview).toBeVisible()
+  const narrowBefore = (await studyReadout.textContent())?.trim() || ''
+  await preview.getByLabel('切换工况').selectOption({ label: '晚峰重载' })
+  await expect.poll(async () => (await studyReadout.textContent())?.trim()).not.toBe(narrowBefore)
+
+  // 再跨全部断点恢复宽屏，验证右侧实时测点列表与工况切换仍持续响应
+  await page.setViewportSize({ width: 1440, height: 800 })
+  await expect(powerReadout).toBeVisible()
+  const peakReading = (await powerReadout.textContent())?.trim() || ''
+  expect(peakReading).not.toBe(noonReading)
+
+  await preview.getByRole('button', { name: '正常分列', exact: true }).click()
+  await expect.poll(async () => (await powerReadout.textContent())?.trim()).not.toBe(peakReading)
+
+  await preview.getByRole('button', { name: '返回编辑' }).click()
+  await expect(preview).toBeHidden()
+})
+
+test('第 2 轮复审回归: 空白处框选拖拽中途按 Escape 取消后无残留蓝色选框', async ({ page }) => {
+  await blank(page)
+  const box = (await canvas(page).boundingBox())!
+
+  const sampleSkyRegion = (x1: number, y1: number, x2: number, y2: number) =>
+    page.locator('#dx_container canvas').last().evaluate(
+      (el: HTMLCanvasElement, rect: { x1: number; y1: number; x2: number; y2: number }) => {
+        const ctx = el.getContext('2d')!
+        const dom = el.getBoundingClientRect()
+        const dpr = el.width / Math.max(1, dom.width)
+        const sx = Math.max(0, Math.round(rect.x1 * dpr))
+        const sy = Math.max(0, Math.round(rect.y1 * dpr))
+        const sw = Math.min(el.width - sx, Math.max(1, Math.round((rect.x2 - rect.x1) * dpr)))
+        const sh = Math.min(el.height - sy, Math.max(1, Math.round((rect.y2 - rect.y1) * dpr)))
+        const data = ctx.getImageData(sx, sy, sw, sh).data
+        let maxAlpha = 0
+        for (let i = 3; i < data.length; i += 4) {
+          if (data[i] > maxAlpha) maxAlpha = data[i]
+        }
+        return maxAlpha
+      },
+      { x1, y1, x2, y2 }
+    )
+
+  // 按住左键在画布空白区拖动形成蓝色框选区域
+  await page.mouse.move(box.x + 120, box.y + 120)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 320, box.y + 260, { steps: 6 })
+  await expect.poll(() => sampleSkyRegion(140, 140, 300, 240)).toBeGreaterThan(40)
+
+  // 中途按 Escape 取消框选，再松开鼠标 -> sky 层选框区域必须完全清零无残留
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect.poll(() => sampleSkyRegion(115, 115, 325, 265)).toBe(0)
+})

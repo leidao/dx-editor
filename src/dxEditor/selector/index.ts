@@ -348,7 +348,7 @@ export default class Selector {
       this.editor.render()
       this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: this.list }))
     } else if (beforeMarquee) {
-      if (this.editor.dragging) this.selectArea.clear()
+      this.selectArea.clear()
       this.select(...beforeMarquee.list)
     }
   }

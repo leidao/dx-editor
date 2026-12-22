@@ -10,6 +10,7 @@ import TableDialog, { type TableRequest } from '@/dxEditor/components/TableDialo
 import { EditorView } from '@/dxEditor'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
+import type { RoutingConfig } from '@/dxEditor/parallelLanes'
 import { canResize } from '@/dxEditor/selector/resize'
 import { blockedLayer, type LayerFocus, type Locate } from '@/dxEditor/layerAccess'
 import LeftPanel, { type WidgetKind } from '@/dxEditor/components/leftPanel'
@@ -118,7 +119,7 @@ export default function App() {
   const inspector = useRef<HTMLElement>(null)
   const [revision, revise] = useReducer(value => value + 1, 0)
   const [, refresh] = useReducer(value => value + 1, 0)
-  const [preview, setPreview] = useState<Drawing>()
+  const [preview, setPreview] = useState<{ drawing: Drawing, routing: RoutingConfig }>()
   const [manager, setManager] = useState<ManagerRequest>()
   const [checking, setChecking] = useState(false)
   const [bayOpen, setBayOpen] = useState(false)
@@ -220,7 +221,10 @@ export default function App() {
     if (!editor || preview) return
     try {
       editor.finishTool()
-      setPreview(normalizeDocument(editor.getDocument()))
+      setPreview({
+        drawing: normalizeDocument(editor.getDocument()),
+        routing: editor.getRoutingConfig()
+      })
     } catch (error) { message.error('预览失败，' + (error as Error).message) }
   }
   const check = () => setChecking(true)
@@ -319,6 +323,6 @@ export default function App() {
           else locate(item.uuid)
         } else if (item.tab) setManager({ tab: item.tab, entityId: item.entityId, sourceId: item.sourceId })
       }} />}
-    {preview && <Preview drawing={preview} routing={editor?.getRoutingConfig()} onExit={() => setPreview(undefined)} />}
+    {preview && <Preview drawing={preview.drawing} routing={preview.routing} onExit={() => setPreview(undefined)} />}
   </EditorContext.Provider>
 }
