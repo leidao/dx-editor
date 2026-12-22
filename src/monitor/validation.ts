@@ -75,6 +75,22 @@ export function assertProject(input: unknown): asserts input is Project {
   ensure(text(project.name), '工程名称必填，最长 100 字')
   ensure(text(project.description, 2000, true), '工程说明不能超过 2000 字')
   ensure(typeof project.background === 'string' && color.test(project.background), '画布底色需为六位十六进制颜色')
+  if (project.routing !== undefined) {
+    ensure(record(project.routing), '连线路由配置应为对象')
+    const { separateParallelConnectors, parallelLaneSpacing, maxLaneEdges } = project.routing
+    ensure(
+      separateParallelConnectors === undefined || typeof separateParallelConnectors === 'boolean',
+      '平行连线分离开关应为布尔值'
+    )
+    ensure(
+      parallelLaneSpacing === undefined || inRange(parallelLaneSpacing, 4, 40),
+      '平行连线车道间距应在 4 至 40 px 内'
+    )
+    ensure(
+      maxLaneEdges === undefined || (Number.isInteger(maxLaneEdges) && inRange(maxLaneEdges, 2, 16)),
+      '单通道最大车道上限应为 2 至 16 的整数'
+    )
+  }
   const sources = indexRows(project.sources, '数据源', 100)
   const entities = indexRows(project.entities, '实体', 5000)
   indexRows(project.points, '测点', 20000)

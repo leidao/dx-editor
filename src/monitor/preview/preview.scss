@@ -238,6 +238,6 @@
 }
 @media (max-width: 620px) {
   .dx-run-header { gap: 8px; padding: 0 8px; }
-  .dx-run-header > button span:not(.anticon), .dx-run-header .dx-run-mode, .dx-run-footer span:nth-child(3) { display: none; }
+  .dx-run-header > button span:not(.anticon), .dx-run-header .dx-run-search span:not(.anticon), .dx-run-header .dx-run-mode, .dx-run-footer span:nth-child(3) { display: none; }
   .dx-run-title { font-size: 14px; }
 }

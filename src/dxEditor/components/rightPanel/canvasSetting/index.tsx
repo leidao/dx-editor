@@ -1,15 +1,22 @@
-import { useReducer } from 'react'
+import { useEffect, useReducer } from 'react'
 import { ColorPicker, InputNumber, Switch } from 'antd'
 import type { EditorView } from '@/dxEditor'
 import globalConfig from '@/dxEditor/config'
+import { EditorEvent } from '@/dxEditor/event'
+import { ROUTING_LIMITS } from '@/dxEditor/parallelLanes'
 
 export default function CanvasSettings({ editor }: { editor: EditorView }) {
   const [, update] = useReducer(value => value + 1, 0)
+  useEffect(() => {
+    editor.addEventListener(EditorEvent.VIEW_CHANGE, update)
+    return () => editor.removeEventListener(EditorEvent.VIEW_CHANGE, update)
+  }, [editor])
   const render = () => {
     editor.ground.render()
     editor.ruler.drawShape()
     update()
   }
+  const routing = editor.getRoutingConfig()
   return <div className="dx-property-section">
     <h3>画布辅助</h3>
     <div className="dx-prop-row">显示网格
@@ -41,6 +48,28 @@ export default function CanvasSettings({ editor }: { editor: EditorView }) {
       <Switch size="small" aria-label="十字光标" checked={globalConfig.guidelineVisible}
         onChange={value => { globalConfig.guidelineVisible = value; render() }} />
     </div>
+    <h3>正交连线通道</h3>
+    <div className="dx-prop-row">平行连线分离
+      <Switch size="small" aria-label="平行连线分离" checked={routing.separateParallelConnectors}
+        onChange={value => { editor.setRoutingConfig({ separateParallelConnectors: value }) }} />
+    </div>
+    <div className="dx-prop-row">车道间距
+      <InputNumber aria-label="车道间距" min={ROUTING_LIMITS.minSpacing} max={ROUTING_LIMITS.maxSpacing}
+        size="small" precision={0} disabled={!routing.separateParallelConnectors}
+        value={routing.parallelLaneSpacing} addonAfter="px" onChange={value => {
+          if (value == null || value < ROUTING_LIMITS.minSpacing || value > ROUTING_LIMITS.maxSpacing) return
+          editor.setRoutingConfig({ parallelLaneSpacing: value })
+        }} />
+    </div>
+    <div className="dx-prop-row">单通道上限
+      <InputNumber aria-label="单通道上限" min={ROUTING_LIMITS.minMaxLaneEdges} max={ROUTING_LIMITS.maxMaxLaneEdges}
+        size="small" precision={0} disabled={!routing.separateParallelConnectors}
+        value={routing.maxLaneEdges} onChange={value => {
+          if (value == null || value < ROUTING_LIMITS.minMaxLaneEdges || value > ROUTING_LIMITS.maxMaxLaneEdges) return
+          editor.setRoutingConfig({ maxLaneEdges: value })
+        }} />
+    </div>
+    <p className="dx-helper">自动分离共线重叠的平行正交导线，保持首尾端口不变并与跨线跳弧联动。</p>
     <h3>辅助线样式</h3>
     {([['gridColor', '网格颜色'], ['rulerBgColor', '标尺底色'], ['rulerTextColor', '标尺文字']] as const)
       .map(([field, title]) => <div key={field} className="dx-prop-row">{title}

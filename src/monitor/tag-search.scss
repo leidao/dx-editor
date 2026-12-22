@@ -1,0 +1,229 @@
+.dx-tag-search-modal {
+  .ant-modal-content {
+    padding: 16px 16px 12px;
+  }
+
+  .ant-modal-header {
+    margin-bottom: 10px;
+  }
+}
+
+.dx-tag-search-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dx-tag-search-mode {
+  font-size: 11px;
+  font-weight: 500;
+  color: #1767dd;
+  background: #edf4ff;
+  border: 1px solid #c9dfff;
+  border-radius: 4px;
+  padding: 1px 6px;
+
+  &.is-viewer {
+    color: #0b7a6b;
+    background: #e8f8f5;
+    border-color: #b7eadf;
+  }
+}
+
+.dx-tag-search-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.dx-tag-search-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 13px;
+  border: 1px solid #d5e0ec;
+  background: #f8fbff;
+  color: #3a526c;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+
+  em {
+    font-style: normal;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
+  }
+
+  &:hover {
+    border-color: #8cb5f3;
+    color: #1767dd;
+  }
+
+  &[aria-pressed='true'] {
+    background: #1767dd;
+    border-color: #1767dd;
+    color: #ffffff;
+  }
+
+  &.is-bound[aria-pressed='true'] {
+    background: #0b8a77;
+    border-color: #0b8a77;
+  }
+
+  &.is-issue {
+    color: #b5471c;
+    border-color: #f2c9b8;
+    background: #fff6f2;
+
+    &[aria-pressed='true'] {
+      background: #c94c20;
+      border-color: #c94c20;
+      color: #ffffff;
+    }
+  }
+}
+
+.dx-tag-search-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 8px;
+  font-size: 12px;
+  color: #617895;
+}
+
+.dx-tag-search-kbd {
+  font-size: 11px;
+  color: #7c91aa;
+}
+
+.dx-tag-search-list {
+  max-height: min(360px, 50vh);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 2px;
+}
+
+.dx-tag-search-empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: #6b809a;
+  font-size: 12px;
+  background: #f8fbff;
+  border: 1px dashed #d5e0ec;
+  border-radius: 6px;
+}
+
+.dx-tag-search-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid #e4ecf5;
+  background: #ffffff;
+  color: #183452;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: background 0.12s, border-color 0.12s;
+
+  &:hover,
+  &.is-active {
+    background: #eef6ff;
+    border-color: #7eb0f5;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #1767dd;
+    outline-offset: -2px;
+  }
+}
+
+.dx-tag-search-row-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dx-tag-search-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #16304c;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dx-tag-search-code {
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  font-size: 11px;
+  color: #4f6987;
+  background: #eef3f9;
+  padding: 1px 5px;
+  border-radius: 4px;
+  flex: none;
+}
+
+.dx-tag-search-kind {
+  font-size: 11px;
+  color: #5d7591;
+  flex: none;
+}
+
+.dx-tag-search-badge {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 10px;
+
+  &.is-bound {
+    color: #087a69;
+    background: #e3f7f3;
+  }
+
+  &.is-unbound {
+    color: #5e728a;
+    background: #edf2f7;
+  }
+
+  &.is-issue {
+    color: #be4318;
+    background: #ffece4;
+  }
+}
+
+.dx-tag-search-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #5c7490;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dx-tag-search-issue {
+  font-size: 11px;
+  color: #c2451c;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .dx-tag-search-kbd {
+    display: none;
+  }
+}

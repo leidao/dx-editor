@@ -2,7 +2,7 @@ import { occupiedKey } from '@/dxEditor/keybord/focus'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, ExpandOutlined, MinusOutlined,
-  PauseOutlined, PlusOutlined, RightOutlined, LeftOutlined
+  PauseOutlined, PlusOutlined, RightOutlined, LeftOutlined, SearchOutlined
 } from '@ant-design/icons'
 import { App as AntApp } from 'antd'
 import { usePanel } from '@/usePanel'
@@ -17,6 +17,8 @@ import type { PreviewSelection } from './targets'
 import Telemetry from './Telemetry'
 import { Alarms, Sources } from './Events'
 import RecordExport from './RecordExport'
+import TagSearchDialog from '../TagSearchDialog'
+import { buildDeviceTagIndex, type DeviceTagEntry } from '../tagSearch'
 import './preview.scss'
 
 function Clock() {
@@ -65,6 +67,11 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
   const [rate, setRate] = useState(1)
   const [zoom, setZoom] = useState(1)
   const [key, setKey] = useState(0)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchEntries = useMemo(
+    () => (searchOpen ? buildDeviceTagIndex(project, drawing.children) : []),
+    [searchOpen, project, drawing.children]
+  )
   const alarms = live.alarms.filter(alarm => alarmState(alarm) === 'active')
   const good = Object.values(live.samples).filter(sample => sample.quality === 'good').length
   const simCount = project.sources.filter(source => source.kind === 'sim').length
@@ -101,6 +108,23 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
     if (window.innerWidth < 850) setSide(false)
   }
 
+  const locateFromSearch = (entry: DeviceTagEntry) => {
+    const pointId = entry.bindings[0]?.pointId
+    const result = board.current?.focusObjectById(entry.uuid, entry.entityId, pointId, study ? 0.92 : 0.9)
+    if (result !== 'ready') {
+      const content = result === 'hidden' ? '关联图形已隐藏，请检查图层或显隐条件'
+        : result === 'empty' ? '此设备没有可定位的图形，请检查组合内容' : '此设备尚未关联可见图形'
+      message.info({ key: 'dx-map-location', content })
+      return
+    }
+    if (entry.entityId) {
+      setSelection({ entityId: entry.entityId, pointId })
+      setKey(value => value + 1)
+      if (window.innerWidth >= 850) show('values')
+    }
+    if (window.innerWidth < 850) setSide(false)
+  }
+
   useLayoutEffect(() => {
     const viewport = new MonitorBoard(canvas.current!, drawing, select, setZoom, setLocation)
     board.current = viewport
@@ -114,8 +138,23 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
   useEffect(() => { board.current?.update(live, motion, rate) }, [live, motion, rate])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || occupiedKey(event)) return
-      onExit()
+      const lower = event.key.toLowerCase()
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && (lower === 'k' || lower === 'f')) {
+        if (occupiedKey(event) && !searchOpen) return
+        event.preventDefault()
+        setSearchOpen(true)
+        return
+      }
+      if (event.key === 'Escape') {
+        if (searchOpen) {
+          event.preventDefault()
+          event.stopPropagation()
+          setSearchOpen(false)
+          return
+        }
+        if (occupiedKey(event)) return
+        onExit()
+      }
     }
     // A cached page may resume without mounting a new component. End the
     // authorization now, before the browser can freeze its timers or sockets.
@@ -129,7 +168,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('pagehide', leave)
     }
-  }, [onExit, runtime])
+  }, [onExit, runtime, searchOpen])
 
   const panel = { project, live, runtime, locate, labels }
   return <div className="dx-run" role="dialog" aria-modal="true" aria-label="运行预览">
@@ -138,6 +177,15 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
       <div className="dx-run-title" title={project.name}>{project.name}</div>
       <span className="dx-run-readonly">只读预览</span>
       <div className="dx-run-header-end">
+        <button
+          type="button"
+          className="dx-run-search"
+          aria-label="设备与测点检索"
+          title="设备与测点检索 (Ctrl/⌘+K)"
+          onClick={() => setSearchOpen(true)}
+        >
+          <SearchOutlined /><span>检索</span>
+        </button>
         <button onClick={() => show('sources')} className="dx-run-mode">
           <i className={online > 0 ? 'active' : ''} />{simCount && project.sources.length === simCount ? '本地模拟' : `在线源 ${online}/${project.sources.length}`}
         </button>
@@ -214,5 +262,12 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
       <span><BorderOutlined /> {objectCount} 个图形</span>
       <span>单击设备查看实时数据，拖动画布平移</span>
     </footer>
+    <TagSearchDialog
+      open={searchOpen}
+      onClose={() => setSearchOpen(false)}
+      entries={searchEntries}
+      mode="viewer"
+      onLocate={locateFromSearch}
+    />
   </div>
 }

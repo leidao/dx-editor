@@ -144,7 +144,7 @@ const ToolBtn = () => {
         {
           name: '查找',
           icon: 查找,
-          keyboard: 'ctrl+f',
+          keyboard: ['ctrl+f', 'ctrl+k'],
           // disabled:true,
           action: () => editor.dispatchEvent(EditorEvent.FIND, new EditorEvent('find'))
         },

@@ -35,7 +35,7 @@ export class TraceLayer extends Object2D {
       const surface = traceSurface(line,tree)
       if (surface === 'hidden') continue
       const matrix = surface === 'world' ? camera.clone().multiply(line.worldMatrix) : line.worldMatrix
-      line.forEachPoint((u,v,i) => {
+      line.forEachRenderPoint((u,v,i) => {
         const {x,y} = page.set(u,v).applyMatrix3(matrix)
         if (i) ctx.lineTo(x,y)
         else ctx.moveTo(x,y)

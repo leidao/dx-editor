@@ -315,17 +315,23 @@ export default class Selector {
     // 不允许交互
     if (!this.hittable) return
     if (this.editor.vertexEditor?.capturing) return
-    if (this.dragging) {
-      this.list.forEach(element => {
+    const wasDragging = this.dragging
+    const dragged = wasDragging ? this.list.slice() : []
+    if (wasDragging) {
+      dragged.forEach(element => {
         const tag = element.editOuter as string
         const editTool = this.editToolList[tag] = this.editToolList[tag] || EditToolCreator.get(tag, this.editor)
         editTool?.onDragEnd && editTool.onDragEnd({ ...event, target: element })
       })
-      this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: this.list }))
     } else {
       this.selectArea.clear()
     }
     this.resetDrag()
+    if (wasDragging) {
+      // 拖拽结束后立刻执行非交互终态路由与跳弧渲染，避免交互降级后残留未分离线段
+      this.editor.render()
+      this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: dragged }))
+    }
   }
 
   cancelDrag() {

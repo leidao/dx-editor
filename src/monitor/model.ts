@@ -6,6 +6,12 @@ export const MAX_FILE_BYTES = 16 * 1024 * 1024
 export const MAX_DRAWING_NUMBER = 1_000_000_000
 
 export type Scalar = number | boolean | string
+export type RoutingSettings = {
+  separateParallelConnectors?: boolean
+  parallelLaneSpacing?: number
+  maxLaneEdges?: number
+}
+
 export type Project = {
   name: string
   description: string
@@ -13,6 +19,8 @@ export type Project = {
   sources: SourceConfig[]
   entities: Entity[]
   points: Point[]
+  /** 可选正交连线路由配置，未含该字段的旧工程自动回退默认值 */
+  routing?: RoutingSettings
 }
 export type Drawing = { schemaVersion: 2, project: Project, children: IObject[] }
 export type SourceConfig = {

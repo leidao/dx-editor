@@ -263,6 +263,7 @@ export default class LineVertexEditor {
     const line = this.pending.line
     this.pending = null
     this.updateSnapIndicator(null)
+    this.editor.render()
     if (this.changed) this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: line }))
     this.changed = false
   }

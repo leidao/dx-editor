@@ -1,6 +1,6 @@
 import { Bounds, boundsInParent, Box, Group, Img, Line, Matrix3, Object2D, Rect, type StandStyleType, Text, Vector2 } from '@/dxCanvas'
 import { syncWireConnections } from '@/dxEditor/wireConnections'
-import { syncWireJumpArcs } from '@/dxEditor/wireTopology'
+import { syncWireJumpArcs, type ParallelLaneOptions } from '@/dxEditor/wireTopology'
 import { alignMovingEnds, attachMovingEnds, type MovingEnd } from './wires'
 import { flowDirection } from '../motion'
 import { paintFlow } from './flow'
@@ -180,10 +180,10 @@ export class Presentation {
 
   /** A group's color is evaluated once, before its children. A Box paints its own
    * background, so its label text keeps its independent foreground. */
-  static install(root: Group, points: Map<string, Point>) {
+  static install(root: Group, points: Map<string, Point>, routingOptions?: ParallelLaneOptions) {
     // Establish the design pose before measuring any rotation centers.
     const connections = syncWireConnections(root)
-    syncWireJumpArcs(root)
+    syncWireJumpArcs(root, routingOptions)
     const rotations = new Map<Object2D, MovingEnd[]>()
     const views: Presentation[] = []
     function visit(node: Object2D, color?: Evaluated) {

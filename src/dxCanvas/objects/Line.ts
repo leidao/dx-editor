@@ -26,6 +26,19 @@ export type LineJumpArc = {
   points: [number, number][]
 }
 
+function samePoints(a?: [number, number][], b?: [number, number][]): boolean {
+  const lenA = a?.length ?? 0
+  const lenB = b?.length ?? 0
+  if (lenA !== lenB) return false
+  if (lenA === 0) return true
+  for (let i = 0; i < lenA; i++) {
+    if (Math.abs(a![i][0] - b![i][0]) > 1e-4 || Math.abs(a![i][1] - b![i][1]) > 1e-4) {
+      return false
+    }
+  }
+  return true
+}
+
 function sameJumpArcs(a?: LineJumpArc[], b?: LineJumpArc[]): boolean {
   const lenA = a?.length ?? 0
   const lenB = b?.length ?? 0
@@ -76,6 +89,8 @@ export class Line extends Object2D {
   _style: StandStyle = new StandStyle()
   private points: [number, number][] = []
   private outline?: PathPoint[]
+  /** 瞬态平行通道分离折线，仅用于渲染、跳弧与拾取，不写入序列化 JSON */
+  private routedPoints?: [number, number][]
   /** 瞬态跨线跳弧几何，仅用于渲染与拾取，不写入序列化 JSON */
   private jumpArcs?: LineJumpArc[]
   /** 类型 */
@@ -88,6 +103,7 @@ export class Line extends Object2D {
   /* 属性设置 */
   setOption(attr: LineType) {
     this.outline = undefined
+    if ('points' in attr) this.routedPoints = undefined
     for (const [key, val] of Object.entries(attr)) {
       switch (key) {
         case 'position':
@@ -119,6 +135,7 @@ export class Line extends Object2D {
     if (point[0] === position.x && point[1] === position.y) return false
     point[0] = position.x
     point[1] = position.y
+    this.routedPoints = undefined
     // 端点实际移动时清除受影响线段的陈旧跳弧，避免运行预览旋转帧出现几何折返畸变
     if (this.jumpArcs?.length) {
       const affectedSegment = end === 'start' ? 0 : this.points.length - 2
@@ -127,6 +144,18 @@ export class Line extends Object2D {
     }
     this.outline = undefined
     return true
+  }
+  /** 读取当前瞬态平行通道分离折线 */
+  getRoutedPoints(): [number, number][] | undefined {
+    return this.routedPoints?.map(([x, y]) => [x, y])
+  }
+  /** 设置或清除瞬态平行通道分离折线（不写入序列化 JSON） */
+  setRoutedPoints(points?: [number, number][]) {
+    const next = points && points.length >= 2 ? points : undefined
+    if (samePoints(this.routedPoints, next)) return
+    this.routedPoints = next
+    this.outline = undefined
+    this.computeBoundsBox()
   }
   /** 读取当前瞬态跨线跳弧 */
   getJumpArcs(): readonly LineJumpArc[] {
@@ -140,36 +169,47 @@ export class Line extends Object2D {
     this.outline = undefined
     this.computeBoundsBox()
   }
-  /** 只读遍历坐标，避免绘制手柄时逐帧复制整条线路。 */
+  /** 只读遍历持久化设计坐标，避免绘制手柄时逐帧复制整条线路。 */
   forEachPoint(visit: (x: number, y: number, index: number) => void) {
     this.points.forEach((point, index) => visit(point[0], point[1], index))
+  }
+  /** 只读遍历生效路由折线（含平行通道分离，未含跳弧细分点），供流动动效与接线追踪复用。 */
+  forEachRenderPoint(visit: (x: number, y: number, index: number) => void) {
+    this.basePoints.forEach((point, index) => visit(point[0], point[1], index))
+  }
+  private get basePoints() {
+    return this.routedPoints?.length ? this.routedPoints : this.points
   }
   private get pathPoints() {
     if (this.userData.role === 'drawing') {
       return this.outline ??= drawingPath(this.userData.pathKind, this.points)
     }
+    const base = this.basePoints
     if (this.jumpArcs?.length) {
-      return this.outline ??= buildJumpPath(this.points, this.jumpArcs)
+      return this.outline ??= buildJumpPath(base, this.jumpArcs)
     }
-    return this.points
+    return base
   }
   forEachPathPoint(visit: (x: number, y: number) => void) {
     for (const [x, y] of this.pathPoints) visit(x, y)
   }
   setPoints(points: [number, number][]) {
     this.outline = undefined
+    this.routedPoints = undefined
     this.points = points
     this.computeBoundsBox()
   }
   /** 追加点位 */
   addPoints(...rest: [number, number][]) {
     this.outline = undefined
+    this.routedPoints = undefined
     this.points.push(...rest)
     this.computeBoundsBox()
   }
   /** 替换坐标 */
   replacePoints(i: number, n: number, ...rest: [number, number][]) {
     this.outline = undefined
+    this.routedPoints = undefined
     const { points } = this
     points.splice(i, n, ...rest)
     this.computeBoundsBox()

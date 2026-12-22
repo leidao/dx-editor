@@ -62,6 +62,15 @@ const View = () => {
           editor.sky.render()
         }
       },
+      {
+        name: '平行连线分离',
+        icon: CheckOutlined,
+        isShow: () => editor.getRoutingConfig().separateParallelConnectors,
+        action: () => {
+          const current = editor.getRoutingConfig().separateParallelConnectors
+          editor.setRoutingConfig({ separateParallelConnectors: !current })
+        }
+      },
     ];
     setMenus(menus)
   }, [editor])

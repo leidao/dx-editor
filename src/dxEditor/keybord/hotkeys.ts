@@ -57,7 +57,7 @@ export default class Hotkeys {
     for (const [parent, batch] of batches) parent.remove(...batch)
     if (typeof this.editor.tree?.traverse === 'function') {
       syncWireConnections(this.editor.tree)
-      syncWireJumpArcs(this.editor.tree)
+      syncWireJumpArcs(this.editor.tree, this.editor.getRoutingOptions?.(false))
     }
     this.editor.tree.render()
     this.editor.dispatchEvent(EditorEvent.REMOVE, new EditorEvent('remove', { target: list }))
@@ -170,7 +170,7 @@ export default class Hotkeys {
   private commit() {
     if (typeof this.editor.tree?.traverse === 'function') {
       syncWireConnections(this.editor.tree)
-      syncWireJumpArcs(this.editor.tree)
+      syncWireJumpArcs(this.editor.tree, this.editor.getRoutingOptions?.(false))
     }
     this.editor.tree.render()
     this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))

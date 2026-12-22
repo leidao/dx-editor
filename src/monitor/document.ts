@@ -64,7 +64,10 @@ const validId = (id: unknown) => typeof id === 'string' && !!id.trim() && id.len
 
 export function copyProject(input: unknown): Project {
   assertProject(input)
-  fields(input, ['name', 'description', 'background', 'sources', 'entities', 'points'], '工程')
+  fields(input, ['name', 'description', 'background', 'sources', 'entities', 'points', 'routing'], '工程')
+  if (input.routing !== undefined) {
+    fields(input.routing, ['separateParallelConnectors', 'parallelLaneSpacing', 'maxLaneEdges'], '连线路由配置')
+  }
   for (const source of input.sources) fields(source, ['id', 'name', 'kind', 'url', 'intervalMs', 'staleMs'], '数据源')
   for (const entity of input.entities) fields(entity, ['id', 'name', 'code', 'kind', 'voltage', 'location'], '实体')
   for (const point of input.points) {

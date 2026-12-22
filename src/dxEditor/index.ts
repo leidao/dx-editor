@@ -17,6 +17,7 @@ import { OrbitEvent, OrbitControler, Camera, Scene, IObject, Group, Text, Object
 import { Ruler, Grid, Guideline } from './objects'
 import { EventDispatcher, IPointerEvent } from '@/dxCanvas/event'
 import Selector from './selector'
+import { LocateHighlightLayer } from './selector/locateHighlightLayer'
 import { SelectionLayer } from './selector/selectionLayer'
 import { ResizeGesture } from './selector/resize'
 import { occupiedKey } from './keybord/focus'
@@ -32,7 +33,14 @@ import { emptyProject, SCHEMA_VERSION, type Drawing, type Project } from '@/moni
 import { assertBindings } from '@/monitor/validation'
 import { chengjiangStation } from '@/monitor/chengjiang/drawing'
 import { syncWireConnections } from './wireConnections'
-import { syncWireJumpArcs } from './wireTopology'
+import {
+  resolveRoutingConfig,
+  syncWireJumpArcs,
+  type ParallelLaneOptions,
+  type ParallelLaneResult,
+  type RoutingConfig
+} from './wireTopology'
+import type { PartialRoutingConfig } from './parallelLanes'
 import DocumentSession from './documentSession'
 import LineVertexEditor from './lineVertexEditor'
 
@@ -71,6 +79,7 @@ export class EditorView extends EventDispatcher {
   ruler!:Ruler
   selector = new Selector(this)
   private selectionLayer = new SelectionLayer(this)
+  private locateHighlight = new LocateHighlightLayer(this)
   private resizing?: { pointer: number, gesture: ResizeGesture }
   downing: boolean = false
   dragging: boolean = false
@@ -89,6 +98,8 @@ export class EditorView extends EventDispatcher {
   cursor = new CursorManger(this)
   pastetype = ''
   pasteData = new Group({ name: '粘贴组', hitBounds: false, style: { globalAlpha: 0.3 } })
+  private routingOverride?: RoutingConfig
+  lastParallelLanes?: ParallelLaneResult
   constructor(option: Option) {
     super()
     if (!option.container) return
@@ -103,7 +114,7 @@ export class EditorView extends EventDispatcher {
     const rawTreeRender = this.tree.render
     this.renderTreeRaw = rawTreeRender
     this.tree.render = () => {
-      syncWireJumpArcs(this.tree)
+      this.syncWireVisuals()
       rawTreeRender()
     }
     this.sky = new Scene({ container: this.domElement, camera: this.camera })
@@ -116,7 +127,7 @@ export class EditorView extends EventDispatcher {
     this.ground.add(this.grid)
     this.addEventListener(EditorEvent.HISTORY_CHANGE, () => this.grid.adaptTo(this.project.background))
     this.ruler = new Ruler(this)
-    this.sky.add(this.guideline, this.selectionLayer)
+    this.sky.add(this.guideline, this.selectionLayer, this.locateHighlight)
     this.vertexEditor = new LineVertexEditor(this)
 
     this.importJson(chengjiangStation())
@@ -126,9 +137,40 @@ export class EditorView extends EventDispatcher {
     this.listen()
 
   }
+  isInteractiveTransform(): boolean {
+    return Boolean(this.resizing || this.dragging || this.selector?.dragging || this.vertexEditor?.capturing)
+  }
+
+  getRoutingConfig(): RoutingConfig {
+    return resolveRoutingConfig(this.routingOverride ?? this.project?.routing, globalConfig)
+  }
+
+  getRoutingOptions(interactive = this.isInteractiveTransform()): ParallelLaneOptions {
+    return {
+      ...this.getRoutingConfig(),
+      interactive
+    }
+  }
+
+  setRoutingConfig(patch: PartialRoutingConfig) {
+    const next = resolveRoutingConfig(patch, this.getRoutingConfig())
+    globalConfig.separateParallelConnectors = next.separateParallelConnectors
+    globalConfig.parallelLaneSpacing = next.parallelLaneSpacing
+    globalConfig.maxLaneEdges = next.maxLaneEdges
+    this.routingOverride = next
+    this.render()
+    this.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
+  }
+
+  private syncWireVisuals(interactive = this.isInteractiveTransform()) {
+    const res = syncWireJumpArcs(this.tree, this.getRoutingOptions(interactive))
+    this.lastParallelLanes = res.parallelLanes
+    return res
+  }
+
   render = () => {
     syncWireConnections(this.tree)
-    syncWireJumpArcs(this.tree)
+    this.syncWireVisuals()
     this.renderLayers()
   }
 
@@ -246,6 +288,8 @@ export class EditorView extends EventDispatcher {
       const { gesture } = this.resizing
       this.resizeAt(event)
       this.resizing = undefined
+      // 缩放结束补齐非交互终态平行车道分离与跳弧同步
+      this.render()
       if (gesture.changed) this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: gesture.shape }))
       return
     }
@@ -386,6 +430,7 @@ export class EditorView extends EventDispatcher {
     if (this.suspended === value) return
     this.suspended = value
     if (!value) return
+    this.locateHighlight?.clear()
     this.finishTool()
     this.endSymbolDrag()
     this.generation++
@@ -437,7 +482,7 @@ export class EditorView extends EventDispatcher {
     this.tree.clear()
     for (const node of previous) node.destroy()
     this.tree.add(...children)
-    syncWireJumpArcs(this.tree)
+    this.syncWireVisuals(false)
     if (this.renderTreeRaw) this.renderTreeRaw()
     else this.tree.render()
   }
@@ -484,6 +529,7 @@ export class EditorView extends EventDispatcher {
 
   private applyDocument(prepared: Object2D[], project: Project) {
     if (this.downing || this.resizing) this.cancelPointer()
+    this.locateHighlight?.clear()
     this.endSymbolDrag()
     this.generation++
     this.lastTap = undefined
@@ -499,8 +545,9 @@ export class EditorView extends EventDispatcher {
       for (const node of staleClipboard) node.destroy()
       this.dispatchEvent(EditorEvent.PASTE_CHANGE, new EditorEvent('reset'))
     }
-    this.replaceChildren(prepared)
+    this.routingOverride = undefined
     this.project = project
+    this.replaceChildren(prepared)
     this.documentSession?.markSaved()
     this.history.reset()
     if (this.keybord) {
@@ -531,7 +578,7 @@ export class EditorView extends EventDispatcher {
       changed = true
     }
     if (changed) {
-      syncWireJumpArcs(this.tree)
+      this.syncWireVisuals(false)
       this.tree.render()
       this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
     }
@@ -554,11 +601,16 @@ export class EditorView extends EventDispatcher {
     return found
   }
 
-  focusObject(target: Object2D) {
-    this.selector.select(target)
+  highlightObject(target: Object2D, durationMs?: number) {
+    this.locateHighlight?.highlight(target, durationMs)
+  }
+
+  focusObject(target: Object2D, options?: { select?: boolean; highlight?: boolean }) {
+    if (options?.select !== false) this.selector.select(target)
     this.fitToWindow = false
     this.orbitControler.zoomGraph([target], 48, 1.6)
     this.render()
+    if (options?.highlight !== false) this.locateHighlight?.highlight(target)
   }
 
   find(query: string) {
@@ -665,6 +717,7 @@ export class EditorView extends EventDispatcher {
     this.selector.destroy()
     this.pasteData?.destroy()
     this.selectionLayer?.destroy()
+    this.locateHighlight?.destroy()
     this.ground.destroy()
     this.tree.destroy()
     this.sky.destroy()

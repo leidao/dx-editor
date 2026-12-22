@@ -41,7 +41,13 @@ class GlobalConfig {
   /** 是否吸附 */
   isAdsorb = 1
 
-  
+  /** 平行正交连线通道分离开关 */
+  separateParallelConnectors = true
+  /** 平行通道间距（px） */
+  parallelLaneSpacing = 10
+  /** 单通道最大车道数上限 */
+  maxLaneEdges = 8
+
 }
 
 export default new GlobalConfig()

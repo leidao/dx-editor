@@ -1,10 +1,21 @@
 import { Group, Img, Line, Matrix3, Vector2, type Object2D } from '../dxCanvas'
 import type { LineJumpArc } from '../dxCanvas/objects/Line'
+import globalConfig from './config'
+import {
+  DEFAULT_ROUTING_CONFIG,
+  resolveRoutingConfig,
+  separateParallelWireLanes,
+  type ParallelLaneOptions,
+  type ParallelLaneResult,
+  type ParallelWireInput,
+  type RoutingConfig
+} from './parallelLanes'
 import {
   getLineRole,
   isBusbar,
   isBusbarConnection,
   isPortConnection,
+  type WireConnection,
   type WireConnections
 } from './wireConnections'
 import {
@@ -21,9 +32,15 @@ import {
 
 export {
   analyzeDrawingTopology,
+  DEFAULT_ROUTING_CONFIG,
+  resolveRoutingConfig,
+  separateParallelWireLanes,
   type CollinearOverlap,
   type DrawingTopologyReport,
   type LineJumpArc,
+  type ParallelLaneOptions,
+  type ParallelLaneResult,
+  type RoutingConfig,
   type WireCrossing
 }
 
@@ -202,10 +219,22 @@ function buildJumpArcsForSegment(
   return arcs
 }
 
+function anchorKeyOf(link?: WireConnection): string | undefined {
+  if (!link) return undefined
+  if (isPortConnection(link)) return `img:${link.targetId}:${link.portIndex}`
+  if (isBusbarConnection(link)) return `bus:${link.targetId}:${link.segmentIndex}:${Math.round(link.ratio * 10000)}`
+  return undefined
+}
+
 /**
- * 计算场景中所有可见非同网交叉点及跨线跳弧几何，并可选返回拓扑结果。
+ * 计算场景中所有可见非同网交叉点、平行通道分离折线及跨线跳弧几何，并可选返回拓扑结果。
+ * 跳弧交叉点始终基于通道分离后的真实渲染折线计算，确保像素级对齐。
  */
-export function computeWireCrossings(root: Group, existingTopology?: WireTopology) {
+export function computeWireCrossings(
+  root: Group,
+  existingTopology?: WireTopology,
+  options?: ParallelLaneOptions
+) {
   const topology = existingTopology ?? buildElectricalNets(root)
   const visibleLines: Array<{
     owner: Line
@@ -217,6 +246,7 @@ export function computeWireCrossings(root: Group, existingTopology?: WireTopolog
     lineWidth: number
     points: [number, number][]
   }> = []
+  const parallelInputs: ParallelWireInput[] = []
   const allWires: Line[] = []
   let order = 0
 
@@ -236,17 +266,60 @@ export function computeWireCrossings(root: Group, existingTopology?: WireTopolog
       worldPoints.push([p.x, p.y])
     })
     if (worldPoints.length < 2) return
+    const currentOrder = order++
     visibleLines.push({
       owner: node,
       id: node.uuid,
       name: node.name || '导线',
       role,
       netId,
-      order: order++,
+      order: currentOrder,
       lineWidth: node.style.lineWidth ?? 2,
       points: worldPoints
     })
+    if (role === 'wire') {
+      const links: WireConnections = node.userData?.connections ?? {}
+      parallelInputs.push({
+        id: node.uuid,
+        netId,
+        order: currentOrder,
+        points: worldPoints,
+        startAnchorKey: anchorKeyOf(links.start),
+        endAnchorKey: anchorKeyOf(links.end)
+      })
+    }
   })
+
+  const effectiveOptions: ParallelLaneOptions = {
+    ...resolveRoutingConfig(options, globalConfig),
+    collinearTolerance: options?.collinearTolerance,
+    minOverlapLength: options?.minOverlapLength,
+    frameBudgetMs: options?.frameBudgetMs,
+    degradeWireThreshold: options?.degradeWireThreshold,
+    interactive: options?.interactive,
+    now: options?.now
+  }
+  const parallelLanes = separateParallelWireLanes(parallelInputs, effectiveOptions)
+
+  const routedLocalByWire = new Map<Line, [number, number][]>()
+  const tmp = new Vector2()
+  if (parallelLanes.routedPointsById.size > 0) {
+    for (const line of visibleLines) {
+      if (line.role !== 'wire') continue
+      const routedWorld = parallelLanes.routedPointsById.get(line.id)
+      if (!routedWorld || routedWorld.length < 2) continue
+      const worldMatrix = line.owner.worldMatrix
+      if (!worldMatrix.determinant()) continue
+      const invMatrix = worldMatrix.clone().invert()
+      const localPoints: [number, number][] = routedWorld.map(([wx, wy]) => {
+        tmp.set(wx, wy).applyMatrix3(invMatrix)
+        return [tmp.x, tmp.y]
+      })
+      routedLocalByWire.set(line.owner, localPoints)
+      // 后续跳弧交叉严格基于分离后的真实渲染世界坐标计算
+      line.points = routedWorld
+    }
+  }
 
   const segments = buildWorldSegments(visibleLines)
   const { hits, overlaps } = scanSegmentInteractions(segments)
@@ -289,16 +362,18 @@ export function computeWireCrossings(root: Group, existingTopology?: WireTopolog
     if (wireArcs.length) arcsByWire.set(wire, wireArcs)
   }
 
-  return { topology, crossings, overlaps, arcsByWire, allWires }
+  return { topology, crossings, overlaps, arcsByWire, routedLocalByWire, parallelLanes, allWires }
 }
 
 /**
- * 同步场景中所有导线的跨线跳弧瞬态几何（不修改 points，不写入序列化 JSON）。
+ * 同步场景中所有导线的平行通道分离折线与跨线跳弧瞬态几何（不修改持久化 points，不写入序列化 JSON）。
  */
-export function syncWireJumpArcs(root: Group) {
-  const { topology, crossings, overlaps, arcsByWire, allWires } = computeWireCrossings(root)
+export function syncWireJumpArcs(root: Group, options?: ParallelLaneOptions) {
+  const { topology, crossings, overlaps, arcsByWire, routedLocalByWire, parallelLanes, allWires } =
+    computeWireCrossings(root, undefined, options)
   for (const wire of allWires) {
+    wire.setRoutedPoints(routedLocalByWire.get(wire))
     wire.setJumpArcs(arcsByWire.get(wire))
   }
-  return { topology, crossings, overlaps }
+  return { topology, crossings, overlaps, parallelLanes }
 }

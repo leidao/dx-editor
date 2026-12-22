@@ -7,7 +7,7 @@ type Mark = (x: number, y: number, dx: number, dy: number) => void
  * through bends. Bound the work even for paths far outside the viewport. */
 export function eachMarker(line: Line, seconds: number, direction: number, draw: Mark) {
   let x = 0, y = 0, total = 0
-  line.forEachPoint((u, v, index) => {
+  line.forEachRenderPoint((u, v, index) => {
     if (index) total += Math.hypot(u - x, v - y)
     x = u
     y = v
@@ -19,7 +19,7 @@ export function eachMarker(line: Line, seconds: number, direction: number, draw:
   const phase = seconds * direction + 0.5
   let next = (phase - Math.floor(phase)) * gap
   let emitted = 0, traveled = 0
-  line.forEachPoint((u, v, index) => {
+  line.forEachRenderPoint((u, v, index) => {
     if (index && emitted < count) {
       const length = Math.hypot(u - x, v - y)
       if (length > 0) {

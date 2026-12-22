@@ -24,6 +24,8 @@ export class MonitorBoard extends Scene {
   private pinned = false
   private resizeBoard: ResizeObserver
   private animate?: number
+  private pulseUntil = 0
+  private pulseFrame?: number
   private lastFrame = 0
   private elapsed = 0
   private rate = 1
@@ -49,7 +51,7 @@ export class MonitorBoard extends Scene {
     // Recreate with the original UUIDs. The paste/clone API would replace them.
     const copy = JSON.parse(JSON.stringify(drawing.children)) as Drawing['children']
     this.add(...copy.map(raw => Creator.get(raw.tag).one(raw)))
-    this.effects = Presentation.install(this, points)
+    this.effects = Presentation.install(this, points, drawing.project.routing)
     this.targets = new PreviewTargets(this, drawing)
     this.fitGraph = [...this.children, { bounds: Presentation.rotationBounds(this.effects) }]
     const reframe = () => {
@@ -110,8 +112,33 @@ export class MonitorBoard extends Scene {
     this.render()
   }
 
+  private stopPulse() {
+    if (this.pulseFrame !== undefined) {
+      cancelAnimationFrame(this.pulseFrame)
+      this.pulseFrame = undefined
+    }
+    this.pulseUntil = 0
+  }
+
+  private startPulse(durationMs = 1600) {
+    this.stopPulse()
+    this.pulseUntil = performance.now() + Math.max(200, durationMs)
+    const step = () => {
+      this.pulseFrame = undefined
+      if (!this.pointed || performance.now() >= this.pulseUntil) {
+        this.pulseUntil = 0
+        this.render()
+        return
+      }
+      this.drawFrame()
+      this.pulseFrame = requestAnimationFrame(step)
+    }
+    this.pulseFrame = requestAnimationFrame(step)
+  }
+
   clearFocus() {
     if (!this.pointed) return
+    this.stopPulse()
     this.pinned = false
     this.pointed = undefined
     this.setLocation(undefined)
@@ -133,6 +160,38 @@ export class MonitorBoard extends Scene {
     this.centerOn(bounds)
     this.setLocation({ entityId, pointId, index, total: nodes.length, kind: kindOf(match), fallback })
     return 'ready'
+  }
+
+  /** 只读定位任意指定 UUID 图元并触发自动清理的临时高亮，绝不触发任何文档修改。 */
+  focusObjectById(uuid: string, entityId?: string, pointId?: string, minZoom = 0.92) {
+    const match = this.getObjectById(uuid)
+    if (!match) {
+      if (entityId) return this.focusEntity(entityId, pointId, 0, minZoom)
+      return 'missing' as const
+    }
+    const bounds = visibleBounds(match)
+    if (!bounds) return shown(match) ? 'empty' as const : 'hidden' as const
+    this.fitToWindow = false
+    this.pinned = true
+    this.pointed = match
+    const { viewportWidth, viewportHeight } = this.viewPort
+    const fitZoom = Math.min(
+      bounds.width > 0 ? Math.max(1, viewportWidth - 96) / bounds.width : Infinity,
+      bounds.height > 0 ? Math.max(1, viewportHeight - 96) / bounds.height : Infinity,
+      1.6
+    )
+    const desired = Number.isFinite(fitZoom) ? Math.min(fitZoom, Math.max(this.camera.zoom, minZoom)) : Math.max(this.camera.zoom, minZoom)
+    if (desired > this.camera.zoom) {
+      this.controls.zoom(desired / this.camera.zoom)
+    }
+    this.centerOn(bounds)
+    this.startPulse()
+    if (entityId) {
+      this.setLocation({ entityId, pointId, index: 0, total: 1, kind: kindOf(match), fallback: false })
+    } else {
+      this.setLocation(undefined)
+    }
+    return 'ready' as const
   }
 
   private hit(event: PointerEvent) {
@@ -286,16 +345,36 @@ export class MonitorBoard extends Scene {
     if (target) {
       const { minX, minY, width, height } = target
       const pos = this.getPageByWorld(minX, minY)
+      const pw = width * this.camera.zoom
+      const ph = height * this.camera.zoom
       ctx.strokeStyle = '#1767DD'
       ctx.setLineDash([5, 3])
       ctx.lineWidth = 1.5
-      ctx.strokeRect(pos.x - 7, pos.y - 7, width * this.camera.zoom + 14, height * this.camera.zoom + 14)
+      ctx.strokeRect(pos.x - 7, pos.y - 7, pw + 14, ph + 14)
+
+      const remaining = this.pulseUntil - performance.now()
+      if (remaining > 0) {
+        const progress = Math.min(1, Math.max(0, 1 - remaining / 1600))
+        const fade = 1 - progress * progress
+        const expand = 10 + progress * 16
+        ctx.save()
+        ctx.setLineDash([])
+        ctx.strokeStyle = '#00A896'
+        ctx.globalAlpha = 0.85 * fade
+        ctx.lineWidth = 2.4
+        ctx.strokeRect(pos.x - expand, pos.y - expand, pw + expand * 2, ph + expand * 2)
+        ctx.fillStyle = '#1767DD'
+        ctx.globalAlpha = 0.14 * fade
+        ctx.fillRect(pos.x - 7, pos.y - 7, pw + 14, ph + 14)
+        ctx.restore()
+      }
     }
     ctx.restore()
   }
 
   destroy() {
     this.playing = false
+    this.stopPulse()
     if (this.animate !== undefined) cancelAnimationFrame(this.animate)
     this.resizeBoard.disconnect()
     this.container.removeEventListener('wheel', this.onWheel)

@@ -45,7 +45,7 @@ export default class ToolPasteGraph extends ToolBase {
     }
     this.editor.tree.add(...placed)
     this.editor.selector.select(...placed)
-    syncWireJumpArcs(this.editor.tree)
+    syncWireJumpArcs(this.editor.tree, this.editor.getRoutingOptions?.(false))
     this.editor.tree.render()
     this.editor.dispatchEvent(EditorEvent.PASTE_CHANGE,new EditorEvent('paste'))
     this.editor.dispatchEvent(EditorEvent.ADD,new EditorEvent('add',{target: placed}))

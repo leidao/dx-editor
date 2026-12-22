@@ -266,7 +266,7 @@ export default function App() {
           <Button type="text" aria-label="图元库" aria-pressed={left} onClick={toggleLeft}
             icon={left ? <MenuFoldOutlined /> : <AppstoreOutlined />} />
         </Tooltip>
-        <ToolBar />
+        <ToolBar onLocate={locate} />
         <Tooltip title={right ? '收起属性面板' : '展开属性面板'}>
           <Button type="text" aria-label="属性面板" aria-pressed={right} onClick={toggleRight}
             icon={right ? <MenuUnfoldOutlined /> : <ControlOutlined />} />

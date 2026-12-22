@@ -66,7 +66,7 @@ export default class HistoryManager {
 
   change = (event?: EditorEvent) => {
     syncWireConnections(this.editor.tree)
-    syncWireJumpArcs(this.editor.tree)
+    syncWireJumpArcs(this.editor.tree, this.editor.getRoutingOptions?.(false))
     const data = this.snapshot()
     const change = new EditorEvent('redo')
     if (data.project) {
