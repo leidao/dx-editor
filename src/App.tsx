@@ -319,6 +319,6 @@ export default function App() {
           else locate(item.uuid)
         } else if (item.tab) setManager({ tab: item.tab, entityId: item.entityId, sourceId: item.sourceId })
       }} />}
-    {preview && <Preview drawing={preview} onExit={() => setPreview(undefined)} />}
+    {preview && <Preview drawing={preview} routing={editor?.getRoutingConfig()} onExit={() => setPreview(undefined)} />}
   </EditorContext.Provider>
 }

@@ -61,7 +61,9 @@ test('DX-20261222-01: 平行共线正交连线真实像素分离、与垂直跳�
   await expect.poll(() => sampleWorldAlpha(page, 255, 210, 0)).toBe(0)
   await expect.poll(() => sampleWorldAlpha(page, 255, 230, 0)).toBe(0)
 
-  // 通过设置菜单打开画布设置，关闭「平行连线分离」开关 -> 还原共线合并回 y=220
+  // 通过设置菜单打开画布设置，关闭「平行连线分离」开关 -> 还原共线合并回 y=220，且不修改持久化文档与撤销栈
+  const docBeforeToggle = await download(page)
+  await expect(page.locator('.dx-status')).toContainText('3 个图形')
   await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.getByRole('menuitem', { name: '画布设置' }).click()
   const laneSwitch = page.getByRole('switch', { name: '平行连线分离' })
@@ -80,6 +82,13 @@ test('DX-20261222-01: 平行共线正交连线真实像素分离、与垂直跳�
   await expect.poll(() => sampleWorldAlpha(page, 180, 215, 1)).toBeGreaterThan(80)
   await expect.poll(() => sampleWorldAlpha(page, 180, 225, 1)).toBeGreaterThan(80)
   await expect.poll(() => sampleWorldAlpha(page, 180, 220, 0)).toBe(0)
+
+  // 验证开关切换零污染文档与撤销栈：文档 JSON 不变，且单次点击「撤销」直接撤回第 3 条导线（3 -> 2 个图形）
+  expect(await download(page)).toEqual(docBeforeToggle)
+  await btn(page, '撤销').click()
+  await expect(page.locator('.dx-status')).toContainText('2 个图形')
+  await btn(page, '重做').click()
+  await expect(page.locator('.dx-status')).toContainText('3 个图形')
 })
 
 test('DX-20261222-01: 拖拽与手柄缩放关联设备时连线实时更新，结束后通道分离与跳弧同步且可撤销', async ({ page }) => {

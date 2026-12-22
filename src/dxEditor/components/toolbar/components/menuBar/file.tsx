@@ -105,7 +105,7 @@ const File = () => {
       const initialScale = viewport ? 1 : 2
       const { exportPng, PngSizeError } = await import('@/monitor/exportPng')
       const saveImage = async (scale: number) => {
-        const file = await exportPng(drawing, { background, scale, viewport })
+        const file = await exportPng(drawing, { background, scale, viewport, routing: editor.getRoutingConfig() })
         FileSaver.saveAs(file, filename(drawing.project.name) + '.png')
       }
       try {

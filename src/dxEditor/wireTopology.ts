@@ -377,3 +377,24 @@ export function syncWireJumpArcs(root: Group, options?: ParallelLaneOptions) {
   }
   return { topology, crossings, overlaps, parallelLanes }
 }
+
+/**
+ * 统一收口工具/快捷键路径的树渲染与平行通道/跳弧同步，确保单帧内只计算一次并严格遵守 interactive 标志。
+ */
+export function renderEditorTree(
+  editor: {
+    tree: Group & { render?: () => void }
+    renderTree?: (interactive?: boolean) => void
+    getRoutingOptions?: (interactive?: boolean) => ParallelLaneOptions
+  },
+  interactive = false
+) {
+  if (typeof editor.renderTree === 'function') {
+    editor.renderTree(interactive)
+    return
+  }
+  if (typeof editor.tree?.traverse === 'function') {
+    syncWireJumpArcs(editor.tree, editor.getRoutingOptions?.(interactive))
+  }
+  editor.tree?.render?.()
+}

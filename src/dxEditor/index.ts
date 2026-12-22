@@ -54,6 +54,8 @@ export class EditorView extends EventDispatcher {
   fitToWindow = false
   private resizeWorkspace?: ResizeObserver
   private generation = 0
+  /** 仅在导入/新建/切换工程时自增，用于通知检索弹窗等只读辅助层重置跨工程过滤状态 */
+  documentGeneration = 0
   reportError: (message: string) => void = console.warn
   domElement!: HTMLDivElement
   /** 相机 */
@@ -114,8 +116,7 @@ export class EditorView extends EventDispatcher {
     const rawTreeRender = this.tree.render
     this.renderTreeRaw = rawTreeRender
     this.tree.render = () => {
-      this.syncWireVisuals()
-      rawTreeRender()
+      this.renderTree()
     }
     this.sky = new Scene({ container: this.domElement, camera: this.camera })
     // 控制器相关
@@ -138,7 +139,14 @@ export class EditorView extends EventDispatcher {
 
   }
   isInteractiveTransform(): boolean {
-    return Boolean(this.resizing || this.dragging || this.selector?.dragging || this.vertexEditor?.capturing)
+    const active = this.tool?.activeTool
+    const drawingPreview = Boolean(
+      active && (
+        ('wire' in active && (active as { wire?: unknown }).wire) ||
+        ('busbar' in active && (active as { busbar?: unknown }).busbar)
+      )
+    )
+    return Boolean(this.resizing || this.dragging || this.selector?.dragging || this.vertexEditor?.capturing || drawingPreview)
   }
 
   getRoutingConfig(): RoutingConfig {
@@ -166,6 +174,13 @@ export class EditorView extends EventDispatcher {
     const res = syncWireJumpArcs(this.tree, this.getRoutingOptions(interactive))
     this.lastParallelLanes = res.parallelLanes
     return res
+  }
+
+  /** 统一收口单帧内容层同步与渲染，避免包装钩子触发重复全图计算。 */
+  renderTree(interactive = this.isInteractiveTransform()) {
+    this.syncWireVisuals(interactive)
+    if (this.renderTreeRaw) this.renderTreeRaw()
+    else this.tree.render()
   }
 
   render = () => {
@@ -231,12 +246,17 @@ export class EditorView extends EventDispatcher {
       }
       return
     }
+    const wasDragging = this.dragging
     this.pointer = undefined
     this.downing = false
+    // 先清交互标志再执行还原与渲染，确保中断取消时以 interactive=false 恢复完整平行通道与跳弧
+    this.dragging = false
     this.vertexEditor.cancel()
     this.selector.cancelDrag()
-    this.dragging = false
     this.orbitControler.pointerup()
+    if (wasDragging && this.lastParallelLanes?.degraded) {
+      this.render()
+    }
     if (this.tool.toolMap.has('operationGraph') && this.tool.getActiveToolName() !== 'operationGraph') {
       this.tool.setActiveTool('operationGraph')
     }
@@ -478,13 +498,12 @@ export class EditorView extends EventDispatcher {
   }
 
   private replaceChildren(children: Object2D[]) {
+    this.locateHighlight?.clear()
     const previous = [...this.tree.children]
     this.tree.clear()
     for (const node of previous) node.destroy()
     this.tree.add(...children)
-    this.syncWireVisuals(false)
-    if (this.renderTreeRaw) this.renderTreeRaw()
-    else this.tree.render()
+    this.renderTree(false)
   }
 
   exportJson(children: IObject[]) {
@@ -532,6 +551,7 @@ export class EditorView extends EventDispatcher {
     this.locateHighlight?.clear()
     this.endSymbolDrag()
     this.generation++
+    this.documentGeneration++
     this.lastTap = undefined
     if (this.selector.editing) this.selector.closeInnerEditor(true)
     if (this.tool.toolMap.has('operationGraph')) this.tool.setActiveTool('operationGraph')
@@ -578,8 +598,7 @@ export class EditorView extends EventDispatcher {
       changed = true
     }
     if (changed) {
-      this.syncWireVisuals(false)
-      this.tree.render()
+      this.renderTree(false)
       this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
     }
   }

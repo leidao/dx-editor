@@ -7,7 +7,7 @@ let server
 let Group, Img, Line, Vector2
 let separateParallelWireLanes, resolveRoutingConfig, DEFAULT_ROUTING_CONFIG
 let syncWireJumpArcs, syncWireConnections
-let LocateHighlightLayer
+let LocateHighlightLayer, EditorView, ToolDrawWire
 let normalizeDocument, emptyProject, chengjiangStation
 
 before(async () => {
@@ -51,6 +51,8 @@ before(async () => {
   ;({ syncWireJumpArcs } = await server.ssrLoadModule('/src/dxEditor/wireTopology.ts'))
   ;({ syncWireConnections } = await server.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
   ;({ LocateHighlightLayer } = await server.ssrLoadModule('/src/dxEditor/selector/locateHighlightLayer.ts'))
+  ;({ EditorView } = await server.ssrLoadModule('/src/dxEditor/index.ts'))
+  ;({ default: ToolDrawWire } = await server.ssrLoadModule('/src/dxEditor/tools/drawWire.ts'))
   ;({ normalizeDocument } = await server.ssrLoadModule('/src/monitor/document.ts'))
   ;({ emptyProject } = await server.ssrLoadModule('/src/monitor/model.ts'))
   ;({ chengjiangStation } = await server.ssrLoadModule('/src/monitor/chengjiang/drawing.ts'))
@@ -334,4 +336,197 @@ test('LocateHighlightLayer 自动清理临时高亮并在 destroy 时释放定�
 
   layer.destroy()
   assert.equal(layer.activeTarget, undefined)
+})
+
+function assertStrictlyOrthogonal(points, label) {
+  assert.ok(points.length >= 2, `${label} 至少应有 2 个点`)
+  for (let i = 0; i < points.length - 1; i++) {
+    const dx = Math.abs(points[i + 1][0] - points[i][0])
+    const dy = Math.abs(points[i + 1][1] - points[i][1])
+    assert.ok(
+      dx <= 1e-4 || dy <= 1e-4,
+      `${label} 第 ${i} 段应严格正交，实测 (${points[i]}) -> (${points[i + 1]})`
+    )
+  }
+}
+
+test('Major #1 回归: 三线 DSU 传递性合并下，共享显式连接点的分支 A/B 保持重合且共同与独立导线 C 分离', () => {
+  const inputs = [
+    { id: 'A', netId: 1, order: 0, startAnchorKey: 'img:j1:0', points: [[0, 100], [200, 100]] },
+    { id: 'B', netId: 1, order: 1, startAnchorKey: 'img:j1:0', points: [[0, 100], [160, 100]] },
+    { id: 'C', netId: 2, order: 2, points: [[20, 100], [180, 100]] }
+  ]
+  const res = separateParallelWireLanes(inputs, { separateParallelConnectors: true, parallelLaneSpacing: 10 })
+  assert.equal(res.groupCount, 1)
+  const pA = res.routedPointsById.get('A')
+  const pB = res.routedPointsById.get('B')
+  const pC = res.routedPointsById.get('C')
+  assert.ok(pA && pB && pC)
+  assertStrictlyOrthogonal(pA, 'A')
+  assertStrictlyOrthogonal(pB, 'B')
+  assertStrictlyOrthogonal(pC, 'C')
+
+  // A 和 B 同属一个合并分支单元，共享相同车道 Y 坐标（95），且整体与独立线 C（105）相距 10px
+  const midYA = pA[2][1]
+  const midYB = pB[2][1]
+  const midYC = pC[2][1]
+  assert.ok(Math.abs(midYA - midYB) < 1e-5, `共享锚点分支 A/B 不应被拆开: A=${midYA}, B=${midYB}`)
+  assert.ok(Math.abs(Math.abs(midYC - midYA) - 10) < 1e-5, `分支 A/B 与独立线 C 应分离 10px: ${midYA} vs ${midYC}`)
+})
+
+test('Major #2 回归: (a) 极短 L 段回退绝不产生斜线；(b) 相邻平行段共享短腿绝不反向折返', () => {
+  // (a) L1=[[0,100],[6,100],[6,200]] 与 L2=[[0,100],[200,100]] (spacing=10)
+  const shortL = separateParallelWireLanes([
+    { id: 'L1', netId: 1, order: 0, points: [[0, 100], [6, 100], [6, 200]] },
+    { id: 'L2', netId: 2, order: 1, points: [[0, 100], [200, 100]] }
+  ], { parallelLaneSpacing: 10 })
+  // L1 短段无法容纳短桩应整段优雅跳过（不得预改拐角形成斜线）
+  assert.equal(shortL.routedPointsById.get('L1'), undefined)
+  const pL2 = shortL.routedPointsById.get('L2')
+  assert.ok(pL2)
+  assertStrictlyOrthogonal(pL2, 'L2')
+  assert.deepEqual(exitDir(pL2[0], pL2[1]), [1, 0])
+
+  // (b) W1=[[0,100],[100,100],[100,112],[200,112]] 两水平段分别与 U/D 重叠，spacing=14 -> 向内 +7 / -7
+  // 注意通过线 ID 命名控制顺序，使 W1 上段下移 +7 (100->107)、下段上移 -7 (112->105)
+  const sharedLeg = separateParallelWireLanes([
+    { id: '0-U', netId: 1, order: 0, points: [[0, 100], [100, 100]] },
+    { id: '1-W1', netId: 2, order: 1, points: [[0, 100], [100, 100], [100, 112], [200, 112]] },
+    { id: '2-D', netId: 3, order: 2, points: [[100, 112], [200, 112]] }
+  ], { parallelLaneSpacing: 14 })
+  const pW1 = sharedLeg.routedPointsById.get('1-W1')
+  assert.ok(pW1)
+  assertStrictlyOrthogonal(pW1, 'W1')
+  assert.deepEqual(pW1[0], [0, 100])
+  assert.deepEqual(pW1.at(-1), [200, 112])
+  assert.deepEqual(exitDir(pW1[0], pW1[1]), [1, 0])
+  assert.deepEqual(exitDir(pW1.at(-2), pW1.at(-1)), [1, 0])
+  // 验证 x=100 处的共享竖腿严格向下（y 递增且长度 >= 4，无反向折返）
+  const verticalAt100 = []
+  for (let i = 0; i < pW1.length - 1; i++) {
+    if (Math.abs(pW1[i][0] - 100) < 1e-4 && Math.abs(pW1[i + 1][0] - 100) < 1e-4) {
+      verticalAt100.push([pW1[i][1], pW1[i + 1][1]])
+    }
+  }
+  assert.equal(verticalAt100.length, 1, 'x=100 应保持单条不折返竖腿')
+  assert.ok(verticalAt100[0][1] - verticalAt100[0][0] >= 4 - 1e-5, `共享竖腿不应反向或短于 4px: ${verticalAt100[0]}`)
+})
+
+test('Major #3 回归: 拖拽/顶点编辑被中断取消时先复位交互标志，大图非交互终态完整恢复平行车道', () => {
+  const tree = new Group()
+  const wires = Array.from({ length: 210 }, (_, i) =>
+    makeWire(`w-${i}`, [[0, 100 + Math.floor(i / 2) * 30], [200, 100 + Math.floor(i / 2) * 30]])
+  )
+  tree.add(...wires)
+  const observedInteractive = []
+  const editor = new EditorView({ container: undefined, requestDiscard: async () => true })
+  editor.tree = tree
+  editor.sky = { render() {} }
+  editor.ground = { render() {} }
+  editor.renderTreeRaw = () => {}
+  editor.orbitControler = { pointerup() {} }
+  editor.tool = { toolMap: new Map(), activeTool: null, getActiveToolName: () => 'operationGraph' }
+  editor.vertexEditor = { capturing: false, cancel() {} }
+  editor.selector.dragging = true
+  editor.selector.dragStart = [{ node: wires[0], x: 0, y: 0 }]
+  editor.selector.selectArea = { clear() {} }
+  editor.render = () => {
+    const interactive = editor.isInteractiveTransform()
+    observedInteractive.push(interactive)
+    editor.renderTree(interactive)
+  }
+
+  // 1. 模拟交互态期间 210 条线触发规模降级
+  editor.downing = true
+  editor.dragging = true
+  editor.render()
+  assert.equal(editor.lastParallelLanes.degraded, true)
+  assert.equal(editor.lastParallelLanes.degradeReason, 'wire_threshold')
+  assert.equal(wires[0].getRoutedPoints(), undefined)
+
+  // 2. 触发真实 EditorView.cancelPointer() -> Selector.cancelDrag() 中断拖拽 -> 必须在 interactive=false 下恢复全部平行通道
+  observedInteractive.length = 0
+  editor.cancelPointer()
+  assert.equal(editor.dragging, false)
+  assert.equal(editor.selector.dragging, false)
+  assert.ok(observedInteractive.length >= 1)
+  assert.equal(observedInteractive.at(-1), false, '取消后最终渲染必须处于非交互态')
+  assert.equal(editor.lastParallelLanes.degraded, false)
+  assert.ok(wires[0].getRoutedPoints(), '取消后应恢复平行车道分离折线')
+})
+
+test('Major #4 回归: ToolDrawWire.onMove 严格走交互降级且单帧只计算一次，落点结束后单次终态同步', () => {
+  const tree = new Group()
+  tree.getWorldByClient = (x, y) => new Vector2(x, y)
+  tree.getWorldLenByPage = x => new Vector2(x, x)
+  const existingWires = Array.from({ length: 205 }, (_, i) =>
+    makeWire(`bg-${i}`, [[0, 100 + Math.floor(i / 2) * 30], [200, 100 + Math.floor(i / 2) * 30]])
+  )
+  tree.add(...existingWires)
+
+  const syncCalls = []
+  const editor = Object.create(EditorView.prototype)
+  editor.tree = tree
+  editor.sky = { render() {}, add() {}, remove() {} }
+  editor.guideline = { visible: false }
+  editor.selector = { hittable: true, dragging: false }
+  editor.vertexEditor = { capturing: false }
+  editor.dispatchEvent = () => {}
+  editor.renderTreeRaw = () => {}
+  // 包装 tree.render 与真实 EditorView 构造函数行为一致，验证不会被双算击穿
+  tree.render = () => editor.renderTree()
+  const origSync = EditorView.prototype.syncWireVisuals
+  editor.syncWireVisuals = function (interactive = this.isInteractiveTransform()) {
+    const res = origSync.call(this, interactive)
+    syncCalls.push({ interactive, degraded: res.parallelLanes.degraded })
+    return res
+  }
+
+  const drawTool = new ToolDrawWire(editor)
+  editor.tool = { activeTool: drawTool, setActiveTool() {} }
+  drawTool.onTap({ origin: { clientX: 50, clientY: 50 } })
+  syncCalls.length = 0
+
+  // 预览移动一帧：应仅同步 1 次且 interactive=true 触发规模降级（绝不被 tree.render 覆盖）
+  drawTool.onMove({ origin: { clientX: 180, clientY: 50 } })
+  assert.equal(syncCalls.length, 1, 'onMove 单帧只允许执行 1 次全图同步')
+  assert.equal(syncCalls[0].interactive, true)
+  assert.equal(syncCalls[0].degraded, true)
+
+  // 落点并 Enter 完成：应仅同步 1 次且 interactive=false 恢复完整车道分离
+  drawTool.onTap({ origin: { clientX: 180, clientY: 50 } })
+  syncCalls.length = 0
+  drawTool.onKeydown({ origin: { code: 'Enter' } })
+  assert.equal(syncCalls.length, 1, '完成绘制只允许执行 1 次终态全图同步')
+  assert.equal(syncCalls[0].interactive, false)
+  assert.equal(syncCalls[0].degraded, false)
+  assert.ok(existingWires[0].getRoutedPoints())
+})
+
+test('Minor #2 & #4 回归: Line.moveEndpoint 清理 routedPoints 时同步清空 jumpArcs；replaceChildren 清理定位高亮', () => {
+  const root = new Group()
+  const h1 = makeWire('h1', [[80, 200], [420, 200]])
+  const h2 = makeWire('h2', [[100, 200], [400, 200]])
+  const v = makeWire('v', [[250, 100], [250, 300]])
+  root.add(v, h1, h2)
+  // 让 h1/h2 位于 v 之上从而在分离后的 routedPoints 上生成 jumpArcs
+  syncWireJumpArcs(root, { separateParallelConnectors: true, parallelLaneSpacing: 12 })
+  assert.ok(h1.getRoutedPoints()?.length > 2)
+  assert.ok(h1.getJumpArcs().length > 0)
+
+  // 移动端点时由于 routedPoints 被清除，所有基于 routedPoints 索引的 jumpArcs 必须一并清空
+  assert.equal(h1.moveEndpoint('start', new Vector2(90, 200)), true)
+  assert.equal(h1.getRoutedPoints(), undefined)
+  assert.equal(h1.getJumpArcs().length, 0)
+
+  // replaceChildren 在销毁旧节点前必须清理 locateHighlight
+  let cleared = 0
+  const editor = Object.create(EditorView.prototype)
+  editor.tree = new Group()
+  editor.renderTreeRaw = () => {}
+  editor.locateHighlight = { clear() { cleared++ } }
+  const oldNode = makeWire('old', [[0, 0], [50, 0]])
+  editor.tree.add(oldNode)
+  editor.exportJson([])
+  assert.equal(cleared, 1)
 })

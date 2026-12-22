@@ -4,6 +4,7 @@ import {
 } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
 import { syncWireConnections } from '../dxEditor/wireConnections'
+import type { PartialRoutingConfig } from '../dxEditor/parallelLanes'
 import { syncWireJumpArcs } from '../dxEditor/wireTopology'
 import { normalizeDocument } from './document'
 import { hasInk } from './ink'
@@ -13,7 +14,12 @@ import type { Drawing } from './model'
 
 type Dimensions = { width: number, height: number }
 type Viewport = Dimensions & { dpr: number, x: number, y: number, zoom: number }
-type Options = { scale?: number, background?: 'project' | 'white' | 'transparent', viewport?: Viewport }
+type Options = {
+  scale?: number
+  background?: 'project' | 'white' | 'transparent'
+  viewport?: Viewport
+  routing?: PartialRoutingConfig
+}
 const MARGIN = 16
 const MAX_SIDE = 8192
 const MAX_PIXELS = 4096 * 4096
@@ -241,7 +247,7 @@ export async function exportPng(drawing: Drawing, options: Options = {}): Promis
     const staging = new Group()
     staging.add(...nodes)
     syncWireConnections(staging)
-    syncWireJumpArcs(staging, project.routing)
+    syncWireJumpArcs(staging, options.routing ?? project.routing)
     staging.clear()
     const frame = viewport ? viewportFrame(viewport, scale) : pngFrame(nodes, ctx, scale)
     await withDeadline(Promise.all(Array.from(images, ([src, image]) => loadImage(src, image))), '内嵌图片加载超时')

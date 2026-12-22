@@ -271,3 +271,32 @@ test('DX-20261222-02: 空场景、畸形字段与正则特殊字符查询零异�
     assert.ok(Array.isArray(res.items))
   }
 })
+
+test('Minor #3 回归: 流动绑定引用的 closedPointId 测点名称与字段路径均可被检索命中', () => {
+  const { project } = buildSampleScene()
+  const children = [
+    {
+      tag: 'Line',
+      uuid: 'wire-flow',
+      name: '主变联络线',
+      position: [0, 0],
+      points: [[0, 0], [100, 0]],
+      userData: {
+        role: 'wire',
+        entityId: 'ent-tr1',
+        bindings: [
+          createBinding('pt-tr1-mw', 'flow', { closedPointId: 'pt-qf1-pos' })
+        ]
+      }
+    }
+  ]
+  const entries = buildDeviceTagIndex(project, children)
+  assert.deepEqual(
+    filterDeviceTagEntries(entries, { query: 'bay1.qf101.closed' }).items.map(e => e.uuid),
+    ['wire-flow']
+  )
+  assert.deepEqual(
+    filterDeviceTagEntries(entries, { query: '开关合分位' }).items.map(e => e.uuid),
+    ['wire-flow']
+  )
+})

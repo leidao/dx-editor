@@ -13,7 +13,7 @@ import { Group, type Object2D } from '@/dxCanvas'
 import { EditorView } from "@/dxEditor";
 import { EditorEvent } from "../event";
 import { remapWireConnections, syncWireConnections } from '../wireConnections';
-import { syncWireJumpArcs } from '../wireTopology';
+import { renderEditorTree } from '../wireTopology';
 
 export default class Hotkeys {
   constructor(public editor: EditorView) { }
@@ -57,9 +57,8 @@ export default class Hotkeys {
     for (const [parent, batch] of batches) parent.remove(...batch)
     if (typeof this.editor.tree?.traverse === 'function') {
       syncWireConnections(this.editor.tree)
-      syncWireJumpArcs(this.editor.tree, this.editor.getRoutingOptions?.(false))
     }
-    this.editor.tree.render()
+    renderEditorTree(this.editor, false)
     this.editor.dispatchEvent(EditorEvent.REMOVE, new EditorEvent('remove', { target: list }))
   }
   /** 全选 */
@@ -170,9 +169,8 @@ export default class Hotkeys {
   private commit() {
     if (typeof this.editor.tree?.traverse === 'function') {
       syncWireConnections(this.editor.tree)
-      syncWireJumpArcs(this.editor.tree, this.editor.getRoutingOptions?.(false))
     }
-    this.editor.tree.render()
+    renderEditorTree(this.editor, false)
     this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
   }
 

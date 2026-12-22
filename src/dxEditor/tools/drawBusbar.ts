@@ -12,7 +12,7 @@ import globalConfig from '@/dxEditor/config'
 import { IPointerEvent, Line } from '@/dxCanvas'
 import { EditorEvent, KeyEvent, PointerEvent } from '@/dxEditor/event'
 import { hasRoom } from '../design'
-import { syncWireJumpArcs } from '../wireTopology'
+import { renderEditorTree } from '../wireTopology'
 /** 绘制母线 */
 export default class ToolDrawBusbar extends ToolBase {
   readonly = 'm'
@@ -63,8 +63,7 @@ export default class ToolDrawBusbar extends ToolBase {
       this.busbar.userData._points = this.busbar.userData._movePoints.slice()
       const finished = this.busbar
       this.busbar = null
-      syncWireJumpArcs(this.editor.tree, this.editor.getRoutingOptions?.(false))
-      this.editor.tree.render()
+      renderEditorTree(this.editor, false)
       this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: finished }))
     }
   }
@@ -81,8 +80,7 @@ export default class ToolDrawBusbar extends ToolBase {
       const { x: px, y: py } = this.busbar.position
       const points = this.busbar.userData._movePoints.map((point: { x: number, y: number }) => ([point.x - px, point.y - py]))
       this.busbar.setPoints(points)
-      syncWireJumpArcs(this.editor.tree, this.editor.getRoutingOptions?.(false))
-      this.editor.tree.render()
+      renderEditorTree(this.editor, true)
     }
   }
   onKeydown = (event: KeyEvent) => {
@@ -92,8 +90,7 @@ export default class ToolDrawBusbar extends ToolBase {
         if (this.busbar) {
           this.editor.tree.remove(this.busbar)
           this.busbar = null
-          syncWireJumpArcs(this.editor.tree, this.editor.getRoutingOptions?.(false))
-          this.editor.tree.render()
+          renderEditorTree(this.editor, false)
           this.pointsChanged()
         } else {
           this.editor.tool.setActiveTool('operationGraph')
@@ -116,8 +113,7 @@ export default class ToolDrawBusbar extends ToolBase {
     if (this.busbar) {
       this.editor.tree.remove(this.busbar)
       this.busbar = null
-      syncWireJumpArcs(this.editor.tree, this.editor.getRoutingOptions?.(false))
-      this.editor.tree.render()
+      renderEditorTree(this.editor, false)
     }
     this.editor.selector.hittable = true
     this.editor.guideline.visible = false

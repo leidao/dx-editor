@@ -25,6 +25,9 @@ export type IndexedBinding = {
   effectLabel: string
   unit: string
   valid: boolean
+  closedPointId?: string
+  closedPointName?: string
+  closedPointKey?: string
 }
 
 export type DeviceTagEntry = {
@@ -248,7 +251,8 @@ export function buildDeviceTagIndex(
           }
 
           const closedPointId = safeString(rule.closedPointId)
-          if (closedPointId && !pointMap.has(closedPointId)) {
+          const closedPoint = closedPointId ? pointMap.get(closedPointId) : undefined
+          if (closedPointId && !closedPoint) {
             ruleValid = false
             issues.push({
               kind: 'missing_point',
@@ -289,7 +293,10 @@ export function buildDeviceTagIndex(
             effect,
             effectLabel,
             unit: point?.unit || '',
-            valid: ruleValid
+            valid: ruleValid,
+            closedPointId: closedPointId || undefined,
+            closedPointName: closedPoint?.name,
+            closedPointKey: closedPoint?.key
           })
         }
 
@@ -357,7 +364,16 @@ export function buildDeviceTagIndex(
       draft.entity?.location ?? '',
       draft.path,
       draft.textContent,
-      ...draft.bindings.flatMap(b => [b.pointId, b.pointName, b.pointKey, b.effect, b.effectLabel]),
+      ...draft.bindings.flatMap(b => [
+        b.pointId,
+        b.pointName,
+        b.pointKey,
+        b.effect,
+        b.effectLabel,
+        b.closedPointId ?? '',
+        b.closedPointName ?? '',
+        b.closedPointKey ?? ''
+      ]),
       ...issues.map(i => i.message)
     ]
     const searchText = tokens.filter(Boolean).join(' ').toLocaleLowerCase()

@@ -9,10 +9,13 @@ const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
   const editor = useContext(EditorContext)
   const [open, setOpen] = useState(false)
   const [entries, setEntries] = useState<DeviceTagEntry[]>([])
+  const [docKey, setDocKey] = useState(0)
 
   useEffect(() => {
     if (!editor) return
+    const syncDocKey = () => setDocKey(editor.documentGeneration)
     const rebuild = () => {
+      syncDocKey()
       const doc = editor.getDocument()
       setEntries(buildDeviceTagIndex(doc.project, doc.children))
     }
@@ -21,6 +24,7 @@ const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
       setOpen(true)
     }
     const update = () => {
+      syncDocKey()
       if (open) rebuild()
     }
     editor.addEventListener(EditorEvent.FIND, show)
@@ -55,6 +59,7 @@ const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
       onClose={() => setOpen(false)}
       entries={entries}
       mode="editor"
+      resetKey={docKey}
       onLocate={handleLocate}
     />
   )

@@ -335,18 +335,22 @@ export default class Selector {
   }
 
   cancelDrag() {
-    if (this.dragging) {
-      for (const { node, x, y } of this.dragStart) {
+    const wasDragging = this.dragging
+    const dragStart = this.dragStart
+    const beforeMarquee = this.beforeMarquee
+    // 先复位拖拽态再还原几何与渲染，确保中断取消时以非交互态完整恢复平行通道与跳弧
+    this.resetDrag()
+    if (wasDragging) {
+      for (const { node, x, y } of dragStart) {
         node.position.set(x, y)
         node.computeBoundsBox(true)
       }
       this.editor.render()
       this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: this.list }))
-    } else if (this.beforeMarquee) {
+    } else if (beforeMarquee) {
       if (this.editor.dragging) this.selectArea.clear()
-      this.select(...this.beforeMarquee.list)
+      this.select(...beforeMarquee.list)
     }
-    this.resetDrag()
   }
 
   private resetDrag() {

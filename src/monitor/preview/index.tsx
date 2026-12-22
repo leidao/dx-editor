@@ -6,6 +6,7 @@ import {
 } from '@ant-design/icons'
 import { App as AntApp } from 'antd'
 import { usePanel } from '@/usePanel'
+import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
 import type { Drawing } from '../model'
 import { visitObjects } from '../validation'
 import { MonitorRuntime } from '../runtime'
@@ -33,9 +34,9 @@ function Clock() {
 type Tab = 'values' | 'alarms' | 'sources'
 const tabs = { values: '实时数据', alarms: '告警', sources: '数据源' }
 
-type PreviewProps = { drawing: Drawing, onExit: () => void, exitLabel?: string }
+type PreviewProps = { drawing: Drawing, onExit: () => void, exitLabel?: string, routing?: PartialRoutingConfig }
 
-export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }: PreviewProps) {
+export default function Preview({ drawing, onExit, exitLabel = '返回编辑', routing }: PreviewProps) {
   const { project } = drawing
   const { message } = AntApp.useApp()
   const [study] = useState(() => isChengjiang(project))
@@ -126,7 +127,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
   }
 
   useLayoutEffect(() => {
-    const viewport = new MonitorBoard(canvas.current!, drawing, select, setZoom, setLocation)
+    const viewport = new MonitorBoard(canvas.current!, drawing, select, setZoom, setLocation, routing)
     board.current = viewport
     runtime.start()
     return () => {
@@ -134,7 +135,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
       board.current = undefined
       runtime.stop()
     }
-  }, [runtime, drawing, select])
+  }, [runtime, drawing, select, routing])
   useEffect(() => { board.current?.update(live, motion, rate) }, [live, motion, rate])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -267,6 +268,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑' }:
       onClose={() => setSearchOpen(false)}
       entries={searchEntries}
       mode="viewer"
+      resetKey={project.name}
       onLocate={locateFromSearch}
     />
   </div>

@@ -1,5 +1,6 @@
 import { type Bounds, type Vector2, Object2D, OrbitControler, OrbitEvent, Scene } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
+import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
 import type { Drawing, RuntimeSnapshot } from '../model'
 import { applyFrame, Presentation } from './presentation'
 import { drawBadge } from './readout'
@@ -39,7 +40,8 @@ export class MonitorBoard extends Scene {
     container: HTMLDivElement, drawing: Drawing,
     private selectEntity: (item: PreviewSelection) => void,
     zoomChanged: (zoom: number) => void,
-    private setLocation: (location?: MapLocation) => void
+    private setLocation: (location?: MapLocation) => void,
+    routing?: PartialRoutingConfig
   ) {
     super({ container })
     this.controls = new OrbitControler(this, { minZoom: 0.04, maxZoom: 16, zoomSpeed: 3 })
@@ -51,7 +53,7 @@ export class MonitorBoard extends Scene {
     // Recreate with the original UUIDs. The paste/clone API would replace them.
     const copy = JSON.parse(JSON.stringify(drawing.children)) as Drawing['children']
     this.add(...copy.map(raw => Creator.get(raw.tag).one(raw)))
-    this.effects = Presentation.install(this, points, drawing.project.routing)
+    this.effects = Presentation.install(this, points, routing ?? drawing.project.routing)
     this.targets = new PreviewTargets(this, drawing)
     this.fitGraph = [...this.children, { bounds: Presentation.rotationBounds(this.effects) }]
     const reframe = () => {

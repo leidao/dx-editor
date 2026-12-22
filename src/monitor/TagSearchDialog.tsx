@@ -14,6 +14,7 @@ export type TagSearchDialogProps = {
   onClose: () => void
   entries: DeviceTagEntry[]
   mode: 'editor' | 'viewer'
+  resetKey?: string | number
   onLocate: (entry: DeviceTagEntry) => void
 }
 
@@ -40,12 +41,18 @@ function summarizeBindings(entry: DeviceTagEntry): string {
   return `测点：${label} 等 ${entry.bindings.length} 项`
 }
 
-export default function TagSearchDialog({ open, onClose, entries, mode, onLocate }: TagSearchDialogProps) {
+export default function TagSearchDialog({ open, onClose, entries, mode, resetKey, onLocate }: TagSearchDialogProps) {
   const [query, setQuery] = useState('')
   const [health, setHealth] = useState<BindingHealthFilter>('all')
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<InputRef>(null)
   const listRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setQuery('')
+    setHealth('all')
+    setActiveIndex(0)
+  }, [resetKey])
 
   const { items, matchedCounts } = useMemo(
     () => filterDeviceTagEntries(entries, { query, health }),

@@ -135,9 +135,13 @@ export class Line extends Object2D {
     if (point[0] === position.x && point[1] === position.y) return false
     point[0] = position.x
     point[1] = position.y
+    const hadRouted = Boolean(this.routedPoints?.length)
     this.routedPoints = undefined
-    // 端点实际移动时清除受影响线段的陈旧跳弧，避免运行预览旋转帧出现几何折返畸变
-    if (this.jumpArcs?.length) {
+    if (hadRouted) {
+      // 瞬态路由折线清除后，原基于 routedPoints 索引的跳弧全部失效，整体清空避免 segmentIndex 失配
+      this.jumpArcs = undefined
+    } else if (this.jumpArcs?.length) {
+      // 端点实际移动时清除受影响线段的陈旧跳弧，避免运行预览旋转帧出现几何折返畸变
       const affectedSegment = end === 'start' ? 0 : this.points.length - 2
       const remaining = this.jumpArcs.filter(arc => arc.segmentIndex !== affectedSegment)
       this.jumpArcs = remaining.length ? remaining : undefined

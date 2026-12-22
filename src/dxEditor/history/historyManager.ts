@@ -116,8 +116,9 @@ export default class HistoryManager {
     // 先解除旧选区再销毁旧节点，防止 onUnSelect 回写已销毁 Img 的 src 触发无用解码
     this.editor.selector.cancel()
     this.editor.selector.hoverTarget = null
-    this.editor.exportJson(children)
+    // 先恢复 project 再重建场景树，确保 replaceChildren 同步平行通道时读取到对应历史版本的 project.routing
     if (project) this.editor.project = project
+    this.editor.exportJson(children)
     if (this.editor.selector.select && (selected.length || focus.length)) {
       const nodes = new Map<string, Object2D>()
       this.editor.tree.traverse(node => nodes.set(node.uuid, node))

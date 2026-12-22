@@ -232,27 +232,50 @@ function segmentOrientation(a: [number, number], b: [number, number]): Orientati
   return null
 }
 
+function computeStubAndRequired(spanLen: number, needStartStub: boolean, needEndStub: boolean) {
+  const stub = Math.min(12, Math.max(MIN_LEG_LEN, spanLen * 0.15))
+  const required = (needStartStub ? stub : 0) + (needEndStub ? stub : 0) + MIN_LEG_LEN
+  return { stub, required }
+}
+
+type CommittedStubInfo = {
+  needStartStub: boolean
+  needEndStub: boolean
+}
+
 function canShiftCorner(
   pts: [number, number][],
+  work: [number, number][],
   cornerIndex: number,
   segOrientation: Orientation,
   targetCoord: number,
-  side: 'start' | 'end'
+  side: 'start' | 'end',
+  committedStubs: Map<number, CommittedStubInfo>
 ): boolean {
   const lastIndex = pts.length - 1
   // 严格保护首尾端口锚点
   if (cornerIndex <= 0 || cornerIndex >= lastIndex) return false
   const neighborIndex = side === 'start' ? cornerIndex - 1 : cornerIndex + 1
-  const neighbor = pts[neighborIndex]
-  const corner = pts[cornerIndex]
+  const origNeighbor = pts[neighborIndex]
+  const origCorner = pts[cornerIndex]
   const expectedNeighborOrientation: Orientation = segOrientation === 'H' ? 'V' : 'H'
-  if (segmentOrientation(neighbor, corner) !== expectedNeighborOrientation) return false
+  if (segmentOrientation(origNeighbor, origCorner) !== expectedNeighborOrientation) return false
   const normalAxis = segOrientation === 'H' ? 1 : 0
-  const origDelta = corner[normalAxis] - neighbor[normalAxis]
-  const nextDelta = targetCoord - neighbor[normalAxis]
+  const origDelta = origCorner[normalAxis] - origNeighbor[normalAxis]
   if (Math.abs(origDelta) <= EPS) return false
-  // 不允许相邻引出腿反转方向或压缩到小于最小腿长
-  return Math.sign(nextDelta) === Math.sign(origDelta) && Math.abs(nextDelta) >= MIN_LEG_LEN
+  // 同时基于 work 当前邻点坐标校验，防止相邻两平行段向内偏移导致共享短腿反向折返或过短
+  const currNeighbor = work[neighborIndex]
+  const nextDelta = targetCoord - currNeighbor[normalAxis]
+  const nextLen = Math.abs(nextDelta)
+  if (Math.sign(nextDelta) !== Math.sign(origDelta) || nextLen < MIN_LEG_LEN) return false
+  // 若相邻垂直段已承诺使用短桩让道，则本拐角位移不得将其剩余跨度压到短桩所需最小长度以下
+  const neighborSegIdx = side === 'start' ? cornerIndex - 1 : cornerIndex
+  const stubInfo = committedStubs.get(neighborSegIdx)
+  if (stubInfo) {
+    const { required } = computeStubAndRequired(nextLen, stubInfo.needStartStub, stubInfo.needEndStub)
+    if (nextLen < required) return false
+  }
+  return true
 }
 
 function applySegmentTargets(
@@ -262,21 +285,40 @@ function applySegmentTargets(
   if (pts.length < 2 || targets.size === 0) return null
   const work: [number, number][] = pts.map(([x, y]) => [x, y])
   const segCount = pts.length - 1
+  const activeTargets = new Map<number, { orientation: Orientation; targetCoord: number }>()
+  const committedStubs = new Map<number, CommittedStubInfo>()
 
-  // Pass 1: 优先无折返地直接调整与垂直腿相连的中间转折点
-  for (const [segIdx, { orientation, targetCoord }] of targets) {
+  // Pass 1: 按确定性升序逐段预校验并提交可行拐角位移；若短段无法容纳短桩则整段跳过，绝不预改单边拐角产生斜线
+  const orderedSegs = Array.from(targets.entries()).sort((a, b) => a[0] - b[0])
+  for (const [segIdx, target] of orderedSegs) {
+    const { orientation, targetCoord } = target
     const normalAxis = orientation === 'H' ? 1 : 0
+    const spanAxis = orientation === 'H' ? 0 : 1
     const origCoord = (pts[segIdx][normalAxis] + pts[segIdx + 1][normalAxis]) / 2
     if (Math.abs(targetCoord - origCoord) <= EPS) continue
-    if (canShiftCorner(pts, segIdx, orientation, targetCoord, 'start')) {
-      work[segIdx][normalAxis] = targetCoord
+
+    const shiftStart = canShiftCorner(pts, work, segIdx, orientation, targetCoord, 'start', committedStubs)
+    const shiftEnd = canShiftCorner(pts, work, segIdx + 1, orientation, targetCoord, 'end', committedStubs)
+    const needStartStub = !shiftStart
+    const needEndStub = !shiftEnd
+    const spanLen = Math.abs(work[segIdx + 1][spanAxis] - work[segIdx][spanAxis])
+    if (needStartStub || needEndStub) {
+      const { required } = computeStubAndRequired(spanLen, needStartStub, needEndStub)
+      if (spanLen < required) {
+        // 过短段无法在不破坏端口引出方向/正交性的前提下让道：整段跳过，不修改任何拐角
+        continue
+      }
+      committedStubs.set(segIdx, { needStartStub, needEndStub })
     }
-    if (canShiftCorner(pts, segIdx + 1, orientation, targetCoord, 'end')) {
-      work[segIdx + 1][normalAxis] = targetCoord
-    }
+
+    if (shiftStart) work[segIdx][normalAxis] = targetCoord
+    if (shiftEnd) work[segIdx + 1][normalAxis] = targetCoord
+    activeTargets.set(segIdx, target)
   }
 
-  // Pass 2: 逐段重建折线，无法直接移动端点的段采用引出短桩 + 垂直让道，严格保持端口锚点与引出方向不变
+  if (activeTargets.size === 0) return null
+
+  // Pass 2: 逐段重建折线，仅对通过预校验的 activeTargets 生成正交短桩或直接连接，100% 保持正交与端口引出方向
   const out: [number, number][] = [[work[0][0], work[0][1]]]
   const pushPoint = (pt: [number, number]) => {
     const prev = out[out.length - 1]
@@ -288,7 +330,7 @@ function applySegmentTargets(
   for (let i = 0; i < segCount; i++) {
     const a = work[i]
     const b = work[i + 1]
-    const target = targets.get(i)
+    const target = activeTargets.get(i)
     if (!target) {
       pushPoint(b)
       continue
@@ -296,11 +338,6 @@ function applySegmentTargets(
     const { orientation, targetCoord } = target
     const normalAxis = orientation === 'H' ? 1 : 0
     const spanAxis = orientation === 'H' ? 0 : 1
-    const origCoord = (pts[i][normalAxis] + pts[i + 1][normalAxis]) / 2
-    if (Math.abs(targetCoord - origCoord) <= EPS) {
-      pushPoint(b)
-      continue
-    }
     const startAtTarget = Math.abs(a[normalAxis] - targetCoord) <= 1e-3
     const endAtTarget = Math.abs(b[normalAxis] - targetCoord) <= 1e-3
     if (startAtTarget && endAtTarget) {
@@ -312,10 +349,8 @@ function applySegmentTargets(
     const dir = Math.sign(spanDelta)
     const needStartStub = !startAtTarget
     const needEndStub = !endAtTarget
-    const stub = Math.min(12, Math.max(MIN_LEG_LEN, spanLen * 0.15))
-    const required = (needStartStub ? stub : 0) + (needEndStub ? stub : 0) + MIN_LEG_LEN
+    const { stub, required } = computeStubAndRequired(spanLen, needStartStub, needEndStub)
     if (dir === 0 || spanLen < required) {
-      // 过短段无法容纳无折返短桩，优雅回退保持原段
       pushPoint(b)
       continue
     }
@@ -530,22 +565,57 @@ export function separateParallelWireLanes(
       }
       if (byWire.size < 2) continue
 
-      groupCount++
-      const baseCoord = (minCoord + maxCoord) / 2
-      const ordered = Array.from(byWire.entries()).map(([wireIdx, wireSegs]) => ({
+      // 在 DSU 连通分量内先按 isMergedBranch 聚合为分支单元（lane unit），
+      // 防止第三条独立导线引发传递性合并而将共享锚点/同网合并分支拆开。
+      const wireEntries = Array.from(byWire.entries()).map(([wireIdx, wireSegs]) => ({
         wireIdx,
         wireId: wires[wireIdx].id,
-        segIndices: wireSegs.map(s => s.segIndex),
-        crossSide: computeCrossSide(wires[wireIdx], wireSegs.map(s => s.segIndex), orientation, baseCoord)
+        segIndices: wireSegs.map(s => s.segIndex)
       }))
+      const unitDsu = new DisjointSet(wireEntries.length)
+      for (let i = 0; i < wireEntries.length; i++) {
+        for (let j = i + 1; j < wireEntries.length; j++) {
+          if (isMergedBranch(wires[wireEntries[i].wireIdx], wires[wireEntries[j].wireIdx])) {
+            unitDsu.union(i, j)
+          }
+        }
+      }
 
-      // 确定性排序：优先按法向引出侧避免不必要交叉，同侧严格按稳定 wireId 排序防止拖拽抖动
-      ordered.sort((a, b) => {
-        if (a.crossSide !== b.crossSide) return a.crossSide - b.crossSide
-        return a.wireId < b.wireId ? -1 : a.wireId > b.wireId ? 1 : 0
+      const unitMap = new Map<number, typeof wireEntries>()
+      for (let i = 0; i < wireEntries.length; i++) {
+        const root = unitDsu.find(i)
+        let members = unitMap.get(root)
+        if (!members) {
+          members = []
+          unitMap.set(root, members)
+        }
+        members.push(wireEntries[i])
+      }
+      if (unitMap.size < 2) continue
+
+      groupCount++
+      const baseCoord = (minCoord + maxCoord) / 2
+      const orderedUnits = Array.from(unitMap.values()).map(members => {
+        members.sort((a, b) => (a.wireId < b.wireId ? -1 : a.wireId > b.wireId ? 1 : 0))
+        let sideSum = 0
+        for (const m of members) {
+          sideSum += computeCrossSide(wires[m.wireIdx], m.segIndices, orientation, baseCoord)
+        }
+        const crossSide = sideSum < 0 ? -1 : sideSum > 0 ? 1 : 0
+        return {
+          unitId: members[0].wireId,
+          crossSide,
+          members
+        }
       })
 
-      const n = ordered.length
+      // 确定性排序：优先按法向引出侧避免不必要交叉，同侧严格按稳定 unitId 排序防止拖拽抖动
+      orderedUnits.sort((a, b) => {
+        if (a.crossSide !== b.crossSide) return a.crossSide - b.crossSide
+        return a.unitId < b.unitId ? -1 : a.unitId > b.unitId ? 1 : 0
+      })
+
+      const n = orderedUnits.length
       const cap = config.maxLaneEdges
       // 超出 maxLaneEdges 时按最大通道总宽 ((cap - 1) * spacing) 封顶压缩，防止无限发散偏移
       const effectiveSpacing = n <= cap ? config.parallelLaneSpacing : ((cap - 1) * config.parallelLaneSpacing) / (n - 1)
@@ -553,14 +623,16 @@ export function separateParallelWireLanes(
       for (let rank = 0; rank < n; rank++) {
         const offset = (rank - (n - 1) / 2) * effectiveSpacing
         const targetCoord = baseCoord + offset
-        const entry = ordered[rank]
-        let map = perWireTargets.get(entry.wireIdx)
-        if (!map) {
-          map = new Map()
-          perWireTargets.set(entry.wireIdx, map)
-        }
-        for (const segIndex of entry.segIndices) {
-          map.set(segIndex, { orientation, targetCoord })
+        const unit = orderedUnits[rank]
+        for (const member of unit.members) {
+          let map = perWireTargets.get(member.wireIdx)
+          if (!map) {
+            map = new Map()
+            perWireTargets.set(member.wireIdx, map)
+          }
+          for (const segIndex of member.segIndices) {
+            map.set(segIndex, { orientation, targetCoord })
+          }
         }
       }
     }

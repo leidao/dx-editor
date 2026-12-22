@@ -91,14 +91,19 @@ export default class LineVertexEditor {
 
   cancel() {
     const vertex = this.pending
+    const wasChanged = this.changed
     this.pending = null
-    this.updateSnapIndicator(null)
-    if (!vertex || !this.changed) return
     this.changed = false
-    vertex.line.userData = vertex.data
-    vertex.line.setPoints(vertex.original)
-    this.editor.render()
-    this.refresh()
+    this.updateSnapIndicator(null)
+    if (!vertex) return
+    if (wasChanged) {
+      vertex.line.userData = vertex.data
+      vertex.line.setPoints(vertex.original)
+      this.editor.render()
+      this.refresh()
+    } else if (this.editor.lastParallelLanes?.degraded) {
+      this.editor.render()
+    }
   }
 
   private findSnapTarget(line: Line, index: number, rawWorld: Vector2): WirePort | null {
