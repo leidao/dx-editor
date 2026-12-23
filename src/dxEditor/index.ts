@@ -34,6 +34,7 @@ import { assertBindings } from '@/monitor/validation'
 import { chengjiangStation } from '@/monitor/chengjiang/drawing'
 import { syncWireConnections } from './wireConnections'
 import {
+  DEFAULT_ROUTING_CONFIG,
   resolveRoutingConfig,
   syncWireJumpArcs,
   type ParallelLaneOptions,
@@ -100,7 +101,6 @@ export class EditorView extends EventDispatcher {
   cursor = new CursorManger(this)
   pastetype = ''
   pasteData = new Group({ name: '粘贴组', hitBounds: false, style: { globalAlpha: 0.3 } })
-  private routingOverride?: RoutingConfig
   lastParallelLanes?: ParallelLaneResult
   constructor(option: Option) {
     super()
@@ -150,7 +150,8 @@ export class EditorView extends EventDispatcher {
   }
 
   getRoutingConfig(): RoutingConfig {
-    return resolveRoutingConfig(this.routingOverride ?? this.project?.routing, globalConfig)
+    // 严格读取当前工程配置，未含 routing 的旧工程回退不可变默认配置，杜绝跨工程全局配置污染
+    return resolveRoutingConfig(this.project?.routing, DEFAULT_ROUTING_CONFIG)
   }
 
   getRoutingOptions(interactive = this.isInteractiveTransform()): ParallelLaneOptions {
@@ -161,12 +162,13 @@ export class EditorView extends EventDispatcher {
   }
 
   setRoutingConfig(patch: PartialRoutingConfig) {
-    const next = resolveRoutingConfig(patch, this.getRoutingConfig())
-    globalConfig.separateParallelConnectors = next.separateParallelConnectors
-    globalConfig.parallelLaneSpacing = next.parallelLaneSpacing
-    globalConfig.maxLaneEdges = next.maxLaneEdges
-    this.routingOverride = next
-    this.render()
+    const current = this.getRoutingConfig()
+    const next = resolveRoutingConfig(patch, current)
+    if (_.isEqual(current, next) && (this.project?.routing === undefined || _.isEqual(this.project.routing, next))) {
+      return
+    }
+    this.updateProject({ ...(this.project ?? emptyProject()), routing: next })
+    this.renderContent(false)
     this.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
   }
 
@@ -176,11 +178,24 @@ export class EditorView extends EventDispatcher {
     return res
   }
 
+  /** 仅纯视觉重绘 tree 画布，不触发全图连线拓扑、平行车道或跨线跳弧重算（供 Hover/选中态切换使用） */
+  renderTreeVisualOnly() {
+    if (this.renderTreeRaw) this.renderTreeRaw()
+    else this.tree.render()
+  }
+
+  /** 同步连线与跳弧后仅重绘 tree 与 sky，避免画布视口未移动时无谓重绘静止的 ground 网格层 */
+  renderContent(interactive = this.isInteractiveTransform()) {
+    syncWireConnections(this.tree)
+    this.syncWireVisuals(interactive)
+    this.renderTreeVisualOnly()
+    this.sky.render()
+  }
+
   /** 统一收口单帧内容层同步与渲染，避免包装钩子触发重复全图计算。 */
   renderTree(interactive = this.isInteractiveTransform()) {
     this.syncWireVisuals(interactive)
-    if (this.renderTreeRaw) this.renderTreeRaw()
-    else this.tree.render()
+    this.renderTreeVisualOnly()
   }
 
   render = () => {
@@ -191,8 +206,7 @@ export class EditorView extends EventDispatcher {
 
   private renderLayers() {
     this.ground.render()
-    if (this.renderTreeRaw) this.renderTreeRaw()
-    else this.tree.render()
+    this.renderTreeVisualOnly()
     this.sky.render()
   }
 
@@ -222,7 +236,7 @@ export class EditorView extends EventDispatcher {
     const point = this.tree.getWorldByClient(event.clientX, event.clientY)
     gesture.apply(point, event.shiftKey, globalConfig.moveSize)
     this.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: gesture.shape }))
-    this.render()
+    this.renderContent(true)
   }
 
   private cancelResize = () => {
@@ -232,7 +246,7 @@ export class EditorView extends EventDispatcher {
     gesture.restore()
     this.cursor.setCursor('auto')
     this.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: gesture.shape }))
-    this.render()
+    this.renderContent(false)
   }
 
   private cancelPointer = () => {
@@ -308,8 +322,8 @@ export class EditorView extends EventDispatcher {
       const { gesture } = this.resizing
       this.resizeAt(event)
       this.resizing = undefined
-      // 缩放结束补齐非交互终态平行车道分离与跳弧同步
-      this.render()
+      // 缩放结束补齐非交互终态平行车道分离与跳弧同步（视口未变，不重绘 ground 网格层）
+      this.renderContent(false)
       if (gesture.changed) this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: gesture.shape }))
       return
     }
@@ -565,7 +579,6 @@ export class EditorView extends EventDispatcher {
       for (const node of staleClipboard) node.destroy()
       this.dispatchEvent(EditorEvent.PASTE_CHANGE, new EditorEvent('reset'))
     }
-    this.routingOverride = undefined
     this.project = project
     this.replaceChildren(prepared)
     this.documentSession?.markSaved()

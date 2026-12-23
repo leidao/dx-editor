@@ -31,17 +31,32 @@ test('empty guide yields to active tools and abandoning an unfinished bus remove
   await blank(page)
   const canvas = page.locator('#dx_container')
   const design = canvas.locator('canvas').nth(1)
-  const painted = () => design.evaluate((node: HTMLCanvasElement) => {
+  const sky = canvas.locator('canvas').nth(2)
+  const painted = (layer: typeof design) => layer.evaluate((node: HTMLCanvasElement) => {
     const data = node.getContext('2d')!.getImageData(0, 0, node.width, node.height).data
     return data.some(value => value !== 0)
   })
+  const paintedAt = (layer: typeof design, x: number, y: number) => layer.evaluate(
+    (node: HTMLCanvasElement, pos: { x: number; y: number }) => {
+      const rect = node.getBoundingClientRect()
+      const dpr = node.width / Math.max(1, rect.width)
+      const cx = Math.max(0, Math.round(pos.x * dpr) - 2)
+      const cy = Math.max(0, Math.round(pos.y * dpr) - 2)
+      const data = node.getContext('2d')!.getImageData(cx, cy, 5, 5).data
+      return data.some((value, idx) => idx % 4 === 3 && value > 80)
+    },
+    { x, y }
+  )
   await page.getByRole('button', { name: '母线', exact: true }).click()
   await expect.soft(page.locator('.dx-blank')).toBeHidden({ timeout: 500 })
   await canvas.click({ position: { x: 200, y: 150 } })
   await canvas.hover({ position: { x: 450, y: 150 } })
-  await expect.poll(painted).toBe(true)
+  // 未完成母线草稿驻留 sky 预览层，静态 tree 内容层保持 0 像素
+  await expect.poll(() => paintedAt(sky, 325, 150)).toBe(true)
+  await expect.poll(() => painted(design)).toBe(false)
   await page.getByRole('button', { name: '选择', exact: true }).click()
-  await expect.poll(painted, { timeout: 1200 }).toBe(false)
+  await expect.poll(() => paintedAt(sky, 325, 150), { timeout: 1200 }).toBe(false)
+  await expect.poll(() => painted(design), { timeout: 1200 }).toBe(false)
   await expect(page.locator('.dx-blank')).toBeVisible()
   await expect(page.getByRole('button', { name: '撤销', exact: true })).toBeDisabled()
 })

@@ -55,7 +55,9 @@ export default class ToolDrawBusbar extends ToolBase {
           _movePoints: [{ x, y }],
         },
       })
-      this.editor.tree.add(this.busbar)
+      // 未提交母线草稿驻留 sky 预览层，避免绘制移动期间重绘静态 tree 与触发全图拓扑计算
+      this.editor.sky.add(this.busbar)
+      this.editor.sky.render()
       this.pointsChanged()
     } else {
       if (x === this.busbar.position.x && y === this.busbar.position.y) return
@@ -63,7 +65,10 @@ export default class ToolDrawBusbar extends ToolBase {
       this.busbar.userData._points = this.busbar.userData._movePoints.slice()
       const finished = this.busbar
       this.busbar = null
+      this.editor.sky.remove(finished)
+      this.editor.tree.add(finished)
       renderEditorTree(this.editor, false)
+      this.editor.sky.render()
       this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: finished }))
     }
   }
@@ -80,7 +85,7 @@ export default class ToolDrawBusbar extends ToolBase {
       const { x: px, y: py } = this.busbar.position
       const points = this.busbar.userData._movePoints.map((point: { x: number, y: number }) => ([point.x - px, point.y - py]))
       this.busbar.setPoints(points)
-      renderEditorTree(this.editor, true)
+      this.editor.sky.render()
     }
   }
   onKeydown = (event: KeyEvent) => {
@@ -88,9 +93,7 @@ export default class ToolDrawBusbar extends ToolBase {
     switch (code) {
       case 'Escape':
         if (this.busbar) {
-          this.editor.tree.remove(this.busbar)
-          this.busbar = null
-          renderEditorTree(this.editor, false)
+          this.discardDraft()
           this.pointsChanged()
         } else {
           this.editor.tool.setActiveTool('operationGraph')
@@ -99,6 +102,15 @@ export default class ToolDrawBusbar extends ToolBase {
       default:
         break;
     }
+  }
+
+  private discardDraft() {
+    if (!this.busbar) return
+    const draft = this.busbar
+    this.busbar = null
+    if (draft.parent) draft.parent.remove(draft)
+    else this.editor.sky.remove(draft)
+    this.editor.sky.render()
   }
 
   active() {
@@ -110,11 +122,7 @@ export default class ToolDrawBusbar extends ToolBase {
     this.editor.addEventListener(KeyEvent.HOLD, this.onKeydown)
   }
   inactive() {
-    if (this.busbar) {
-      this.editor.tree.remove(this.busbar)
-      this.busbar = null
-      renderEditorTree(this.editor, false)
-    }
+    this.discardDraft()
     this.editor.selector.hittable = true
     this.editor.guideline.visible = false
     this.editor.sky.render()

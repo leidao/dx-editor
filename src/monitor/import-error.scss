@@ -1,0 +1,149 @@
+.dx-import-diag-card {
+  position: fixed;
+  top: 56px;
+  right: 16px;
+  z-index: 1050;
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(62vh, 460px);
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 1px solid #f0b7ae;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(16, 37, 63, 0.18);
+  color: #183452;
+  font: 13px/1.55 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  overflow: hidden;
+}
+
+.dx-import-diag-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #fff4f2;
+  border-bottom: 1px solid #f5d1cb;
+}
+
+.dx-import-diag-icon {
+  color: #c23924;
+  font-size: 16px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.dx-import-diag-title-group {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  strong {
+    font-size: 13.5px;
+    color: #9e2614;
+    overflow-wrap: anywhere;
+  }
+
+  span {
+    font-size: 11.5px;
+    color: #6b7d92;
+  }
+}
+
+.dx-import-diag-close {
+  border: 0;
+  background: transparent;
+  color: #6b7d92;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &:hover {
+    background: rgba(158, 38, 20, 0.1);
+    color: #9e2614;
+  }
+}
+
+.dx-import-diag-body {
+  padding: 10px 14px 12px;
+  overflow: auto;
+}
+
+.dx-import-diag-summary {
+  margin: 0 0 8px;
+  font-weight: 500;
+  color: #9e2614;
+  overflow-wrap: anywhere;
+}
+
+.dx-import-diag-list-wrap {
+  margin-top: 8px;
+  width: 100%;
+}
+
+.dx-import-diag-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.dx-import-diag-item {
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #fff8f7;
+  border: 1px solid #f4d6d1;
+}
+
+.dx-import-diag-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+}
+
+.dx-import-diag-loc {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fbe6e2;
+  color: #9e2614;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.dx-import-diag-msg {
+  color: #243b55;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.dx-import-diag-snippet {
+  margin: 5px 0 0;
+  padding: 5px 7px;
+  border-radius: 4px;
+  background: #f5f7fa;
+  border: 1px solid #e1e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: #183452;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.dx-import-diag-truncated {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #8c4a12;
+}

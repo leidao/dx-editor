@@ -437,6 +437,10 @@ test('Major #3 回归: 拖拽/顶点编辑被中断取消时先复位交互标�
     observedInteractive.push(interactive)
     editor.renderTree(interactive)
   }
+  editor.renderContent = (interactive = editor.isInteractiveTransform()) => {
+    observedInteractive.push(interactive)
+    editor.renderTree(interactive)
+  }
 
   // 1. 模拟交互态期间 210 条线触发规模降级
   editor.downing = true
@@ -457,7 +461,7 @@ test('Major #3 回归: 拖拽/顶点编辑被中断取消时先复位交互标�
   assert.ok(wires[0].getRoutedPoints(), '取消后应恢复平行车道分离折线')
 })
 
-test('Major #4 回归: ToolDrawWire.onMove 严格走交互降级且单帧只计算一次，落点结束后单次终态同步', () => {
+test('Major #4 回归 / DX-20261223-01: ToolDrawWire.onMove 仅渲染 sky 预览层（0 次全图同步），落点结束后单次终态同步', () => {
   const tree = new Group()
   tree.getWorldByClient = (x, y) => new Vector2(x, y)
   tree.getWorldLenByPage = x => new Vector2(x, x)
@@ -467,9 +471,12 @@ test('Major #4 回归: ToolDrawWire.onMove 严格走交互降级且单帧只计�
   tree.add(...existingWires)
 
   const syncCalls = []
+  let skyRenders = 0
+  const sky = new Group()
+  sky.render = () => { skyRenders++ }
   const editor = Object.create(EditorView.prototype)
   editor.tree = tree
-  editor.sky = { render() {}, add() {}, remove() {} }
+  editor.sky = sky
   editor.guideline = { visible: false }
   editor.selector = { hittable: true, dragging: false }
   editor.vertexEditor = { capturing: false }
@@ -488,20 +495,23 @@ test('Major #4 回归: ToolDrawWire.onMove 严格走交互降级且单帧只计�
   editor.tool = { activeTool: drawTool, setActiveTool() {} }
   drawTool.onTap({ origin: { clientX: 50, clientY: 50 } })
   syncCalls.length = 0
+  const skyBefore = skyRenders
 
-  // 预览移动一帧：应仅同步 1 次且 interactive=true 触发规模降级（绝不被 tree.render 覆盖）
+  // 预览移动一帧：草稿在 sky 层渲染，静态 tree 与全图拓扑同步必须为 0 次
   drawTool.onMove({ origin: { clientX: 180, clientY: 50 } })
-  assert.equal(syncCalls.length, 1, 'onMove 单帧只允许执行 1 次全图同步')
-  assert.equal(syncCalls[0].interactive, true)
-  assert.equal(syncCalls[0].degraded, true)
+  assert.equal(syncCalls.length, 0, 'onMove 预览阶段应 0 次触发全图同步')
+  assert.ok(skyRenders > skyBefore, 'onMove 预览阶段应正常刷新 sky 层')
+  assert.ok(sky.children.includes(drawTool.wire), '未提交导线草稿应位于 sky 层')
+  assert.equal(tree.children.includes(drawTool.wire), false, '未提交导线草稿不得进入 tree 层')
 
-  // 落点并 Enter 完成：应仅同步 1 次且 interactive=false 恢复完整车道分离
+  // 落点并 Enter 完成：草稿迁入 tree，应仅同步 1 次且 interactive=false 恢复完整车道分离
   drawTool.onTap({ origin: { clientX: 180, clientY: 50 } })
   syncCalls.length = 0
   drawTool.onKeydown({ origin: { code: 'Enter' } })
   assert.equal(syncCalls.length, 1, '完成绘制只允许执行 1 次终态全图同步')
   assert.equal(syncCalls[0].interactive, false)
   assert.equal(syncCalls[0].degraded, false)
+  assert.equal(sky.children.length, 0, '提交完成后 sky 层不得残留草稿')
   assert.ok(existingWires[0].getRoutedPoints())
 })
 
@@ -566,4 +576,32 @@ test('第 2 轮复审 Minor #1 回归: 框选拖拽经 cancelPointer 中断时�
   assert.equal(editor.dragging, false)
   assert.equal(marqueeCleared, 1, '框选取消即使在 editor.dragging 已清零后也必须无条件清除选框')
   assert.deepEqual(editor.selector.list.map(item => item.uuid), ['keep-selected'])
+})
+
+test('DX-20261223-02: 粗线宽自动抬升有效平行车道步长防粘连，默认细线坐标严格不变', () => {
+  // 1. 粗导线（lineWidth = 14）在默认 10px 间距下应按 lineWidth + 2 = 16px 分离，避免视觉贴合
+  const thick = separateParallelWireLanes([
+    { id: 't1', netId: 1, order: 0, lineWidth: 14, points: [[0, 100], [200, 100]] },
+    { id: 't2', netId: 2, order: 1, lineWidth: 14, points: [[20, 100], [180, 100]] }
+  ], { separateParallelConnectors: true, parallelLaneSpacing: 10 })
+  const p1 = thick.routedPointsById.get('t1')
+  const p2 = thick.routedPointsById.get('t2')
+  assert.ok(p1 && p2)
+  assert.ok(Math.abs(Math.abs(p2[2][1] - p1[2][1]) - 16) < 1e-4, `粗线实际间距应抬升至 16px，实测 ${Math.abs(p2[2][1] - p1[2][1])}`)
+
+  // 2. 极粗导线（lineWidth = 60）受 maxSpacing=40px 封顶，不发散
+  const superThick = separateParallelWireLanes([
+    { id: 's1', netId: 1, order: 0, lineWidth: 60, points: [[0, 100], [200, 100]] },
+    { id: 's2', netId: 2, order: 1, lineWidth: 60, points: [[20, 100], [180, 100]] }
+  ], { separateParallelConnectors: true, parallelLaneSpacing: 10 })
+  const sp1 = superThick.routedPointsById.get('s1')
+  const sp2 = superThick.routedPointsById.get('s2')
+  assert.ok(Math.abs(Math.abs(sp2[2][1] - sp1[2][1]) - 40) < 1e-4)
+
+  // 3. 常规 2px 细线在 10px 设定下保持精确 10px（与既有断言完全一致）
+  const thin = separateParallelWireLanes([
+    { id: 'n1', netId: 1, order: 0, lineWidth: 2, points: [[0, 100], [200, 100]] },
+    { id: 'n2', netId: 2, order: 1, lineWidth: 2, points: [[20, 100], [180, 100]] }
+  ], { separateParallelConnectors: true, parallelLaneSpacing: 10 })
+  assert.ok(Math.abs(Math.abs(thin.routedPointsById.get('n2')[2][1] - thin.routedPointsById.get('n1')[2][1]) - 10) < 1e-4)
 })

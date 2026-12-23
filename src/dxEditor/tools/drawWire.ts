@@ -9,10 +9,18 @@ import { EditorView } from '@/dxEditor'
 import ToolBase from './toolBase'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import globalConfig from '@/dxEditor/config'
-import { IPointerEvent, Line, radToDeg, Vector2 } from '@/dxCanvas'
+import { IPointerEvent, Line, OrbitEvent, radToDeg, Vector2 } from '@/dxCanvas'
 import { WireSnapMarker } from '../selector/selectionLayer'
 import { EditorEvent, KeyEvent, PointerEvent } from '../event'
-import { findWirePort, isSameConnection, WirePort } from '../wireConnections'
+import {
+  collectWirePortIndex,
+  findWirePort,
+  findWirePortFromIndex,
+  isSameConnection,
+  syncWireConnections,
+  type WirePort,
+  type WirePortIndex
+} from '../wireConnections'
 import { renderEditorTree } from '../wireTopology'
 import { hasRoom } from '../design'
 
@@ -30,6 +38,9 @@ export default class ToolDrawWire extends ToolBase {
   resetCalculation = true
   private activePort: WirePort | null = null
   private readonly snapIndicator = new WireSnapMarker()
+  /** 单次绘制会话内缓存的候选端口/母线段世界坐标快照，结构或视口变更时立即失效 */
+  private portIndex: WirePortIndex | null = null
+  private activeSession = false
   private angle = 0
   private cuts: number[] = []
   private undone: { x: number, y: number }[][] = []
@@ -37,6 +48,41 @@ export default class ToolDrawWire extends ToolBase {
   get canRedoPoint() { return !!this.wire && this.undone.length > 0 }
   get hint() {
     if (this.wire) return '单击加点　撤销可退回上个落点　Enter 完成　Esc 取消'
+  }
+
+  private invalidatePortIndex = () => {
+    this.portIndex = null
+  }
+
+  private discardDraft() {
+    if (!this.wire) return
+    const draft = this.wire
+    this.wire = null
+    if (draft.parent) draft.parent.remove(draft)
+    else this.editor.sky.remove(draft)
+    this.resetCalculation = true
+    this.activePort = null
+    this.snapIndicator.point = undefined
+    this.invalidatePortIndex()
+    this.editor.sky.render()
+  }
+
+  private commitDraft(finished: Line) {
+    this.wire = null
+    this.resetCalculation = true
+    this.activePort = null
+    this.snapIndicator.point = undefined
+    this.invalidatePortIndex()
+    if (finished.parent) finished.parent.remove(finished)
+    else this.editor.sky.remove(finished)
+    this.editor.tree.add(finished)
+    if (typeof this.editor.tree?.traverse === 'function') {
+      syncWireConnections(this.editor.tree)
+    }
+    renderEditorTree(this.editor, false)
+    this.editor.sky.render()
+    /** 触发撤销回退栈的收集 */
+    this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: finished }))
   }
 
   // One click may commit both an automatic elbow and the chosen point.
@@ -64,7 +110,7 @@ export default class ToolDrawWire extends ToolBase {
     this.activePort = null
     this.snapIndicator.point = undefined
     this.resetCalculation = true
-    this.editor.render()
+    this.editor.sky.render()
     this.pointsChanged()
   }
   constructor(editor: EditorView) {
@@ -106,9 +152,11 @@ export default class ToolDrawWire extends ToolBase {
           connections: this.activePort ? { start: this.activePort.connection } : {},
         },
       })
-      this.editor.tree.add(this.wire)
+      // 未提交草稿驻留 sky 预览层（默认 enableCamera=true 随相机变换对齐），严禁污染静态 tree
+      this.editor.sky.add(this.wire)
       this.cuts = []
       this.undone = []
+      this.editor.sky.render()
       this.pointsChanged()
     } else {
       const committed = this.wire.userData._movePoints.slice()
@@ -121,11 +169,7 @@ export default class ToolDrawWire extends ToolBase {
       this.resetCalculation = true
       if (this.activePort && this.wire.userData._points.length >= 2) {
         this.wire.userData.connections.end = this.activePort.connection
-        const finished = this.wire
-        this.wire = null
-        renderEditorTree(this.editor, false)
-        /** 触发撤销回退栈栈的收集 */
-        this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: finished }))
+        this.commitDraft(this.wire)
       }
     }
   }
@@ -169,7 +213,8 @@ export default class ToolDrawWire extends ToolBase {
       const { x: px, y: py } = this.wire.position
       const points = this.wire.userData._movePoints.map((point: { x: number, y: number }) => ([point.x - px, point.y - py]))
       this.wire.setPoints(points)
-      renderEditorTree(this.editor, true)
+      // 预览移动阶段仅刷新 sky 交互层，静态 tree 与 ground 保持 0 次重绘、0 次全图拓扑计算
+      this.editor.sky.render()
     }
   }
 
@@ -180,30 +225,19 @@ export default class ToolDrawWire extends ToolBase {
         if (this.wire) {
           const committed = this.wire.userData._points as { x: number; y: number }[]
           if (committed.length < 2) {
-            this.editor.tree.remove(this.wire)
-            this.wire = null
-            this.resetCalculation = true
-            renderEditorTree(this.editor, false)
+            this.discardDraft()
             this.pointsChanged()
             break
           }
           const { x: px, y: py } = this.wire.position
           const points = committed.map((point) => ([point.x - px, point.y - py] as [number, number]))
           this.wire.setPoints(points)
-          const finished = this.wire
-          this.wire = null
-          this.resetCalculation = true
-          renderEditorTree(this.editor, false)
-          /** 触发撤销回退栈栈的收集 */
-          this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: finished }))
+          this.commitDraft(this.wire)
         }
         break;
       case 'Escape':
         if (this.wire) {
-          this.editor.tree.remove(this.wire)
-          this.wire = null
-          this.resetCalculation = true
-          renderEditorTree(this.editor, false)
+          this.discardDraft()
           this.pointsChanged()
         } else {
           this.editor.tool.setActiveTool('operationGraph')
@@ -216,8 +250,14 @@ export default class ToolDrawWire extends ToolBase {
 
   calculatedAdsorptionEffect(point: Vector2) {
     const tolerance = this.editor.tree.getWorldLenByPage(8, 0).x
-    const excludeIds = this.wire ? [this.wire.uuid] : undefined
-    let found = findWirePort(this.editor.tree, point, tolerance, excludeIds)
+    let found: WirePort | null
+    if (this.activeSession) {
+      this.portIndex ??= collectWirePortIndex(this.editor.tree)
+      found = findWirePortFromIndex(this.portIndex, point, tolerance)
+    } else {
+      const excludeIds = this.wire ? [this.wire.uuid] : undefined
+      found = findWirePort(this.editor.tree, point, tolerance, excludeIds)
+    }
     if (found && this.wire && isSameConnection(this.wire.userData.connections?.start, found.connection)) {
       found = null
     }
@@ -227,6 +267,8 @@ export default class ToolDrawWire extends ToolBase {
   }
 
   active() {
+    this.activeSession = true
+    this.invalidatePortIndex()
     this.editor.selector.hittable = false
     this.editor.guideline.visible = true
     this.editor.sky.add(this.snapIndicator)
@@ -234,18 +276,21 @@ export default class ToolDrawWire extends ToolBase {
     this.editor.addEventListener(PointerEvent.TAP, this.onTap)
     this.editor.addEventListener(PointerEvent.MOVE, this.onMove)
     this.editor.addEventListener(KeyEvent.HOLD, this.onKeydown)
+    this.editor.addEventListener(EditorEvent.HISTORY_CHANGE, this.invalidatePortIndex)
+    this.editor.addEventListener(EditorEvent.ADD, this.invalidatePortIndex)
+    this.editor.addEventListener(EditorEvent.REMOVE, this.invalidatePortIndex)
+    this.editor.addEventListener(EditorEvent.UPDATE, this.invalidatePortIndex)
+    this.editor.orbitControler?.addEventListener(OrbitEvent.CHANGE, this.invalidatePortIndex)
   }
   inactive() {
+    this.activeSession = false
     this.cuts = []
     this.undone = []
-    if (this.wire) {
-      this.editor.tree.remove(this.wire)
-      this.wire = null
-      renderEditorTree(this.editor, false)
-    }
+    this.discardDraft()
     this.resetCalculation = true
     this.snapIndicator.point = undefined
     this.activePort = null
+    this.invalidatePortIndex()
     this.editor.sky.remove(this.snapIndicator)
     this.editor.selector.hittable = true
     this.editor.guideline.visible = false
@@ -253,5 +298,10 @@ export default class ToolDrawWire extends ToolBase {
     this.editor.removeEventListener(PointerEvent.TAP, this.onTap)
     this.editor.removeEventListener(PointerEvent.MOVE, this.onMove)
     this.editor.removeEventListener(KeyEvent.HOLD, this.onKeydown)
+    this.editor.removeEventListener(EditorEvent.HISTORY_CHANGE, this.invalidatePortIndex)
+    this.editor.removeEventListener(EditorEvent.ADD, this.invalidatePortIndex)
+    this.editor.removeEventListener(EditorEvent.REMOVE, this.invalidatePortIndex)
+    this.editor.removeEventListener(EditorEvent.UPDATE, this.invalidatePortIndex)
+    this.editor.orbitControler?.removeEventListener(OrbitEvent.CHANGE, this.invalidatePortIndex)
   }
 }

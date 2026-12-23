@@ -61,6 +61,11 @@ export default class EditTool {
     this.updateEditBox(element)
   }
   updateEditBox(_element: Object2D) {
-    this.editor.tree.render()
+    // 悬停/选中态仅影响图元外观，不改变拓扑或几何，严禁触发全图平行车道/跳弧重算
+    if (typeof this.editor.renderTreeVisualOnly === 'function') {
+      this.editor.renderTreeVisualOnly()
+    } else {
+      this.editor.tree.render()
+    }
   }
 }

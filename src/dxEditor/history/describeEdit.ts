@@ -12,6 +12,7 @@ function action(event: EditorEvent | undefined, patches: Patch[]) {
     if (has('points')) return '编辑测点'
     if (has('entities')) return '编辑设备'
     if (has('sources')) return '编辑数据源'
+    if (has('routing')) return '修改连线通道配置'
     if (has('background')) return '修改画布底色'
     return '修改工程信息'
   }

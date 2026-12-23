@@ -35,7 +35,18 @@
       font-size: 13px;
       .anticon { font-size: 16px; margin-top: 2px; }
     }
-    [role=alert] { color: #b53522; overflow-wrap: anywhere; }
+    [role=alert] {
+      color: #b53522;
+      overflow-wrap: anywhere;
+      flex-direction: column;
+      gap: 6px;
+      .dx-viewer-alert-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        font-weight: 500;
+      }
+    }
     button {
       display: inline-flex;
       justify-content: center;

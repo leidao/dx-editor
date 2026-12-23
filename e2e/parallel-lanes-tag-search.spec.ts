@@ -33,7 +33,7 @@ async function sampleWorldAlpha(page: Page, wx: number, wy: number, radius = 1) 
   )
 }
 
-test('DX-20261222-01: 平行共线正交连线真实像素分离、与垂直跳弧对齐，关闭开关可还原且不脏撤销栈', async ({ page }) => {
+test('DX-20261222-01 / DX-20261223-02: 平行共线正交连线真实像素分离、与垂直跳弧对齐，开关持久化写入并支持 Undo/Redo', async ({ page }) => {
   await blank(page)
 
   // 用导线工具直接在 100% 空白画布上绘制两条水平共线导线与一条垂直交叉导线，坐标与画布像素 1:1 对齐
@@ -61,8 +61,7 @@ test('DX-20261222-01: 平行共线正交连线真实像素分离、与垂直跳�
   await expect.poll(() => sampleWorldAlpha(page, 255, 210, 0)).toBe(0)
   await expect.poll(() => sampleWorldAlpha(page, 255, 230, 0)).toBe(0)
 
-  // 通过设置菜单打开画布设置，关闭「平行连线分离」开关 -> 还原共线合并回 y=220，且不修改持久化文档与撤销栈
-  const docBeforeToggle = await download(page)
+  // 通过设置菜单打开画布设置，关闭「平行连线分离」开关 -> 还原共线合并回 y=220，并持久化写入 project.routing
   await expect(page.locator('.dx-status')).toContainText('3 个图形')
   await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.getByRole('menuitem', { name: '画布设置' }).click()
@@ -74,17 +73,22 @@ test('DX-20261222-01: 平行共线正交连线真实像素分离、与垂直跳�
   await expect.poll(() => sampleWorldAlpha(page, 180, 220, 1)).toBeGreaterThan(80)
   await expect.poll(() => sampleWorldAlpha(page, 180, 215, 0)).toBe(0)
   await expect.poll(() => sampleWorldAlpha(page, 180, 225, 0)).toBe(0)
+  expect((await download(page)).project.routing?.separateParallelConnectors).toBe(false)
 
-  // 通过视图菜单重新打开「平行连线分离」-> 再次分离，且开关与画布设置同步
+  // 通过视图菜单重新打开「平行连线分离」-> 再次分离，开关与 project.routing 同步
   await page.getByRole('button', { name: '视图', exact: true }).click()
   await page.getByRole('button', { name: '平行连线分离' }).click()
   await expect(laneSwitch).toBeChecked()
   await expect.poll(() => sampleWorldAlpha(page, 180, 215, 1)).toBeGreaterThan(80)
   await expect.poll(() => sampleWorldAlpha(page, 180, 225, 1)).toBeGreaterThan(80)
   await expect.poll(() => sampleWorldAlpha(page, 180, 220, 0)).toBe(0)
+  expect((await download(page)).project.routing?.separateParallelConnectors).toBe(true)
 
-  // 验证开关切换零污染文档与撤销栈：文档 JSON 不变，且单次点击「撤销」直接撤回第 3 条导线（3 -> 2 个图形）
-  expect(await download(page)).toEqual(docBeforeToggle)
+  // 验证开关切换纳入撤销/重做历史栈：撤回两次开关切换后再撤回第 3 条导线
+  await btn(page, '撤销').click()
+  await expect(laneSwitch).not.toBeChecked()
+  await btn(page, '撤销').click()
+  await expect(laneSwitch).toBeChecked()
   await btn(page, '撤销').click()
   await expect(page.locator('.dx-status')).toContainText('2 个图形')
   await btn(page, '重做').click()

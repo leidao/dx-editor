@@ -99,10 +99,12 @@ export default class LineVertexEditor {
     if (wasChanged) {
       vertex.line.userData = vertex.data
       vertex.line.setPoints(vertex.original)
-      this.editor.render()
+      if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
+      else this.editor.render()
       this.refresh()
     } else if (this.editor.lastParallelLanes?.degraded) {
-      this.editor.render()
+      if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
+      else this.editor.render()
     }
   }
 
@@ -182,7 +184,8 @@ export default class LineVertexEditor {
       syncWireConnections(this.editor.tree)
     }
     this.refresh()
-    this.editor.render()
+    if (typeof this.editor.renderContent === 'function') this.editor.renderContent(!commit)
+    else this.editor.render()
     if (commit) this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: line }))
     return true
   }
@@ -268,7 +271,8 @@ export default class LineVertexEditor {
     const line = this.pending.line
     this.pending = null
     this.updateSnapIndicator(null)
-    this.editor.render()
+    if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
+    else this.editor.render()
     if (this.changed) this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: line }))
     this.changed = false
   }

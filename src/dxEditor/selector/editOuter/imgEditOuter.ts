@@ -36,15 +36,11 @@ export default class ImgEditOuter extends EditTool {
     this.editor.cursor.setCursor('move')
     element.state = 'select'
     this.updateEditBox(element)
-    this.editor.tree.render()
-    // 收集所有的导线
-    // this.leafList.reset()
-    // this.editor.tree.traverse((item) => {
-    //   if (item instanceof Line && item.name === '导线') {
-    //     this.leafList.add(item)
-    //   }
-    // })
-
+    if (typeof this.editor.renderTreeVisualOnly === 'function') {
+      this.editor.renderTreeVisualOnly()
+    } else {
+      this.editor.tree.render()
+    }
   }
   onUnSelect(event: EditorEvent) {
     const element = event.target as Img

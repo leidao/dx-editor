@@ -1,8 +1,9 @@
 import type { IObject } from '@/dxCanvas'
 import { MAX_CURVE_KNOTS } from '../dxCanvas/objects/drawingPath'
 import { TABLE_LIMITS } from '../dxCanvas/objects/drawingTable'
+import { DiagnosticCollector, ImportDiagnosticError, joinPath } from './importDiagnostics'
 import { emptyProject, MAX_DRAWING_NUMBER, MAX_FILE_BYTES, newId, SCHEMA_VERSION, type Drawing, type Project } from './model'
-import { assertBindings, assertProject, visitObjects } from './validation'
+import { assertBindings, validateBindings, validateProject, visitObjects } from './validation'
 
 const MAX_DEPTH = 24
 const MAX_OBJECTS = 10000
@@ -10,13 +11,19 @@ const MAX_OBJECTS = 10000
 export function assertFileSize(snapshot: string) {
   // UTF-8 requires at most three bytes per UTF-16 code unit.
   if (snapshot.length * 3 <= MAX_FILE_BYTES) return
-  check(new Blob([snapshot]).size <= MAX_FILE_BYTES, '工程文件超过 16 MB，请减少内嵌图片或图形数量')
+  if (new Blob([snapshot]).size > MAX_FILE_BYTES) {
+    const message = '工程文件超过 16 MB，请减少内嵌图片或图形数量'
+    throw new ImportDiagnosticError(message, [{ code: 'FILE_TOO_LARGE', path: '$', message }], 'size')
+  }
 }
 
 export function assertObjectCount(children: IObject[], extra = 0) {
   let count = extra
   visitObjects(children, () => { count++ })
-  check(count <= MAX_OBJECTS, `图形数量超过 ${MAX_OBJECTS} 个`)
+  if (count > MAX_OBJECTS) {
+    const message = `图形数量超过 ${MAX_OBJECTS} 个`
+    throw new ImportDiagnosticError(message, [{ code: 'TOO_MANY_OBJECTS', path: 'children', message }], 'schema')
+  }
 }
 
 /** Validate the resulting file before committing a batch of additions. */
@@ -24,7 +31,11 @@ export function assertAppend(drawing: Drawing, additions: IObject[]) {
   const children = drawing.children.concat(additions)
   assertObjectCount(children)
   const checked = new Set<string>()
-  visitObjects(additions, item => checkGeometry({ ...item }, checked))
+  const collector = new DiagnosticCollector()
+  visitObjects(additions, item => {
+    if (!collector.full) checkGeometry({ ...item }, checked, 'children', collector)
+  })
+  collector.throwIfAny('schema')
   assertBindings(additions, drawing.project)
   assertFileSize(JSON.stringify({ ...drawing, children }))
 }
@@ -33,28 +44,55 @@ export function assertAppend(drawing: Drawing, additions: IObject[]) {
  * were vetted on entry and need no second decode during pointer edits. */
 export function assertEditGeometry(children: IObject[]) {
   let count = 0
+  const collector = new DiagnosticCollector()
   visitObjects(children, item => {
-    check(++count <= MAX_OBJECTS, `图形数量超过 ${MAX_OBJECTS} 个`)
-    checkCoordinates(item)
-    for (const key of styles) if (key in item) checkStyle(item[key], item.tag === 'Img')
+    if (collector.full) return
+    if (++count > MAX_OBJECTS) {
+      collector.add('children', 'TOO_MANY_OBJECTS', `图形数量超过 ${MAX_OBJECTS} 个`)
+      return
+    }
+    const itemPath = item.uuid ? `children[uuid=${item.uuid}]` : 'children'
+    checkCoordinates(item, itemPath, collector)
+    for (const key of styles) {
+      if (key in item) checkStyle(item[key], item.tag === 'Img', joinPath(itemPath, key), collector)
+    }
   })
+  collector.throwIfAny('schema')
 }
 
-function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message)
+function isPlainRecord(value: unknown): value is IObject {
+  return Boolean(
+    value && typeof value === 'object' && !Array.isArray(value) &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value))
+  )
 }
 
-function record(value: unknown, label: string): asserts value is IObject {
-  check(value && typeof value === 'object' && !Array.isArray(value) &&
-    [Object.prototype, null].includes(Object.getPrototypeOf(value)), `${label}应为对象`)
+function checkRecord(value: unknown, label: string, path: string, collector: DiagnosticCollector): value is IObject {
+  if (isPlainRecord(value)) return true
+  collector.add(path, 'EXPECTED_OBJECT', `${label}应为对象`)
+  return false
 }
 
-function fields(value: unknown, allowed: string[], label: string): asserts value is IObject {
-  record(value, label)
+function checkFields(
+  value: unknown,
+  allowed: string[],
+  label: string,
+  path: string,
+  collector: DiagnosticCollector
+): value is IObject {
+  if (!checkRecord(value, label, path, collector)) return false
+  let ok = true
   for (const key of Object.keys(value)) {
-    check(key !== '__proto__' && key !== 'constructor' && key !== 'prototype', `${label}包含不安全的保留字段「${key}」`)
-    check(allowed.includes(key), `${label}包含不支持的字段「${key}」`)
+    if (collector.full) break
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      collector.add(joinPath(path, key), 'UNSAFE_KEY', `${label}包含不安全的保留字段「${key}」`)
+      ok = false
+    } else if (!allowed.includes(key)) {
+      collector.add(joinPath(path, key), 'UNKNOWN_FIELD', `${label}包含不支持的字段「${key}」`)
+      ok = false
+    }
   }
+  return ok
 }
 
 const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_DRAWING_NUMBER
@@ -62,47 +100,96 @@ const pair = (value: unknown) => Array.isArray(value) && value.length === 2 && f
 const validId = (id: unknown) => typeof id === 'string' && !!id.trim() && id.length <= 128 &&
   id !== 'prototype' && !Object.hasOwn(Object.prototype, id)
 
+function collectProject(input: unknown, collector: DiagnosticCollector, basePath = 'project'): Project | null {
+  validateProject(input, collector, basePath)
+  if (!checkFields(input, ['name', 'description', 'background', 'sources', 'entities', 'points', 'routing'], '工程', basePath, collector)) {
+    if (!isPlainRecord(input)) return null
+  }
+  const obj = input as IObject
+  if (obj.routing !== undefined) {
+    checkFields(obj.routing, ['separateParallelConnectors', 'parallelLaneSpacing', 'maxLaneEdges'], '连线路由配置', joinPath(basePath, 'routing'), collector)
+  }
+  if (Array.isArray(obj.sources)) {
+    for (let i = 0; i < obj.sources.length; i++) {
+      if (collector.full) break
+      checkFields(obj.sources[i], ['id', 'name', 'kind', 'url', 'intervalMs', 'staleMs'], '数据源', joinPath(joinPath(basePath, 'sources'), i), collector)
+    }
+  }
+  if (Array.isArray(obj.entities)) {
+    for (let i = 0; i < obj.entities.length; i++) {
+      if (collector.full) break
+      checkFields(obj.entities[i], ['id', 'name', 'code', 'kind', 'voltage', 'location'], '实体', joinPath(joinPath(basePath, 'entities'), i), collector)
+    }
+  }
+  if (Array.isArray(obj.points)) {
+    for (let i = 0; i < obj.points.length; i++) {
+      if (collector.full) break
+      const ptPath = joinPath(joinPath(basePath, 'points'), i)
+      const pt = obj.points[i]
+      checkFields(pt, ['id', 'name', 'entityId', 'sourceId', 'key', 'type', 'unit', 'precision', 'low', 'high',
+        'trueText', 'falseText', 'simulation'], '测点', ptPath, collector)
+      if (isPlainRecord(pt)) {
+        checkFields(pt.simulation, ['mode', 'value', 'amplitude', 'periodSec'], '模拟配置', joinPath(ptPath, 'simulation'), collector)
+      }
+    }
+  }
+  return collector.hasErrors ? null : JSON.parse(JSON.stringify(input))
+}
+
 export function copyProject(input: unknown): Project {
-  assertProject(input)
-  fields(input, ['name', 'description', 'background', 'sources', 'entities', 'points', 'routing'], '工程')
-  if (input.routing !== undefined) {
-    fields(input.routing, ['separateParallelConnectors', 'parallelLaneSpacing', 'maxLaneEdges'], '连线路由配置')
-  }
-  for (const source of input.sources) fields(source, ['id', 'name', 'kind', 'url', 'intervalMs', 'staleMs'], '数据源')
-  for (const entity of input.entities) fields(entity, ['id', 'name', 'code', 'kind', 'voltage', 'location'], '实体')
-  for (const point of input.points) {
-    fields(point, ['id', 'name', 'entityId', 'sourceId', 'key', 'type', 'unit', 'precision', 'low', 'high',
-      'trueText', 'falseText', 'simulation'], '测点')
-    fields(point.simulation, ['mode', 'value', 'amplitude', 'periodSec'], '模拟配置')
-  }
-  return JSON.parse(JSON.stringify(input))
+  const collector = new DiagnosticCollector()
+  const project = collectProject(input, collector, 'project')
+  collector.throwIfAny('schema')
+  return project!
 }
 
 // Img assigns src in its constructor and again on hover/selection. Inspect every source first.
-export function checkImage(src: unknown, checked = new Set<string>()) {
-  check(typeof src === 'string', '图片地址应为内嵌图片')
+function validateImage(src: unknown, checked: Set<string>, path: string, collector: DiagnosticCollector) {
+  if (typeof src !== 'string') {
+    collector.add(path, 'INVALID_IMAGE_SRC', '图片地址应为内嵌图片')
+    return
+  }
   if (checked.has(src)) return
   const header = /^data:image\/(svg\+xml|png|jpeg|gif|webp)(?:;charset=utf-8)?(;base64)?,/i.exec(src)
-  check(header, '图片只允许内嵌 SVG、PNG、JPEG、GIF 或 WebP，不能使用外部地址')
+  if (!header) {
+    collector.add(path, 'UNSUPPORTED_IMAGE_SRC', '图片只允许内嵌 SVG、PNG、JPEG、GIF 或 WebP，不能使用外部地址')
+    return
+  }
   const body = src.slice(header[0].length)
   let content: string
-  try { content = header[2] ? atob(body) : decodeURIComponent(body) }
-  catch { throw new Error('内嵌图片编码无效') }
+  try {
+    content = header[2] ? atob(body) : decodeURIComponent(body)
+  } catch {
+    collector.add(path, 'INVALID_IMAGE_ENCODING', '内嵌图片编码无效')
+    return
+  }
   const type = header[1].toLowerCase()
   if (type === 'svg+xml') {
     // Limit SVG to static drawing primitives. Local clipping and mask references occur in legacy symbols.
     const svg = content.trim()
       .replace(/url\(\s*#[\w:.-]+\s*\)/gi, '')
       .replace(/\sxmlns(?::xlink)?\s*=\s*["']http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)["']/g, '')
-    check(/^<svg[\s/>]/.test(svg) && !/<(?!\/?(?:svg|defs|g|path|rect|circle|ellipse|line|polyline|polygon|clipPath|mask|linearGradient|radialGradient|stop|title|desc|text|tspan)[\s/>])/.test(svg) &&
-      !/(?:[&\\\0@]|\/[*/]|\b(?:on[\w-]+|href|src|xml:base|formaction)\s*=|(?:url|image|image-set|expression)\s*\(|(?:javascript|vbscript|data|https?|file|blob)\s*:)/i.test(svg),
-      'SVG 图片包含不支持的标签、脚本或外部资源')
+    const safeSvg = /^<svg[\s/>]/.test(svg) &&
+      !/<(?!\/?(?:svg|defs|g|path|rect|circle|ellipse|line|polyline|polygon|clipPath|mask|linearGradient|radialGradient|stop|title|desc|text|tspan)[\s/>])/.test(svg) &&
+      !/(?:[&\\\0@]|\/[*/]|\b(?:on[\w-]+|href|src|xml:base|formaction)\s*=|(?:url|image|image-set|expression)\s*\(|(?:javascript|vbscript|data|https?|file|blob)\s*:)/i.test(svg)
+    if (!safeSvg) {
+      collector.add(path, 'UNSAFE_SVG', 'SVG 图片包含不支持的标签、脚本或外部资源')
+      return
+    }
   } else {
     const signatures: Record<string, string> = { png: '\x89PNG\r\n\x1a\n', jpeg: '\xff\xd8\xff', gif: 'GIF8', webp: 'RIFF' }
-    check(header[2] && content.startsWith(signatures[type]) && (type !== 'webp' || content.slice(8, 12) === 'WEBP'),
-      '内嵌图片格式与内容不符')
+    if (!header[2] || !content.startsWith(signatures[type]) || (type === 'webp' && content.slice(8, 12) !== 'WEBP')) {
+      collector.add(path, 'INVALID_IMAGE_SIGNATURE', '内嵌图片格式与内容不符')
+      return
+    }
   }
   checked.add(src)
+}
+
+export function checkImage(src: unknown, checked = new Set<string>()) {
+  const collector = new DiagnosticCollector()
+  validateImage(src, checked, 'src', collector)
+  collector.throwIfAny('schema')
 }
 
 const styleNumbers = ['shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'globalAlpha', 'lineWidth', 'lineDashOffset',
@@ -110,22 +197,36 @@ const styleNumbers = ['shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'globalAlp
 const styleText = ['shadowColor', 'globalCompositeOperation', 'fillStyle', 'strokeStyle', 'lineCap', 'lineJoin',
   'fontStyle', 'fontFamily', 'textAlign', 'textBaseline']
 
-function checkStyle(style: unknown, image: boolean, checked?: Set<string>) {
-  record(style, '图形样式')
+function checkStyle(
+  style: unknown,
+  image: boolean,
+  path: string,
+  collector: DiagnosticCollector,
+  checked?: Set<string>
+) {
+  if (!checkRecord(style, '图形样式', path, collector)) return
   for (const [key, value] of Object.entries(style)) {
+    if (collector.full) break
+    const keyPath = joinPath(path, key)
     if (key === 'src' && image) {
       // Only external input and appended objects need to decode image data.
-      if (checked) checkImage(value, checked)
+      if (checked) validateImage(value, checked, keyPath, collector)
       continue
     }
     const valid = styleNumbers.includes(key) ? finite(value)
       : styleText.includes(key) ? typeof value === 'string' && !/url\s*\(|[<>\\;]/i.test(value)
       : key === 'lineDash' ? Array.isArray(value) && value.every(n => finite(n) && n >= 0)
       : key === 'clip' && typeof value === 'boolean'
-    check(valid, `图形样式「${key}」无效`)
+    if (!valid) {
+      collector.add(keyPath, 'INVALID_STYLE', `图形样式「${key}」无效`)
+    }
   }
-  if (style.textAlign !== undefined) check(['start', 'left', 'center', 'end', 'right'].includes(style.textAlign), '文字对齐方式无效')
-  if (style.textBaseline !== undefined) check(['top', 'middle', 'bottom', 'hanging', 'alphabetic', 'ideographic'].includes(style.textBaseline), '文字基线无效')
+  if (style.textAlign !== undefined && !['start', 'left', 'center', 'end', 'right'].includes(style.textAlign)) {
+    collector.add(joinPath(path, 'textAlign'), 'INVALID_TEXT_ALIGN', '文字对齐方式无效')
+  }
+  if (style.textBaseline !== undefined && !['top', 'middle', 'bottom', 'hanging', 'alphabetic', 'ideographic'].includes(style.textBaseline)) {
+    collector.add(joinPath(path, 'textBaseline'), 'INVALID_TEXT_BASELINE', '文字基线无效')
+  }
 }
 
 const geometry: Record<string, string[]> = {
@@ -146,116 +247,228 @@ export function migrateNumericStyles(item: IObject) {
   }
 }
 
-function checkCoordinates(item: IObject) {
+function checkCoordinates(item: IObject, path: string, collector: DiagnosticCollector) {
   const label = `图形「${item.name || item.tag}」`
   for (const key of ['rotate', 'index', 'width', 'height', 'innerRadius', 'startAngle', 'endAngle', 'cornerRadius']) {
-    if (key in item) check(finite(item[key]), `${label}的 ${key} 应为有限数值`)
+    if (key in item && !finite(item[key])) {
+      collector.add(joinPath(path, key), 'INVALID_NUMBER', `${label}的 ${key} 应为有限数值`)
+    }
   }
   for (const key of ['position', 'scale', 'offset', 'size', 'padding']) {
-    if (key in item) check(pair(item[key]), `${label}的 ${key} 应包含两个有限数值`)
+    if (key in item && !pair(item[key])) {
+      collector.add(joinPath(path, key), 'INVALID_PAIR', `${label}的 ${key} 应包含两个有限数值`)
+    }
   }
-  if ('scale' in item) check(!item.scale.includes(0), `${label}缩放比例不能为零`)
-  if ('cornerRadius' in item) check(item.cornerRadius >= 0, `${label}圆角不能为负数`)
+  if ('scale' in item && pair(item.scale) && item.scale.includes(0)) {
+    collector.add(joinPath(path, 'scale'), 'ZERO_SCALE', `${label}缩放比例不能为零`)
+  }
+  if ('cornerRadius' in item && finite(item.cornerRadius) && item.cornerRadius < 0) {
+    collector.add(joinPath(path, 'cornerRadius'), 'NEGATIVE_RADIUS', `${label}圆角不能为负数`)
+  }
   if (item.tag === 'Line') {
-    check(Array.isArray(item.points) && item.points.length >= 2 && item.points.every(pair), `${label}至少需要两个有效顶点`)
-    const data = item.userData ?? {}
+    const validPoints = Array.isArray(item.points) && item.points.length >= 2 && item.points.every(pair)
+    if (!validPoints) {
+      collector.add(joinPath(path, 'points'), 'INVALID_LINE_POINTS', `${label}至少需要两个有效顶点`)
+    }
+    const data = isPlainRecord(item.userData) ? item.userData : {}
+    const userDataPath = joinPath(path, 'userData')
     if (data.role === 'drawing') {
-      check(!('connections' in data), '手绘线条不能有接线端点')
-      if (data.pathKind === 'straight') check(item.points.length === 2, '直线应有两个端点')
-      else if (data.pathKind === 'arc') check(item.points.length === 3, '圆弧应有三个控制点')
-      else check(data.pathKind === 'curve' && item.points.length <= MAX_CURVE_KNOTS, '曲线类型或节点数无效')
-    } else check(!('pathKind' in data), '导线和母线不能设置手绘线型')
+      if ('connections' in data) {
+        collector.add(joinPath(userDataPath, 'connections'), 'INVALID_DRAWING_CONNECTIONS', '手绘线条不能有接线端点')
+      }
+      if (data.pathKind === 'straight') {
+        if (validPoints && item.points.length !== 2) {
+          collector.add(joinPath(path, 'points'), 'INVALID_STRAIGHT_POINTS', '直线应有两个端点')
+        }
+      } else if (data.pathKind === 'arc') {
+        if (validPoints && item.points.length !== 3) {
+          collector.add(joinPath(path, 'points'), 'INVALID_ARC_POINTS', '圆弧应有三个控制点')
+        }
+      } else if (data.pathKind !== 'curve' || (validPoints && item.points.length > MAX_CURVE_KNOTS)) {
+        collector.add(joinPath(userDataPath, 'pathKind'), 'INVALID_CURVE', '曲线类型或节点数无效')
+      }
+    } else if ('pathKind' in data) {
+      collector.add(joinPath(userDataPath, 'pathKind'), 'UNEXPECTED_PATH_KIND', '导线和母线不能设置手绘线型')
+    }
   }
-  if (item.tag === 'Rect' && item.userData && 'table' in item.userData) {
+  if (item.tag === 'Rect' && isPlainRecord(item.userData) && 'table' in item.userData) {
+    const tablePath = joinPath(joinPath(path, 'userData'), 'table')
     const table = item.userData.table
-    fields(table, ['cells', 'color', 'fontSize', 'header'], '表格')
-    const { cells, header, color, fontSize } = table
-    const limits = TABLE_LIMITS
-    check(!item.userData.widget && item.width > 0 && item.height > 0, '表格的类型或尺寸无效')
-    check(Array.isArray(cells) && cells.length >= 1 && cells.length <= limits.rows &&
-      cells.every(row => Array.isArray(row) && row.length === cells[0].length && row.length >= 1 &&
-        row.length <= limits.columns && row.every(text => typeof text === 'string' && text.length <= limits.text)),
-    '表格的行列或内容无效')
-    check(typeof header === 'boolean' && typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) &&
-      Number.isInteger(fontSize) && fontSize >= limits.minFont && fontSize <= limits.maxFont, '表格样式无效')
+    if (checkFields(table, ['cells', 'color', 'fontSize', 'header'], '表格', tablePath, collector)) {
+      const { cells, header, color, fontSize } = table
+      const limits = TABLE_LIMITS
+      if (item.userData.widget || !(item.width > 0) || !(item.height > 0)) {
+        collector.add(tablePath, 'INVALID_TABLE_SIZE', '表格的类型或尺寸无效')
+      }
+      const validCells = Array.isArray(cells) && cells.length >= 1 && cells.length <= limits.rows &&
+        cells.every(row => Array.isArray(row) && row.length === cells[0].length && row.length >= 1 &&
+          row.length <= limits.columns && row.every(text => typeof text === 'string' && text.length <= limits.text))
+      if (!validCells) {
+        collector.add(joinPath(tablePath, 'cells'), 'INVALID_TABLE_CELLS', '表格的行列或内容无效')
+      }
+      const validStyle = typeof header === 'boolean' && typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) &&
+        Number.isInteger(fontSize) && fontSize >= limits.minFont && fontSize <= limits.maxFont
+      if (!validStyle) {
+        collector.add(tablePath, 'INVALID_TABLE_STYLE', '表格样式无效')
+      }
+    }
   }
 }
 
-function checkGeometry(item: IObject, checked: Set<string>) {
-  checkCoordinates(item)
+function checkGeometry(item: IObject, checked: Set<string>, path: string, collector: DiagnosticCollector) {
+  checkCoordinates(item, path, collector)
   const label = `图形「${item.name || item.tag}」`
-  for (const key of [...flags, 'hitChildren']) if (key in item) check(typeof item[key] === 'boolean', `${label}的 ${key} 应为布尔值`)
-  for (const key of styles) if (key in item) checkStyle(item[key], item.tag === 'Img', checked)
-  if ('text' in item) check(typeof item.text === 'string', `${label}文本内容无效`)
+  for (const key of [...flags, 'hitChildren']) {
+    if (key in item && typeof item[key] !== 'boolean') {
+      collector.add(joinPath(path, key), 'INVALID_BOOLEAN', `${label}的 ${key} 应为布尔值`)
+    }
+  }
+  for (const key of styles) {
+    if (key in item) checkStyle(item[key], item.tag === 'Img', joinPath(path, key), collector, checked)
+  }
+  if ('text' in item && typeof item.text !== 'string') {
+    collector.add(joinPath(path, 'text'), 'INVALID_TEXT', `${label}文本内容无效`)
+  }
   if (item.tag === 'Img') {
-    if ('src' in item) checkImage(item.src, checked)
-    item.src = item.style?.src ?? item.src
-    checkImage(item.src, checked)
-    if (item.style?.src) {
+    const hasStyleSrc = isPlainRecord(item.style) && item.style.src !== undefined
+    if ('src' in item) {
+      validateImage(item.src, checked, joinPath(path, 'src'), collector)
+    } else if (!hasStyleSrc) {
+      validateImage(undefined, checked, joinPath(path, 'src'), collector)
+    }
+    if (hasStyleSrc) {
+      item.src = item.style.src
       item.style = { ...item.style }
       delete item.style.src
     }
     if ('view' in item) {
+      const viewPath = joinPath(path, 'view')
       const keys = ['x', 'y', 'width', 'height']
-      fields(item.view, keys, '图片裁剪范围')
-      check(keys.every(k => finite(item.view[k])), '图片裁剪范围无效')
+      if (checkFields(item.view, keys, '图片裁剪范围', viewPath, collector)) {
+        if (!keys.every(k => finite(item.view[k]))) {
+          collector.add(viewPath, 'INVALID_IMAGE_VIEW', '图片裁剪范围无效')
+        }
+      }
     }
   }
 }
 
-function checkMetadata(item: IObject) {
+function checkMetadata(item: IObject, path: string, collector: DiagnosticCollector) {
   const keys = ['entityId', 'bindings', 'widget']
   if (item.tag === 'Line') keys.push('role', 'pathKind', 'connections', '_points', '_movePoints')
   if (item.tag === 'Rect') keys.push('table')
   if (item.tag === 'Img') keys.push('ellipseData', 'portSize', 'junction')
+  const userDataPath = joinPath(path, 'userData')
   const data = item.userData
-  fields(data, keys, '图形附加数据')
-  if ('widget' in data) check(typeof data.widget === 'string', '监控组件类型无效')
+  if (!checkFields(data, keys, '图形附加数据', userDataPath, collector) && !isPlainRecord(data)) return
+  if ('widget' in data && typeof data.widget !== 'string') {
+    collector.add(joinPath(userDataPath, 'widget'), 'INVALID_WIDGET', '监控组件类型无效')
+  }
   if (data.bindings !== undefined) {
-    check(Array.isArray(data.bindings), '图形绑定应为数组')
-    for (const rule of data.bindings) fields(rule, ['pointId', 'effect', 'when', 'threshold', 'activeColor',
-      'inactiveColor', 'speed', 'prefix', 'reverse', 'variant', 'followSign', 'closedPointId'], '绑定规则')
+    const bindingsPath = joinPath(userDataPath, 'bindings')
+    if (!Array.isArray(data.bindings)) {
+      collector.add(bindingsPath, 'INVALID_BINDINGS_ARRAY', '图形绑定应为数组')
+    } else {
+      for (let i = 0; i < data.bindings.length; i++) {
+        if (collector.full) break
+        checkFields(
+          data.bindings[i],
+          ['pointId', 'effect', 'when', 'threshold', 'activeColor',
+            'inactiveColor', 'speed', 'prefix', 'reverse', 'variant', 'followSign', 'closedPointId'],
+          '绑定规则',
+          joinPath(bindingsPath, i),
+          collector
+        )
+      }
+    }
   }
   for (const key of ['ellipseData', '_points', '_movePoints']) {
     if (!(key in data)) continue
-    check(Array.isArray(data[key]), '图形端口或顶点应为数组')
-    for (const point of data[key]) {
-      fields(point, ['x', 'y'], '图形端口或顶点')
-      check(finite(point.x) && finite(point.y), '图形端口或顶点坐标无效')
+    const arrPath = joinPath(userDataPath, key)
+    if (!Array.isArray(data[key])) {
+      collector.add(arrPath, 'INVALID_POINTS_ARRAY', '图形端口或顶点应为数组')
+      continue
+    }
+    for (let i = 0; i < data[key].length; i++) {
+      if (collector.full) break
+      const pointPath = joinPath(arrPath, i)
+      const point = data[key][i]
+      if (checkFields(point, ['x', 'y'], '图形端口或顶点', pointPath, collector)) {
+        if (!finite(point.x) || !finite(point.y)) {
+          collector.add(joinPath(pointPath, !finite(point.x) ? 'x' : 'y'), 'INVALID_POINT_COORD', '图形端口或顶点坐标无效')
+        }
+      }
     }
   }
-  if ('portSize' in data) check(pair(data.portSize) && data.portSize.every((n: number) => n > 0), '端口基准尺寸无效')
-  if (item.tag === 'Img' && data.ellipseData?.length && !data.portSize && item.size?.every((n: number) => n > 0)) {
+  if ('portSize' in data) {
+    if (!pair(data.portSize) || !data.portSize.every((n: number) => n > 0)) {
+      collector.add(joinPath(userDataPath, 'portSize'), 'INVALID_PORT_SIZE', '端口基准尺寸无效')
+    }
+  }
+  if (item.tag === 'Img' && Array.isArray(data.ellipseData) && data.ellipseData.length && !data.portSize &&
+    Array.isArray(item.size) && item.size.every((n: number) => n > 0)) {
     data.portSize = [...item.size]
   }
   if ('junction' in data) {
-    check(data.junction === true && data.ellipseData?.length === 1 && data.portSize &&
-      item.size?.every((n: number) => n > 0) && data.ellipseData[0].x === data.portSize[0] / 2 &&
-      data.ellipseData[0].y === data.portSize[1] / 2, '连接点需要一个位于中心的端口')
+    const validJunction = data.junction === true && Array.isArray(data.ellipseData) && data.ellipseData.length === 1 &&
+      Array.isArray(data.portSize) && Array.isArray(item.size) && item.size.every((n: number) => n > 0) &&
+      data.ellipseData[0]?.x === data.portSize[0] / 2 && data.ellipseData[0]?.y === data.portSize[1] / 2
+    if (!validJunction) {
+      collector.add(joinPath(userDataPath, 'junction'), 'INVALID_JUNCTION', '连接点需要一个位于中心的端口')
+    }
   }
   if (item.tag === 'Line') {
     delete data._points
     delete data._movePoints
     if (!('role' in data)) data.role = item.name === '母线' ? 'busbar' : 'wire'
-    check(data.role === 'wire' || data.role === 'busbar' || data.role === 'drawing', '线路角色应为导线、母线或手绘线条')
+    if (data.role !== 'wire' && data.role !== 'busbar' && data.role !== 'drawing') {
+      collector.add(joinPath(userDataPath, 'role'), 'INVALID_LINE_ROLE', '线路角色应为导线、母线或手绘线条')
+    }
   }
 }
 
-function checkConnections(objects: Map<string, IObject>) {
+function checkConnections(
+  objects: Map<string, IObject>,
+  paths: Map<string, string>,
+  collector: DiagnosticCollector
+) {
   for (const line of objects.values()) {
-    const { connections, role } = line.userData
+    if (collector.full) break
+    const { connections, role } = line.userData ?? {}
     if (connections === undefined) continue
-    fields(connections, ['start', 'end'], '线路连接')
-    for (const link of Object.values(connections)) {
-      fields(link, ['targetId', 'portIndex', 'segmentIndex', 'ratio'], '导线端点')
-      const target = objects.get(link.targetId)
-      check(role === 'wire' && target && target !== line, `导线「${line.name || line.uuid}」连接目标无效`)
-      if ('portIndex' in link) {
-        check(!('segmentIndex' in link) && !('ratio' in link) && target.tag === 'Img' &&
-          Number.isInteger(link.portIndex) && link.portIndex >= 0 && link.portIndex < target.userData.ellipseData?.length, '导线端口编号无效')
+    const linePath = paths.get(line.uuid) ?? 'children'
+    const connPath = joinPath(joinPath(linePath, 'userData'), 'connections')
+    if (!checkFields(connections, ['start', 'end'], '线路连接', connPath, collector) && !isPlainRecord(connections)) {
+      continue
+    }
+    for (const [side, link] of Object.entries(connections)) {
+      if (collector.full) break
+      if (side !== 'start' && side !== 'end') continue
+      const linkPath = joinPath(connPath, side)
+      if (!checkFields(link, ['targetId', 'portIndex', 'segmentIndex', 'ratio'], '导线端点', linkPath, collector) && !isPlainRecord(link)) {
+        continue
+      }
+      const typedLink = link as IObject
+      const target = typeof typedLink.targetId === 'string' ? objects.get(typedLink.targetId) : undefined
+      if (role !== 'wire' || !target || target === line) {
+        collector.add(joinPath(linkPath, 'targetId'), 'INVALID_WIRE_TARGET', `导线「${line.name || line.uuid}」连接目标无效`)
+        continue
+      }
+      if ('portIndex' in typedLink) {
+        const validPort = !('segmentIndex' in typedLink) && !('ratio' in typedLink) && target.tag === 'Img' &&
+          Number.isInteger(typedLink.portIndex) && typedLink.portIndex >= 0 &&
+          typedLink.portIndex < (Array.isArray(target.userData?.ellipseData) ? target.userData.ellipseData.length : 0)
+        if (!validPort) {
+          collector.add(joinPath(linkPath, 'portIndex'), 'INVALID_PORT_INDEX', '导线端口编号无效')
+        }
       } else {
-        check(target.userData.role === 'busbar' && Number.isInteger(link.segmentIndex) && link.segmentIndex >= 0 &&
-          link.segmentIndex < target.points.length - 1 && finite(link.ratio) && link.ratio >= 0 && link.ratio <= 1, '母线线段编号或连接比例无效')
+        const validBus = target.userData?.role === 'busbar' && Number.isInteger(typedLink.segmentIndex) && typedLink.segmentIndex >= 0 &&
+          Array.isArray(target.points) && typedLink.segmentIndex < target.points.length - 1 &&
+          finite(typedLink.ratio) && typedLink.ratio >= 0 && typedLink.ratio <= 1
+        if (!validBus) {
+          const field = !Number.isInteger(typedLink.segmentIndex) || typedLink.segmentIndex < 0 ? 'segmentIndex' : 'ratio'
+          collector.add(joinPath(linkPath, field), 'INVALID_BUSBAR_LINK', '母线线段编号或连接比例无效')
+        }
       }
     }
   }
@@ -263,42 +476,90 @@ function checkConnections(objects: Map<string, IObject>) {
 
 /** Validate the entire file before passing any of it to the canvas constructors. */
 export function normalizeDocument(input: unknown): Drawing {
-  record(input, '工程文件')
-  const legacy = input.schemaVersion === undefined
-  check(legacy || input.schemaVersion === SCHEMA_VERSION, '不支持此工程版本，请使用兼容的编辑器打开')
+  const collector = new DiagnosticCollector()
+  if (!checkRecord(input, '工程文件', '$', collector)) {
+    collector.throwIfAny('schema')
+  }
+  const root = input as IObject
+  const legacy = root.schemaVersion === undefined
+  if (!legacy && root.schemaVersion !== SCHEMA_VERSION) {
+    collector.add('schemaVersion', 'UNSUPPORTED_SCHEMA', '不支持此工程版本，请使用兼容的编辑器打开')
+  }
   if (legacy) {
-    fields(input, [...common, 'children'], '旧版图纸')
-    check(input.tag === undefined || input.tag === 'Scene', '旧版图纸应为 Scene 场景')
-  } else fields(input, ['schemaVersion', 'project', 'children'], '工程文件')
-  const project = legacy ? emptyProject() : copyProject(input.project)
-  const objects = new Map<string, IObject>()
-  const checked = new Set<string>()
-
-  function load(items: unknown, depth: number): IObject[] {
-    check(depth <= MAX_DEPTH, `图形嵌套超过 ${MAX_DEPTH} 层`)
-    check(Array.isArray(items), '图纸或分组缺少 children 数组')
-    return items.map(raw => {
-      check(objects.size < MAX_OBJECTS, `图形数量超过 ${MAX_OBJECTS} 个`)
-      record(raw, '图形')
-      check(typeof raw.tag === 'string' && Object.hasOwn(geometry, raw.tag), '图纸包含不支持的图形类型')
-      fields(raw, [...common, ...geometry[raw.tag]], raw.tag)
-      if ('name' in raw) check(typeof raw.name === 'string', '图形名称应为文本')
-      if ('userData' in raw) record(raw.userData, '图形附加数据')
-      const item: IObject = { ...raw, userData: { ...raw.userData } }
-      if (legacy && !('uuid' in item)) item.uuid = newId('shape')
-      check(validId(item.uuid), '图形 ID 缺失或无效')
-      check(!objects.has(item.uuid), `图形 ID 重复「${item.uuid}」`)
-      objects.set(item.uuid, item)
-      if (legacy) migrateNumericStyles(item)
-      checkGeometry(item, checked)
-      checkMetadata(item)
-      if (item.tag === 'Box' || item.tag === 'Group') item.children = load(item.children, depth + 1)
-      return item
-    })
+    checkFields(root, [...common, 'children'], '旧版图纸', '$', collector)
+    if (root.tag !== undefined && root.tag !== 'Scene') {
+      collector.add('tag', 'INVALID_LEGACY_TAG', '旧版图纸应为 Scene 场景')
+    }
+  } else {
+    checkFields(root, ['schemaVersion', 'project', 'children'], '工程文件', '$', collector)
   }
 
-  const children = load(input.children, 1)
-  checkConnections(objects)
-  assertBindings(children, project)
+  const project = legacy ? emptyProject() : (collectProject(root.project, collector, 'project') ?? emptyProject())
+  const objects = new Map<string, IObject>()
+  const objectPaths = new Map<string, string>()
+  const checked = new Set<string>()
+  let totalCount = 0
+
+  function load(items: unknown, depth: number, basePath: string): IObject[] {
+    if (collector.full) return []
+    if (depth > MAX_DEPTH) {
+      collector.add(basePath, 'MAX_DEPTH_EXCEEDED', `图形嵌套超过 ${MAX_DEPTH} 层`)
+      return []
+    }
+    if (!Array.isArray(items)) {
+      collector.add(basePath, 'MISSING_CHILDREN', '图纸或分组缺少 children 数组')
+      return []
+    }
+    const loaded: IObject[] = []
+    for (let i = 0; i < items.length; i++) {
+      if (collector.full) break
+      const itemPath = joinPath(basePath, i)
+      const raw = items[i]
+      if (++totalCount > MAX_OBJECTS) {
+        collector.add(itemPath, 'TOO_MANY_OBJECTS', `图形数量超过 ${MAX_OBJECTS} 个`)
+        break
+      }
+      if (!checkRecord(raw, '图形', itemPath, collector)) continue
+      if (typeof raw.tag !== 'string' || !Object.hasOwn(geometry, raw.tag)) {
+        collector.add(joinPath(itemPath, 'tag'), 'UNSUPPORTED_TAG', '图纸包含不支持的图形类型')
+        continue
+      }
+      checkFields(raw, [...common, ...geometry[raw.tag]], raw.tag, itemPath, collector)
+      if ('name' in raw && typeof raw.name !== 'string') {
+        collector.add(joinPath(itemPath, 'name'), 'INVALID_NAME', '图形名称应为文本')
+      }
+      const hasValidUserData = !('userData' in raw) || checkRecord(raw.userData, '图形附加数据', joinPath(itemPath, 'userData'), collector)
+      const item: IObject = {
+        ...raw,
+        userData: hasValidUserData && isPlainRecord(raw.userData) ? { ...raw.userData } : {}
+      }
+      if (legacy && !('uuid' in item)) item.uuid = newId('shape')
+      if (!validId(item.uuid)) {
+        collector.add(joinPath(itemPath, 'uuid'), 'INVALID_UUID', '图形 ID 缺失或无效')
+      } else if (objects.has(item.uuid)) {
+        collector.add(joinPath(itemPath, 'uuid'), 'DUPLICATE_UUID', `图形 ID 重复「${item.uuid}」`)
+      } else {
+        objects.set(item.uuid, item)
+        objectPaths.set(item.uuid, itemPath)
+      }
+      if (legacy) migrateNumericStyles(item)
+      checkGeometry(item, checked, itemPath, collector)
+      if (hasValidUserData) checkMetadata(item, itemPath, collector)
+      if (item.tag === 'Box' || item.tag === 'Group') {
+        item.children = load(item.children, depth + 1, joinPath(itemPath, 'children'))
+      }
+      loaded.push(item)
+    }
+    return loaded
+  }
+
+  const children = load(root.children, 1, 'children')
+  if (!collector.full) checkConnections(objects, objectPaths, collector)
+  if (!collector.full && (legacy || isPlainRecord(root.project))) {
+    const bindingProject = (legacy ? project : root.project) as Project
+    validateBindings(children, bindingProject, collector, 'children')
+  }
+
+  collector.throwIfAny('schema')
   return { schemaVersion: SCHEMA_VERSION, project, children: JSON.parse(JSON.stringify(children)) }
 }

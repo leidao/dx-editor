@@ -48,6 +48,8 @@ export type ParallelWireInput = {
   netId: number
   order: number
   points: [number, number][]
+  /** 可选导线渲染线宽（px），用于避免粗线在窄通道间距下视觉贴合重叠 */
+  lineWidth?: number
   /** 显式起点锚点标识（例如 img:uuid:port 或 bus:uuid:seg:ratio） */
   startAnchorKey?: string
   /** 显式终点锚点标识 */
@@ -85,6 +87,7 @@ type NormalizedWire = {
   netId: number
   order: number
   points: [number, number][]
+  lineWidth: number
   startAnchorKey?: string
   endAnchorKey?: string
   hasBusAnchor: boolean
@@ -440,11 +443,15 @@ export function separateParallelWireLanes(
     if (cleaned.length < 2) continue
     const wireIdx = wires.length
     const hasBusAnchor = Boolean(item.startAnchorKey?.startsWith('bus:') || item.endAnchorKey?.startsWith('bus:'))
+    const lineWidth = typeof item.lineWidth === 'number' && Number.isFinite(item.lineWidth) && item.lineWidth > 0
+      ? item.lineWidth
+      : 0
     wires.push({
       id: item.id,
       netId: item.netId,
       order: item.order,
       points: cleaned,
+      lineWidth,
       startAnchorKey: item.startAnchorKey,
       endAnchorKey: item.endAnchorKey,
       hasBusAnchor
@@ -617,8 +624,19 @@ export function separateParallelWireLanes(
 
       const n = orderedUnits.length
       const cap = config.maxLaneEdges
-      // 超出 maxLaneEdges 时按最大通道总宽 ((cap - 1) * spacing) 封顶压缩，防止无限发散偏移
-      const effectiveSpacing = n <= cap ? config.parallelLaneSpacing : ((cap - 1) * config.parallelLaneSpacing) / (n - 1)
+      let maxLineWidth = 0
+      for (const unit of orderedUnits) {
+        for (const member of unit.members) {
+          const w = wires[member.wireIdx].lineWidth
+          if (w > maxLineWidth) maxLineWidth = w
+        }
+      }
+      // 当连线线宽大于设定间距时，安全抬升基础分离步长至少为 lineWidth + 2（封顶 maxSpacing），防止粗线视觉贴合
+      const baseSpacing = maxLineWidth > 0
+        ? Math.max(config.parallelLaneSpacing, Math.min(ROUTING_LIMITS.maxSpacing, maxLineWidth + 2))
+        : config.parallelLaneSpacing
+      // 超出 maxLaneEdges 时按最大通道总宽 ((cap - 1) * baseSpacing) 封顶压缩，防止无限发散偏移
+      const effectiveSpacing = n <= cap ? baseSpacing : ((cap - 1) * baseSpacing) / (n - 1)
 
       for (let rank = 0; rank < n; rank++) {
         const offset = (rank - (n - 1) / 2) * effectiveSpacing

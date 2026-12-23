@@ -304,7 +304,8 @@ export default class Selector {
         editTool?.onDrag && editTool.onDrag({ ...event, target: element })
       })
       this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: this.list }))
-      this.editor.render()
+      if (typeof this.editor.renderContent === 'function') this.editor.renderContent()
+      else this.editor.render()
     } else {
       const { clientX, clientY } = event.origin as IPointerEvent
       const worldPoint = this.editor.sky.getPageByClient(clientX, clientY)
@@ -329,7 +330,8 @@ export default class Selector {
     this.resetDrag()
     if (wasDragging) {
       // 拖拽结束后立刻执行非交互终态路由与跳弧渲染，避免交互降级后残留未分离线段
-      this.editor.render()
+      if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
+      else this.editor.render()
       this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: dragged }))
     }
   }
@@ -345,7 +347,8 @@ export default class Selector {
         node.position.set(x, y)
         node.computeBoundsBox(true)
       }
-      this.editor.render()
+      if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
+      else this.editor.render()
       this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: this.list }))
     } else if (beforeMarquee) {
       this.selectArea.clear()
@@ -484,7 +487,8 @@ export default class Selector {
       editTool?.onDrag && editTool.onDrag({ ...event, target: element })
     })
     this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: this.list }))
-    this.editor.render()
+    if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
+    else this.editor.render()
     this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', {
       target: this.list, historyGroup: this.nudge.group, historyLabel: '移动'
     }))

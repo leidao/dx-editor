@@ -45,7 +45,11 @@ export default class TextEditOuter extends EditTool {
     this.updateEditBox(element)
   }
   updateEditBox(_element: Text) {
-    this.editor.tree.render()
+    if (typeof this.editor.renderTreeVisualOnly === 'function') {
+      this.editor.renderTreeVisualOnly()
+    } else {
+      this.editor.tree.render()
+    }
   }
 }
 

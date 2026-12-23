@@ -9,6 +9,19 @@ export type WireConnection = PortConnection | BusbarConnection
 export type WireConnections = { start?: WireConnection; end?: WireConnection }
 export type WirePort = { connection: WireConnection; position: Vector2 }
 
+/** 轻量只读端口与母线段世界坐标快照，供单次绘制会话内复用，避免 pointermove 重复全树矩阵遍历 */
+export type WirePortIndex = {
+  ports: Array<{ targetId: string; portIndex: number; x: number; y: number }>
+  busSegments: Array<{
+    targetId: string
+    segmentIndex: number
+    ax: number
+    ay: number
+    bx: number
+    by: number
+  }>
+}
+
 export function getLineRole(line: Line): LineRole {
   if (line.userData?.role === 'drawing') return 'drawing'
   if (line.userData?.role === 'busbar') return 'busbar'
@@ -96,36 +109,25 @@ function isInteractiveTarget(item: Object2D, tree: Group): boolean {
   return true
 }
 
-export function findWirePort(
+export function collectWirePortIndex(
   tree: Group,
-  point: Vector2,
-  tolerance: number,
   excludeIds?: Iterable<string>,
   target: 'all' | 'busbar' = 'all'
-): WirePort | null {
+): WirePortIndex {
   const excluded = excludeIds ? new Set(excludeIds) : null
-  let nearest: WirePort | null = null
-  // Matrix rotation can place a point a few floating-point units beyond the
-  // inclusive radius. Adjust the initial boundary only, not candidate ranking.
-  const roundoff = Math.max(1, Math.abs(point.x), Math.abs(point.y), tolerance) * Number.EPSILON * 8
-  let nearestDistance = tolerance + roundoff
-  let nearestIsPort = false
+  const ports: WirePortIndex['ports'] = []
+  const busSegments: WirePortIndex['busSegments'] = []
 
   tree.traverse(item => {
     if (excluded?.has(item.uuid)) return
     if (item instanceof Img) {
       if (target === 'busbar' || !isInteractiveTarget(item, tree)) return
-      const ports = item.userData.ellipseData
-      if (!Array.isArray(ports)) return
-      ports.forEach((_: unknown, portIndex: number) => {
+      const ellipseData = item.userData.ellipseData
+      if (!Array.isArray(ellipseData)) return
+      ellipseData.forEach((_: unknown, portIndex: number) => {
         const position = getPortWorldPoint(item, portIndex)
         if (!position) return
-        const distance = position.distanceTo(point)
-        if (distance < nearestDistance || (distance <= nearestDistance && (!nearest || !nearestIsPort || distance === nearestDistance))) {
-          nearestDistance = distance
-          nearestIsPort = true
-          nearest = { connection: { targetId: item.uuid, portIndex }, position }
-        }
+        ports.push({ targetId: item.uuid, portIndex, x: position.x, y: position.y })
       })
       return
     }
@@ -133,26 +135,79 @@ export function findWirePort(
       if (!isInteractiveTarget(item, tree)) return
       const points = item.getPoints()
       if (points.length < 2) return
+      const matrix = item.worldMatrix
       for (let segmentIndex = 0; segmentIndex < points.length - 1; segmentIndex++) {
-        const a = new Vector2(points[segmentIndex][0], points[segmentIndex][1]).applyMatrix3(item.worldMatrix)
-        const b = new Vector2(points[segmentIndex + 1][0], points[segmentIndex + 1][1]).applyMatrix3(item.worldMatrix)
-        const dx = b.x - a.x
-        const dy = b.y - a.y
-        const lenSq = dx * dx + dy * dy
-        const ratio = lenSq > 0 ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lenSq)) : 0
-        const position = new Vector2(a.x + dx * ratio, a.y + dy * ratio)
-        const distance = position.distanceTo(point)
-        const beatsNearest = nearestIsPort ? distance < nearestDistance : distance <= nearestDistance
-        if (beatsNearest) {
-          nearestDistance = distance
-          nearestIsPort = false
-          nearest = { connection: { targetId: item.uuid, segmentIndex, ratio }, position }
-        }
+        const a = new Vector2(points[segmentIndex][0], points[segmentIndex][1]).applyMatrix3(matrix)
+        const b = new Vector2(points[segmentIndex + 1][0], points[segmentIndex + 1][1]).applyMatrix3(matrix)
+        busSegments.push({
+          targetId: item.uuid,
+          segmentIndex,
+          ax: a.x,
+          ay: a.y,
+          bx: b.x,
+          by: b.y
+        })
       }
     }
   })
 
+  return { ports, busSegments }
+}
+
+export function findWirePortFromIndex(
+  index: WirePortIndex,
+  point: Vector2,
+  tolerance: number
+): WirePort | null {
+  let nearest: WirePort | null = null
+  // Matrix rotation can place a point a few floating-point units beyond the
+  // inclusive radius. Adjust the initial boundary only, not candidate ranking.
+  const roundoff = Math.max(1, Math.abs(point.x), Math.abs(point.y), tolerance) * Number.EPSILON * 8
+  let nearestDistance = tolerance + roundoff
+  let nearestIsPort = false
+
+  for (const entry of index.ports) {
+    const distance = Math.hypot(entry.x - point.x, entry.y - point.y)
+    if (distance < nearestDistance || (distance <= nearestDistance && (!nearest || !nearestIsPort || distance === nearestDistance))) {
+      nearestDistance = distance
+      nearestIsPort = true
+      nearest = {
+        connection: { targetId: entry.targetId, portIndex: entry.portIndex },
+        position: new Vector2(entry.x, entry.y)
+      }
+    }
+  }
+
+  for (const seg of index.busSegments) {
+    const dx = seg.bx - seg.ax
+    const dy = seg.by - seg.ay
+    const lenSq = dx * dx + dy * dy
+    const ratio = lenSq > 0 ? Math.max(0, Math.min(1, ((point.x - seg.ax) * dx + (point.y - seg.ay) * dy) / lenSq)) : 0
+    const px = seg.ax + dx * ratio
+    const py = seg.ay + dy * ratio
+    const distance = Math.hypot(px - point.x, py - point.y)
+    const beatsNearest = nearestIsPort ? distance < nearestDistance : distance <= nearestDistance
+    if (beatsNearest) {
+      nearestDistance = distance
+      nearestIsPort = false
+      nearest = {
+        connection: { targetId: seg.targetId, segmentIndex: seg.segmentIndex, ratio },
+        position: new Vector2(px, py)
+      }
+    }
+  }
+
   return nearest
+}
+
+export function findWirePort(
+  tree: Group,
+  point: Vector2,
+  tolerance: number,
+  excludeIds?: Iterable<string>,
+  target: 'all' | 'busbar' = 'all'
+): WirePort | null {
+  return findWirePortFromIndex(collectWirePortIndex(tree, excludeIds, target), point, tolerance)
 }
 
 /** Keep endpoints on their image ports or busbar segments while retaining every intermediate vertex. */

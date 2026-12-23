@@ -9,7 +9,11 @@ export default function CanvasSettings({ editor }: { editor: EditorView }) {
   const [, update] = useReducer(value => value + 1, 0)
   useEffect(() => {
     editor.addEventListener(EditorEvent.VIEW_CHANGE, update)
-    return () => editor.removeEventListener(EditorEvent.VIEW_CHANGE, update)
+    editor.addEventListener(EditorEvent.HISTORY_CHANGE, update)
+    return () => {
+      editor.removeEventListener(EditorEvent.VIEW_CHANGE, update)
+      editor.removeEventListener(EditorEvent.HISTORY_CHANGE, update)
+    }
   }, [editor])
   const render = () => {
     editor.ground.render()

@@ -6,7 +6,8 @@ import { useShortcutHint } from '../../useShortcuts'
 import { EditorEvent } from '@/dxEditor/event'
 import RecoveryDialog from './RecoveryDialog'
 import { emptyProject } from '@/monitor/model'
-import { fileProblem } from '@/monitor/openFile'
+import { extractImportDiagnostics, type ImportProblemDetail } from '@/monitor/openFile'
+import { EditorImportErrorCard } from '@/monitor/ImportErrorPanel'
 import { stationExample } from '@/monitor/example'
 import { chengjiangStation } from '@/monitor/chengjiang/drawing'
 
@@ -38,11 +39,13 @@ const File = () => {
   const busyActionRef = useRef(false)
   const [spinning, setSpinning] = useState(false)
   const [recoveryOpen, setRecoveryOpen] = useState(false)
+  const [importError, setImportError] = useState<{ filename: string; detail: ImportProblemDetail } | null>(null)
 
   /** 串行防重入封装，避免切换示例/新建/导出期间重复点击触发双弹窗或并发覆盖。 */
   const runExclusive = useCallback(async (action: () => Promise<void>) => {
     if (busyActionRef.current) return
     busyActionRef.current = true
+    setImportError(null)
     try {
       await action()
     } finally {
@@ -137,11 +140,25 @@ const File = () => {
     reading.current?.abort()
     const request = new AbortController()
     reading.current = request
+    setImportError(null)
     setSpinning(true)
     try {
       await editor.openFile(file, request.signal)
     } catch (error) {
-      if (!request.signal.aborted) message.error('打开失败，' + fileProblem(error))
+      if (!request.signal.aborted) {
+        const detail = extractImportDiagnostics(error)
+        const showPanel = detail.issues.length > 1 ||
+          detail.issues.some(issue => issue.line !== undefined || Boolean(issue.snippet))
+        if (showPanel) {
+          const toastText = detail.issues.length > 1
+            ? `打开失败，共发现 ${detail.issues.length}${detail.truncated ? '+' : ''} 处工程文件问题，详见诊断面板`
+            : `打开失败，文件不是有效的 JSON（第 ${detail.issues[0]?.line ?? '?'} 行，第 ${detail.issues[0]?.column ?? '?'} 列）`
+          message.error(toastText)
+          setImportError({ filename: file.name, detail })
+        } else {
+          message.error('打开失败，' + detail.summary)
+        }
+      }
     } finally {
       if (reading.current === request) {
         reading.current = null
@@ -251,6 +268,13 @@ const File = () => {
       }} />
       <Spin spinning={spinning} fullscreen />
       {editor && recoveryOpen && <RecoveryDialog session={editor.documentSession} onClose={() => setRecoveryOpen(false)} />}
+      {importError && (
+        <EditorImportErrorCard
+          filename={importError.filename}
+          detail={importError.detail}
+          onClose={() => setImportError(null)}
+        />
+      )}
     </>
   )
 }

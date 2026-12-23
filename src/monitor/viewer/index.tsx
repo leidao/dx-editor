@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertOutlined, ArrowRightOutlined, FileAddOutlined, SafetyOutlined } from '@ant-design/icons'
-import { fileProblem, readDrawingFile } from '../openFile'
+import { extractImportDiagnostics, readDrawingFile, type ImportProblemDetail } from '../openFile'
+import { ImportDiagnosticsList } from '../ImportErrorPanel'
 import { stationExample } from '../example'
 import type { Drawing } from '../model'
 import Preview from '../preview'
@@ -12,12 +13,12 @@ import './viewer.scss'
 export default function Viewer() {
   const input = useRef<HTMLInputElement>(null)
   const [drawing, setDrawing] = useState<Drawing>()
-  const [error, setError] = useState('')
+  const [error, setError] = useState<ImportProblemDetail | null>(null)
   const [loading, setLoading] = useState(false)
   const [dragging, setDragging] = useState(false)
 
   async function openExample(hub: boolean) {
-    setError('')
+    setError(null)
     setLoading(true)
     try {
       if (hub) {
@@ -28,7 +29,8 @@ export default function Viewer() {
         setDrawing(renewableStation())
       }
     } catch (cause) {
-      setError('无法打开示例，' + fileProblem(cause))
+      const detail = extractImportDiagnostics(cause)
+      setError({ ...detail, summary: '无法打开示例，' + detail.summary })
     } finally {
       setLoading(false)
     }
@@ -49,14 +51,15 @@ export default function Viewer() {
 
   const open = async (files: FileList | null) => {
     if (!files?.length || loading || drawing) return
-    if (files.length !== 1) return setError('请每次打开一个工程文件')
+    if (files.length !== 1) return setError({ summary: '请每次打开一个工程文件', issues: [], truncated: false })
     const file = files[0]
-    setError('')
+    setError(null)
     setLoading(true)
     try {
       setDrawing(await readDrawingFile(file))
     } catch (cause) {
-      setError('打开失败，' + fileProblem(cause))
+      const detail = extractImportDiagnostics(cause)
+      setError({ ...detail, summary: '打开失败，' + detail.summary })
     } finally {
       setLoading(false)
     }
@@ -110,7 +113,7 @@ export default function Viewer() {
               <h2>东港配电室 <span>本地模拟</span></h2>
               <p>10 kV · 双进线、母联与四路馈线</p>
               <button type="button" disabled={loading}
-                onClick={() => { setError(''); setDrawing(stationExample()) }}>
+                onClick={() => { setError(null); setDrawing(stationExample()) }}>
                 运行东港示例 <ArrowRightOutlined aria-hidden />
               </button>
             </div>
@@ -126,7 +129,15 @@ export default function Viewer() {
             </div>
           </section>
         </div>
-        {error && <p role="alert"><AlertOutlined aria-hidden /> {error}</p>}
+        {error && (
+          <div role="alert" className="dx-viewer-alert">
+            <div className="dx-viewer-alert-head">
+              <AlertOutlined aria-hidden />
+              <span>{error.summary}</span>
+            </div>
+            <ImportDiagnosticsList issues={error.issues} truncated={error.truncated} />
+          </div>
+        )}
         <aside>
           <SafetyOutlined aria-hidden />
           <span>工程只在本机读取。外部数据源需逐一确认后才会连接。退出运行会断开连接并清空本次记录。</span>

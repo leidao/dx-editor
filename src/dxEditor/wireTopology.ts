@@ -1,6 +1,5 @@
 import { Group, Img, Line, Matrix3, Vector2, type Object2D } from '../dxCanvas'
 import type { LineJumpArc } from '../dxCanvas/objects/Line'
-import globalConfig from './config'
 import {
   DEFAULT_ROUTING_CONFIG,
   resolveRoutingConfig,
@@ -284,6 +283,7 @@ export function computeWireCrossings(
         netId,
         order: currentOrder,
         points: worldPoints,
+        lineWidth: node.style.lineWidth ?? 2,
         startAnchorKey: anchorKeyOf(links.start),
         endAnchorKey: anchorKeyOf(links.end)
       })
@@ -291,7 +291,7 @@ export function computeWireCrossings(
   })
 
   const effectiveOptions: ParallelLaneOptions = {
-    ...resolveRoutingConfig(options, globalConfig),
+    ...resolveRoutingConfig(options, DEFAULT_ROUTING_CONFIG),
     collinearTolerance: options?.collinearTolerance,
     minOverlapLength: options?.minOverlapLength,
     frameBudgetMs: options?.frameBudgetMs,
