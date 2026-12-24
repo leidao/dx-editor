@@ -96,91 +96,95 @@ function encodeSvg(body: string, size = 40): string {
   return 'data:image/svg+xml,' + encodeURIComponent(svg)
 }
 
-/** 11 类高辨识度矢量设备图元（严守 document.ts 安全 SVG 规范，全局共享引用以实现亚毫秒级校验与解码缓存） */
+/** 12 类高对比白昼制图矢量设备图元（外衬高反差白边光环，在浅色底图与深色模式下均一眼跳出，严守 document.ts 安全 SVG 规范） */
 const GRID_SYMBOLS = {
   gasTurbine: encodeSvg(
-    '<circle cx="20" cy="20" r="18" fill="#451A03" stroke="#F59E0B" stroke-width="3"/>' +
-    '<circle cx="20" cy="20" r="13" fill="none" stroke="#FDE68A" stroke-width="1.4"/>' +
-    '<path d="M20 9C24 14 26 17 26 21C26 25 23.3 28 20 28C16.7 28 14 25 14 21C14 18.2 15.4 15.8 17.5 13.5C17.3 16 18.5 17.4 20 18.2C19.2 15 19.3 11.8 20 9Z" fill="#FBBF24" stroke="#FEF3C7" stroke-width="1.2" stroke-linejoin="round"/>'
+    '<circle cx="20" cy="20" r="18.5" fill="#FFFFFF" stroke="#EA580C" stroke-width="2.2"/>' +
+    '<circle cx="20" cy="20" r="15" fill="#F59E0B" stroke="#B45309" stroke-width="1.8"/>' +
+    '<path d="M20 9.5C23.8 14.2 25.8 17 25.8 20.8C25.8 24.6 23.2 27.5 20 27.5C16.8 27.5 14.2 24.6 14.2 20.8C14.2 18.1 15.5 15.8 17.6 13.6C17.4 16 18.5 17.3 20 18.1C19.2 15 19.3 12 20 9.5Z" fill="#FFFFFF" stroke="#FEF3C7" stroke-width="0.9" stroke-linejoin="round"/>'
   ),
   converterStation: encodeSvg(
-    '<polygon points="20,2 38,20 20,38 2,20" fill="#083344" stroke="#22D3EE" stroke-width="3" stroke-linejoin="round"/>' +
-    '<polygon points="20,8 32,20 20,32 8,20" fill="none" stroke="#A5F3FC" stroke-width="1.3"/>' +
-    '<path d="M13 17Q16.5 13 20 17T27 17M13 23H27" fill="none" stroke="#ECFEFF" stroke-width="2.2" stroke-linecap="round"/>'
+    '<polygon points="20,1.5 38.5,20 20,38.5 1.5,20" fill="#FFFFFF" stroke="#0E7490" stroke-width="2.2" stroke-linejoin="round"/>' +
+    '<polygon points="20,5 35,20 20,35 5,20" fill="#0891B2" stroke="#06B6D4" stroke-width="1.4" stroke-linejoin="round"/>' +
+    '<path d="M13 17.2Q16.5 13.2 20 17.2T27 17.2M13 23H27" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>'
   ),
   powerPlant: encodeSvg(
-    '<circle cx="20" cy="20" r="17" fill="#450A0A" stroke="#F87171" stroke-width="2.8"/>' +
-    '<circle cx="20" cy="20" r="12" fill="none" stroke="#FECACA" stroke-width="1.3"/>' +
-    '<path d="M12.5 20Q16.2 14 20 20T27.5 20" fill="none" stroke="#FEE2E2" stroke-width="2.4" stroke-linecap="round"/>'
+    '<circle cx="20" cy="20" r="17.5" fill="#FFFFFF" stroke="#B91C1C" stroke-width="2"/>' +
+    '<circle cx="20" cy="20" r="14" fill="#DC2626"/>' +
+    '<path d="M12.5 20Q16.2 13.8 20 20T27.5 20" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>'
   ),
   storageStation: encodeSvg(
-    '<circle cx="20" cy="20" r="17" fill="#064E3B" stroke="#34D399" stroke-width="2.8"/>' +
-    '<path d="M21 10L14 21H20L19 30L26 19H20Z" fill="#6EE7B7" stroke="#ECFDF5" stroke-width="1.1" stroke-linejoin="round"/>'
+    '<circle cx="20" cy="20" r="17.5" fill="#FFFFFF" stroke="#047857" stroke-width="2"/>' +
+    '<circle cx="20" cy="20" r="14" fill="#059669"/>' +
+    '<path d="M21 10.5L14.2 21H20L19 29.5L25.8 19H20Z" fill="#FFFFFF" stroke="#D1FAE5" stroke-width="0.8" stroke-linejoin="round"/>'
   ),
   offshoreWind: encodeSvg(
-    '<circle cx="20" cy="20" r="17" fill="#042F2E" stroke="#2DD4BF" stroke-width="2.6"/>' +
-    '<path d="M20 18V28M20 18L13 13M20 18L27 13M20 18V10M12 30Q16 28 20 30T28 30" fill="none" stroke="#99F6E4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+    '<circle cx="20" cy="20" r="17" fill="#FFFFFF" stroke="#0F766E" stroke-width="2.4"/>' +
+    '<circle cx="20" cy="20" r="13.5" fill="#F0FDFA"/>' +
+    '<path d="M20 18V27.5M20 18L13.2 13.2M20 18L26.8 13.2M20 18V10.2M12.5 29.5Q16.2 27.8 20 29.5T27.5 29.5" fill="none" stroke="#0F766E" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>'
   ),
   onshoreWind: encodeSvg(
-    '<circle cx="20" cy="20" r="16" fill="#064E3B" stroke="#5EEAD4" stroke-width="2.4"/>' +
-    '<path d="M20 19V29M20 19L13.5 14M20 19L26.5 14M20 19V11" fill="none" stroke="#CCFBF1" stroke-width="2.2" stroke-linecap="round"/>'
+    '<circle cx="20" cy="20" r="16" fill="#FFFFFF" stroke="#0284C7" stroke-width="2.3"/>' +
+    '<circle cx="20" cy="20" r="12.5" fill="#F0F9FF"/>' +
+    '<path d="M20 19V28.5M20 19L13.8 14.2M20 19L26.2 14.2M20 19V11.2" fill="none" stroke="#0284C7" stroke-width="2.3" stroke-linecap="round"/>'
   ),
   solarStation: encodeSvg(
-    '<rect x="5" y="5" width="30" height="30" rx="8" fill="#422006" stroke="#FACC15" stroke-width="2.6"/>' +
-    '<path d="M11 15H29L31 27H9ZM10 21H30M17 15L16 27M23 15L24 27" fill="none" stroke="#FEF08A" stroke-width="1.8" stroke-linejoin="round"/>'
+    '<rect x="4.5" y="4.5" width="31" height="31" rx="8" fill="#FFFFFF" stroke="#B45309" stroke-width="2.2"/>' +
+    '<rect x="7.5" y="7.5" width="25" height="25" rx="5.5" fill="#FEF3C7"/>' +
+    '<path d="M11.5 15H28.5L30.2 26.5H9.8ZM10.6 20.8H29.4M17.2 15L16.2 26.5M22.8 15L23.8 26.5" fill="none" stroke="#B45309" stroke-width="1.9" stroke-linejoin="round"/>'
   ),
   substation1000: encodeSvg(
-    '<circle cx="20" cy="20" r="17" fill="#1E1B4B" stroke="#818CF8" stroke-width="3"/>' +
-    '<circle cx="20" cy="20" r="10.5" fill="none" stroke="#C7D2FE" stroke-width="2"/>' +
-    '<circle cx="20" cy="20" r="4" fill="#E0E7FF"/>'
+    '<circle cx="20" cy="20" r="17.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="3.2"/>' +
+    '<circle cx="20" cy="20" r="10.5" fill="#EEF2FF" stroke="#4338CA" stroke-width="2.2"/>' +
+    '<circle cx="20" cy="20" r="4.5" fill="#4F46E5"/>'
   ),
   substation500: encodeSvg(
-    '<circle cx="20" cy="20" r="16" fill="#3B1219" stroke="#FB923C" stroke-width="2.8"/>' +
-    '<circle cx="20" cy="20" r="9.5" fill="none" stroke="#FDBA74" stroke-width="1.8"/>' +
-    '<circle cx="20" cy="20" r="3.6" fill="#FFEDD5"/>'
+    '<circle cx="20" cy="20" r="16.5" fill="#FFFFFF" stroke="#EA580C" stroke-width="3"/>' +
+    '<circle cx="20" cy="20" r="9.5" fill="#FFF7ED" stroke="#C2410C" stroke-width="1.9"/>' +
+    '<circle cx="20" cy="20" r="4" fill="#EA580C"/>'
   ),
   substation220: encodeSvg(
-    '<circle cx="20" cy="20" r="15" fill="#102846" stroke="#60A5FA" stroke-width="3.2"/>' +
-    '<circle cx="20" cy="20" r="5.5" fill="#BAE6FD"/>'
+    '<circle cx="20" cy="20" r="14.5" fill="#FFFFFF" stroke="#64748B" stroke-width="3.2"/>' +
+    '<circle cx="20" cy="20" r="5.5" fill="#475569"/>'
   ),
   switchStation: encodeSvg(
-    '<rect x="6" y="6" width="28" height="28" rx="6" fill="#1E1B4B" stroke="#A5B4FC" stroke-width="2.6"/>' +
-    '<path d="M12 20H16L24 14M24 20H28" fill="none" stroke="#E0E7FF" stroke-width="2.4" stroke-linecap="round"/>'
+    '<rect x="5.5" y="5.5" width="29" height="29" rx="6.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2.6"/>' +
+    '<path d="M11.5 20H16L24 14M24 20H28.5" fill="none" stroke="#3730A3" stroke-width="2.5" stroke-linecap="round"/>'
   ),
   linkPoint: encodeSvg(
-    '<circle cx="20" cy="20" r="15" fill="#082F49" stroke="#38BDF8" stroke-width="2.8"/>' +
-    '<circle cx="20" cy="20" r="7" fill="none" stroke="#BAE6FD" stroke-width="2"/>'
+    '<circle cx="20" cy="20" r="15.5" fill="#FFFFFF" stroke="#0284C7" stroke-width="3"/>' +
+    '<circle cx="20" cy="20" r="7" fill="#0284C7"/>'
   )
 } as const
 
 function symbolForNode(node: GridNodeRecord): { src: string; size: [number, number] } {
   switch (node.category) {
     case 'gasTurbine':
-      return { src: GRID_SYMBOLS.gasTurbine, size: [34, 34] }
+      return { src: GRID_SYMBOLS.gasTurbine, size: [44, 44] }
     case 'converterStation':
-      return { src: GRID_SYMBOLS.converterStation, size: [38, 38] }
+      return { src: GRID_SYMBOLS.converterStation, size: [48, 48] }
     case 'powerPlant':
-      return { src: GRID_SYMBOLS.powerPlant, size: [28, 28] }
+      return { src: GRID_SYMBOLS.powerPlant, size: [32, 32] }
     case 'storageStation':
-      return { src: GRID_SYMBOLS.storageStation, size: [30, 30] }
+      return { src: GRID_SYMBOLS.storageStation, size: [34, 34] }
     case 'offshoreWind':
-      return { src: GRID_SYMBOLS.offshoreWind, size: [26, 26] }
+      return { src: GRID_SYMBOLS.offshoreWind, size: [27, 27] }
     case 'onshoreWind':
-      return { src: GRID_SYMBOLS.onshoreWind, size: [24, 24] }
+      return { src: GRID_SYMBOLS.onshoreWind, size: [25, 25] }
     case 'solarStation':
-      return { src: GRID_SYMBOLS.solarStation, size: [24, 24] }
+      return { src: GRID_SYMBOLS.solarStation, size: [25, 25] }
     case 'switchStation':
-      return { src: GRID_SYMBOLS.switchStation, size: [20, 20] }
+      return { src: GRID_SYMBOLS.switchStation, size: [21, 21] }
     case 'linkPoint':
-      return { src: GRID_SYMBOLS.linkPoint, size: [20, 20] }
+      return { src: GRID_SYMBOLS.linkPoint, size: [21, 21] }
     default:
       if (node.voltage === '1000' || node.voltage.includes('800')) {
-        return { src: GRID_SYMBOLS.substation1000, size: [30, 30] }
+        return { src: GRID_SYMBOLS.substation1000, size: [34, 34] }
       }
       if (node.voltage === '500' || node.voltage.includes('500')) {
-        return { src: GRID_SYMBOLS.substation500, size: [23, 23] }
+        return { src: GRID_SYMBOLS.substation500, size: [24, 24] }
       }
-      return { src: GRID_SYMBOLS.substation220, size: [14, 14] }
+      return { src: GRID_SYMBOLS.substation220, size: [13, 13] }
   }
 }
 
@@ -188,13 +192,14 @@ const EDGE_VISUALS: Record<
   EdgeCategory,
   { stroke: string; width: number; flowColor: string; variant: 'arrows' | 'particles'; minSpeed: number; maxSpeed: number }
 > = {
-  uhv1000: { stroke: '#818CF8', width: 9.2, flowColor: '#E0E7FF', variant: 'arrows', minSpeed: 0.55, maxSpeed: 1.5 },
-  hvdc1011: { stroke: '#38BDF8', width: 6.4, flowColor: '#E0F2FE', variant: 'particles', minSpeed: 0.65, maxSpeed: 1.65 },
-  riverRed1012: { stroke: '#F43F5E', width: 10.2, flowColor: '#FFE4E6', variant: 'arrows', minSpeed: 0.55, maxSpeed: 1.55 },
-  riverPurple1013: { stroke: '#C084FC', width: 10.8, flowColor: '#F3E8FF', variant: 'arrows', minSpeed: 0.65, maxSpeed: 1.6 },
-  keyChannel1014: { stroke: '#0EA5E9', width: 5.8, flowColor: '#BAE6FD', variant: 'particles', minSpeed: 0.55, maxSpeed: 1.45 },
-  main500: { stroke: '#FB923C', width: 5.8, flowColor: '#FEF3C7', variant: 'arrows', minSpeed: 0.42, maxSpeed: 1.25 },
-  sub220: { stroke: '#3B5B85', width: 2.5, flowColor: '#7DD3FC', variant: 'particles', minSpeed: 0.35, maxSpeed: 1.05 }
+  uhv1000: { stroke: '#4F46E5', width: 9.8, flowColor: '#FFFFFF', variant: 'arrows', minSpeed: 0.55, maxSpeed: 1.5 },
+  hvdc1011: { stroke: '#0284C7', width: 6.8, flowColor: '#FFFFFF', variant: 'particles', minSpeed: 0.65, maxSpeed: 1.65 },
+  riverRed1012: { stroke: '#DC2626', width: 11.2, flowColor: '#FFFFFF', variant: 'arrows', minSpeed: 0.55, maxSpeed: 1.55 },
+  riverPurple1013: { stroke: '#7C3AED', width: 11.6, flowColor: '#FFFFFF', variant: 'arrows', minSpeed: 0.65, maxSpeed: 1.6 },
+  keyChannel1014: { stroke: '#2563EB', width: 6.2, flowColor: '#FFFFFF', variant: 'particles', minSpeed: 0.55, maxSpeed: 1.45 },
+  main500: { stroke: '#E05D44', width: 6.2, flowColor: '#FFFBEB', variant: 'arrows', minSpeed: 0.42, maxSpeed: 1.25 },
+  // 220kV 底网采用退晕冷银蓝，清晰可见但绝不抢夺 500kV/特高压/燃机的主视觉焦点
+  sub220: { stroke: '#CBD5E1', width: 2.2, flowColor: '#0284C7', variant: 'particles', minSpeed: 0.35, maxSpeed: 1.05 }
 }
 
 function labelStyleForNode(node: GridNodeRecord): {
@@ -205,27 +210,27 @@ function labelStyleForNode(node: GridNodeRecord): {
   minZoom: number
 } {
   if (node.category === 'gasTurbine') {
-    return { color: '#FDE68A', fontSize: 16, fontWeight: 700, priority: 100, minZoom: 0.08 }
+    return { color: '#9A3412', fontSize: 16, fontWeight: 700, priority: 100, minZoom: 0.08 }
   }
   if (node.category === 'converterStation') {
-    return { color: '#A5F3FC', fontSize: 16, fontWeight: 700, priority: 98, minZoom: 0.08 }
+    return { color: '#0E7490', fontSize: 16, fontWeight: 700, priority: 98, minZoom: 0.08 }
   }
   if (node.voltage === '1000' || node.voltage.includes('800')) {
-    return { color: '#C7D2FE', fontSize: 15, fontWeight: 700, priority: 92, minZoom: 0.1 }
+    return { color: '#3730A3', fontSize: 15, fontWeight: 700, priority: 92, minZoom: 0.1 }
   }
   if (node.category === 'powerPlant' || node.category === 'storageStation') {
-    return { color: '#FECACA', fontSize: 14, fontWeight: 600, priority: 84, minZoom: 0.14 }
+    return { color: '#991B1B', fontSize: 14, fontWeight: 600, priority: 84, minZoom: 0.14 }
   }
   if (node.category === 'offshoreWind' || node.category === 'onshoreWind' || node.category === 'solarStation') {
-    return { color: '#99F6E4', fontSize: 13, fontWeight: 600, priority: 74, minZoom: 0.18 }
+    return { color: '#0F766E', fontSize: 13, fontWeight: 600, priority: 74, minZoom: 0.18 }
   }
   if (node.voltage === '500' || node.voltage.includes('500')) {
-    return { color: '#FED7AA', fontSize: 13.5, fontWeight: 600, priority: 78, minZoom: 0.16 }
+    return { color: '#1E293B', fontSize: 13.5, fontWeight: 600, priority: 78, minZoom: 0.16 }
   }
   if (node.category === 'switchStation' || node.category === 'linkPoint') {
-    return { color: '#CBD5E1', fontSize: 12.5, fontWeight: 500, priority: 60, minZoom: 0.25 }
+    return { color: '#334155', fontSize: 12.5, fontWeight: 500, priority: 60, minZoom: 0.25 }
   }
-  return { color: '#94A3B8', fontSize: 11.5, fontWeight: 500, priority: 40, minZoom: 0.34 }
+  return { color: '#475569', fontSize: 11.5, fontWeight: 500, priority: 40, minZoom: 0.34 }
 }
 
 /** 计算多段折线的平行偏移点列（用于 1011/1014 直流与重点输电通道的三线并列走廊） */
@@ -320,8 +325,8 @@ function buildYangtzeBackdropGroup(dataset: GridDataset): IObject {
       locked: true,
       hittable: false,
       style: {
-        fillStyle: '#0D192E',
-        strokeStyle: '#1E3A5F',
+        fillStyle: '#F8FAFC',
+        strokeStyle: '#CBD5E1',
         lineWidth: 3
       },
       hoverStyle: {},
@@ -340,8 +345,8 @@ function buildYangtzeBackdropGroup(dataset: GridDataset): IObject {
       locked: true,
       hittable: false,
       style: {
-        strokeStyle: '#132E52',
-        lineWidth: 74,
+        strokeStyle: '#DBEAFE',
+        lineWidth: 78,
         lineCap: 'round',
         lineJoin: 'round'
       },
@@ -361,8 +366,8 @@ function buildYangtzeBackdropGroup(dataset: GridDataset): IObject {
       locked: true,
       hittable: false,
       style: {
-        strokeStyle: '#1E4B80',
-        lineWidth: 26,
+        strokeStyle: '#BFDBFE',
+        lineWidth: 28,
         lineCap: 'round',
         lineJoin: 'round'
       },
@@ -382,9 +387,9 @@ function buildYangtzeBackdropGroup(dataset: GridDataset): IObject {
       locked: true,
       hittable: false,
       style: {
-        strokeStyle: '#38BDF8',
-        globalAlpha: 0.34,
-        lineWidth: 3.2,
+        strokeStyle: '#60A5FA',
+        globalAlpha: 0.55,
+        lineWidth: 3,
         lineDash: [26, 18],
         lineCap: 'round'
       },
@@ -405,8 +410,8 @@ function buildYangtzeBackdropGroup(dataset: GridDataset): IObject {
       hittable: false,
       text: '江北电网 · 新能源外送与特高压交直流汇集区',
       style: {
-        fillStyle: '#4F7CAC',
-        fontSize: 34,
+        fillStyle: '#64748B',
+        fontSize: 32,
         fontWeight: 700,
         fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
         textAlign: 'left',
@@ -429,9 +434,9 @@ function buildYangtzeBackdropGroup(dataset: GridDataset): IObject {
       hittable: false,
       text: '长江跨江输电断面（500kV / 1000kV 过江大通道）',
       style: {
-        fillStyle: '#60A5FA',
-        fontSize: 24,
-        fontWeight: 600,
+        fillStyle: '#1D4ED8',
+        fontSize: 23,
+        fontWeight: 700,
         fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
         textAlign: 'left',
         textBaseline: 'middle'
@@ -453,8 +458,8 @@ function buildYangtzeBackdropGroup(dataset: GridDataset): IObject {
       hittable: false,
       text: '江南电网 · 核心负荷中心与燃机调峰支撑区',
       style: {
-        fillStyle: '#4F7CAC',
-        fontSize: 34,
+        fillStyle: '#64748B',
+        fontSize: 32,
         fontWeight: 700,
         fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
         textAlign: 'left',
@@ -782,7 +787,7 @@ let pendingPromise: Promise<{ drawing: Drawing; meta: GridNodeMapMeta }> | undef
 export function buildGridNodeMapDrawing(dataset: GridDataset): { drawing: Drawing; meta: GridNodeMapMeta } {
   const meta = buildMeta(dataset)
   const project = emptyProject('长洲主网节点地图 · 燃机 / 换流站 / 六工况潮流')
-  project.background = '#0B1424'
+  project.background = '#EDF2F7'
   project.description =
     '虚构省级主干电网仿真案例（全脱敏合成拓扑） · 含 29 座燃机、5 座换流站、跨江特高压/500kV 通道及 220kV 输电网，支持夏峰至冬谷 6 大典型工况潮流切换、一度拓扑透视与全局任意内容检索。'
   project.sources[0] = {
@@ -902,9 +907,9 @@ export function buildGridNodeMapDrawing(dataset: GridDataset): { drawing: Drawin
 
     // 1011 直流联络与 1014 重点通道绘制标志性的三线并列走廊（两侧平行护线静态不进检索，中心主线承载潮流与拾取）
     if (edge.category === 'hvdc1011' || edge.category === 'keyChannel1014') {
-      const railColor = edge.category === 'hvdc1011' ? '#0284C7' : '#0369A1'
+      const railColor = edge.category === 'hvdc1011' ? '#38BDF8' : '#60A5FA'
       for (const side of [-1, 1] as const) {
-        const shifted = offsetPolyline(edge.points, side * 6.5)
+        const shifted = offsetPolyline(edge.points, side * 6.8)
         for (let s = 0; s < shifted.length - 1; s++) {
           const [sx, sy] = shifted[s]
           const [ex, ey] = shifted[s + 1]
@@ -920,7 +925,7 @@ export function buildGridNodeMapDrawing(dataset: GridDataset): { drawing: Drawin
             points: [[0, 0], [Number((ex - sx).toFixed(1)), Number((ey - sy).toFixed(1))]],
             style: {
               strokeStyle: railColor,
-              lineWidth: 2.1,
+              lineWidth: 2.2,
               lineCap: 'round'
             },
             hoverStyle: {},
@@ -947,11 +952,11 @@ export function buildGridNodeMapDrawing(dataset: GridDataset): { drawing: Drawin
         lineJoin: 'round'
       },
       hoverStyle: {
-        strokeStyle: '#FBBF24',
+        strokeStyle: '#EA580C',
         lineWidth: Math.max(5.5, cfg.width + 2.4)
       },
       selectStyle: {
-        strokeStyle: '#38BDF8',
+        strokeStyle: '#0284C7',
         lineWidth: Math.max(6, cfg.width + 2.8)
       },
       userData: {
@@ -971,32 +976,34 @@ export function buildGridNodeMapDrawing(dataset: GridDataset): { drawing: Drawin
       if (!edge.inferredName) {
         const calloutColor =
           edge.category === 'riverRed1012'
-            ? '#FDA4AF'
+            ? '#B91C1C'
             : edge.category === 'riverPurple1013'
-              ? '#E9D5FF'
+              ? '#6D28D9'
               : edge.category === 'uhv1000'
-                ? '#C7D2FE'
-                : '#7DD3FC'
+                ? '#3730A3'
+                : '#1D4ED8'
         linesUhvAndRiver.push({
           tag: 'Text',
           uuid: `corridor-title-${edge.id}`,
           name: `${edge.name} · 通道铭牌`,
           index: order++,
-          position: [Number(edge.bounds.midX.toFixed(1)), Number((edge.bounds.midY - 13).toFixed(1))],
+          position: [Number(edge.bounds.midX.toFixed(1)), Number((edge.bounds.midY - 14).toFixed(1))],
           offset: [0, 0],
           scale: [1, 1],
           rotate: 0,
           text: edge.name,
           style: {
             fillStyle: calloutColor,
-            fontSize: 15,
+            fontSize: 15.5,
             fontWeight: 700,
             fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
             textAlign: 'center',
-            textBaseline: 'middle'
+            textBaseline: 'middle',
+            shadowColor: '#FFFFFF',
+            shadowBlur: 5
           },
-          hoverStyle: { fillStyle: '#FDE68A' },
-          selectStyle: { fillStyle: '#38BDF8' },
+          hoverStyle: { fillStyle: '#C2410C' },
+          selectStyle: { fillStyle: '#0284C7' },
           userData: { entityId: edge.id }
         })
       }
@@ -1025,17 +1032,17 @@ export function buildGridNodeMapDrawing(dataset: GridDataset): { drawing: Drawin
         padding: [10, 12],
         cornerRadius: 10,
         style: {
-          fillStyle: '#102642',
-          strokeStyle: '#60A5FA',
-          lineWidth: 2
+          fillStyle: '#FFFFFF',
+          strokeStyle: '#3B82F6',
+          lineWidth: 2.2
         },
         hoverStyle: {
-          fillStyle: '#1E3A5F',
-          strokeStyle: '#FBBF24'
+          fillStyle: '#FFF7ED',
+          strokeStyle: '#EA580C'
         },
         selectStyle: {
-          fillStyle: '#172554',
-          strokeStyle: '#38BDF8'
+          fillStyle: '#EFF6FF',
+          strokeStyle: '#0284C7'
         },
         userData: { entityId: node.id },
         children: [
@@ -1050,7 +1057,7 @@ export function buildGridNodeMapDrawing(dataset: GridDataset): { drawing: Drawin
             rotate: 0,
             text: verticalText,
             style: {
-              fillStyle: '#E2E8F0',
+              fillStyle: '#0F172A',
               fontSize: 12.5,
               fontWeight: 700,
               fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
@@ -1074,7 +1081,7 @@ export function buildGridNodeMapDrawing(dataset: GridDataset): { drawing: Drawin
         createBinding(`${node.id}-power`, 'blink', {
           when: 'positive',
           variant: 'ripple',
-          activeColor: '#F59E0B',
+          activeColor: '#EA580C',
           speed: 0.52
         })
       )
@@ -1083,7 +1090,7 @@ export function buildGridNodeMapDrawing(dataset: GridDataset): { drawing: Drawin
         createBinding(`${node.id}-power`, 'blink', {
           when: 'always',
           variant: 'breathe',
-          activeColor: '#22D3EE',
+          activeColor: '#0891B2',
           speed: 0.45
         })
       )
@@ -1136,7 +1143,9 @@ export function buildGridNodeMapDrawing(dataset: GridDataset): { drawing: Drawin
         fontWeight: lbl.fontWeight,
         fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
         textAlign: 'center',
-        textBaseline: 'middle'
+        textBaseline: 'middle',
+        shadowColor: '#FFFFFF',
+        shadowBlur: 5
       },
       hoverStyle: {},
       selectStyle: {},

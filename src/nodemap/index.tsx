@@ -99,7 +99,7 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
 
   const [dataset, setDataset] = useState<GridDataset>(() => parseGridDataset(buildSyntheticGridPayload()))
   const [loadingData, setLoadingData] = useState(true)
-  const [theme, setTheme] = useState<NodeMapTheme>('dark')
+  const [theme, setTheme] = useState<NodeMapTheme>('light')
   const [regime, setRegime] = useState<TideRegimeKey>('sp')
   const [motion, setMotion] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
   const [showAll220Flow, setShowAll220Flow] = useState(false)

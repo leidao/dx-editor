@@ -1,44 +1,105 @@
 .dx-run .dx-study {
   container-type: inline-size;
   flex: none;
-  background: #112945;
-  color: #edf6ff;
-  border-block: 1px solid #25415d;
+  background: #f8fafc;
+  color: #0f172a;
+  border-bottom: 1px solid #e2e8f0;
   font-size: 13px;
 
-  .dx-study-controls { display: flex; align-items: center; gap: 10px; padding: 10px 18px 0; }
-  strong { letter-spacing: .05em; color: #b2cbe5; white-space: nowrap; margin-right: 5px; }
-  .dx-study-tabs { display: flex; gap: 4px; margin-right: auto; }
-  .dx-study-switch { display: none; }
-  button, select {
-    min-height: 31px; border-radius: 5px; padding: 4px 10px; font: inherit;
-    white-space: nowrap; cursor: pointer; color: #deedfc; background: #1a3655; border: 1px solid transparent;
+  .dx-study-controls { display: flex; align-items: center; gap: 10px; padding: 8px 18px 0; }
+  strong {
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: .04em;
+    color: #475569;
+    white-space: nowrap;
+    margin-right: 2px;
   }
-  select, .dx-study-focus { background: #112945; border-color: #426080; color-scheme: dark; }
-  select { width: 114px; padding-left: 9px; }
-  .dx-study-focus { color: #a4dcff; }
-  button[aria-pressed=true] { color: #081e32; background: #72e6d1; font-weight: 650; }
-  button:hover:enabled, select:hover { background: #2b5075; color: white; }
-  button[aria-pressed=true]:hover { background: #95f1de; color: #081e32; }
-  .dx-study-hint { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 18px 9px; color: #b4cce5; }
-  .dx-study-hint button { color: #ffda90; font-size: 12px; padding: 0 6px; min-height: 20px; }
+  .dx-study-tabs {
+    display: flex;
+    gap: 2px;
+    margin-right: auto;
+    padding: 3px;
+    border-radius: 8px;
+    background: #e2e8f0;
+    button {
+      min-height: 27px;
+      padding: 2px 11px;
+      border-radius: 6px;
+      border: 0;
+      background: transparent;
+      color: #475569;
+      font-weight: 500;
+      &:hover:enabled { background: rgba(255, 255, 255, 0.6); color: #0f172a; }
+      &[aria-pressed=true] {
+        color: #0f766e;
+        background: #ffffff;
+        font-weight: 650;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.06);
+      }
+    }
+  }
+  .dx-study-switch { display: none; }
+  select, .dx-study-focus {
+    min-height: 30px;
+    border-radius: 7px;
+    padding: 3px 10px;
+    font: inherit;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    color: #1e293b;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    color-scheme: light;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    &:hover { border-color: #93c5fd; color: #1d4ed8; background: #ffffff; }
+  }
+  select { width: 122px; padding-left: 9px; }
+  .dx-study-focus { color: #0f766e; border-color: #99f6e4; background: #f0fdfa; &:hover { background: #ccfbf1; color: #115e59; border-color: #5eead4; } }
+
+  .dx-study-hint {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 18px 8px;
+    color: #475569;
+    font-size: 12.5px;
+  }
+  .dx-study-hint button {
+    color: #b45309;
+    background: #fef3c7;
+    border: 1px solid #fcd34d;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 0 8px;
+    min-height: 22px;
+    border-radius: 5px;
+    &:hover:enabled { background: #fde68a; color: #92400e; }
+  }
   output {
-    margin-left: auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    b { margin-left: 4px; color: #72e6d1; font-variant-numeric: tabular-nums; }
-    &.is-warning b { color: #ffb779; }
+    margin-left: auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #334155;
+    b { margin-left: 4px; color: #0f766e; font-weight: 700; font-variant-numeric: tabular-nums; }
+    &.is-warning b { color: #dc2626; }
   }
 }
 @container (max-width: 960px) {
   .dx-run .dx-study {
     .dx-study-tabs { display: none; }
-    .dx-study-switch { display: block; margin-right: auto; width: 115px; color: #72e6d1; border-color: #378a83; }
+    .dx-study-switch { display: block; margin-right: auto; width: 120px; color: #0f766e; border-color: #5eead4; font-weight: 600; }
   }
 }
 @container (max-width: 500px) {
   .dx-run .dx-study {
-    .dx-study-controls { padding: 10px 10px 0; gap: 6px; }
+    .dx-study-controls { padding: 8px 10px 0; gap: 6px; }
     strong { display: none; }
-    .dx-study-hint { padding: 6px 12px 8px; font-size: 12px; gap: 4px 8px; }
+    .dx-study-hint { padding: 5px 12px 7px; font-size: 12px; gap: 4px 8px; }
     .dx-study-hint > span { width: 100%; }
     select, .dx-study-switch { width: 0; flex: 1; min-width: 0; padding: 3px 2px; }
     .dx-study-focus { padding: 3px 6px; }

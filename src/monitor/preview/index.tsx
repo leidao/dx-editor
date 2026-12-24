@@ -58,7 +58,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   )
   const [gridRegime, setGridRegime] = useState<TideRegimeKey>('sp')
   const [gridPreset, setGridPreset] = useState<GridPresetKey>('all')
-  const [gridTheme, setGridTheme] = useState<'dark' | 'light'>('dark')
+  const [gridTheme, setGridTheme] = useState<'dark' | 'light'>('light')
   const [show220Lines, setShow220Lines] = useState(true)
   const [full220Flow, setFull220Flow] = useState(false)
   const [showLabels, setShowLabels] = useState(true)
@@ -324,7 +324,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     }
   }, [onExit, runtime, searchOpen, gridMap, batchFocus, selection.entityId, clear])
 
-  const mapBackground = gridMap ? (gridTheme === 'light' ? '#F1F5F9' : '#0B1424') : project.background
+  const mapBackground = gridMap ? (gridTheme === 'light' ? '#EDF2F7' : '#111D2E') : project.background
   const panel = { project, live, runtime, locate, labels }
   return <div className="dx-run" role="dialog" aria-modal="true" aria-label="运行预览">
     <header className="dx-run-header">

@@ -1,19 +1,19 @@
 .dx-nodemap {
-  --nm-bg: #08101d;
-  --nm-surface: rgba(13, 24, 41, 0.88);
-  --nm-surface-strong: rgba(10, 20, 35, 0.96);
-  --nm-surface-soft: rgba(25, 42, 68, 0.62);
-  --nm-border: rgba(126, 166, 216, 0.22);
-  --nm-border-strong: rgba(56, 189, 248, 0.52);
-  --nm-text: #eaf2ff;
-  --nm-text-muted: #93accb;
+  --nm-bg: #111d2e;
+  --nm-surface: rgba(20, 34, 56, 0.94);
+  --nm-surface-strong: #132238;
+  --nm-surface-soft: rgba(34, 56, 88, 0.72);
+  --nm-border: rgba(148, 184, 228, 0.25);
+  --nm-border-strong: rgba(56, 189, 248, 0.56);
+  --nm-text: #f1f5f9;
+  --nm-text-muted: #b4c6dc;
   --nm-accent: #38bdf8;
   --nm-accent-bg: rgba(56, 189, 248, 0.16);
   --nm-gas: #f59e0b;
   --nm-gas-bg: rgba(245, 158, 11, 0.18);
   --nm-danger: #f43f5e;
   --nm-uhv: #818cf8;
-  --nm-shadow: 0 14px 36px rgba(3, 8, 18, 0.46);
+  --nm-shadow: 0 14px 34px rgba(8, 15, 28, 0.36);
   --nm-mono: "JetBrains Mono", "SF Mono", "Menlo", "Consolas", monospace;
 
   position: relative;
@@ -22,7 +22,8 @@
   overflow: hidden;
   background: var(--nm-bg);
   color: var(--nm-text);
-  font: 13px/1.5 "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  font: 13px/1.5 "Inter", "PingFang SC", -apple-system, BlinkMacSystemFont, "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
   user-select: none;
 
   *, *::before, *::after {
@@ -30,21 +31,21 @@
   }
 
   &.is-light {
-    --nm-bg: #e3eaf3;
-    --nm-surface: rgba(255, 255, 255, 0.93);
-    --nm-surface-strong: rgba(255, 255, 255, 0.98);
-    --nm-surface-soft: rgba(235, 242, 250, 0.9);
-    --nm-border: rgba(24, 52, 82, 0.15);
-    --nm-border-strong: rgba(2, 132, 199, 0.48);
-    --nm-text: #152b45;
-    --nm-text-muted: #556f8e;
-    --nm-accent: #0284c7;
-    --nm-accent-bg: rgba(2, 132, 199, 0.12);
+    --nm-bg: #edf2f7;
+    --nm-surface: #ffffff;
+    --nm-surface-strong: #ffffff;
+    --nm-surface-soft: #f1f5f9;
+    --nm-border: #cbd5e1;
+    --nm-border-strong: #3b82f6;
+    --nm-text: #0f172a;
+    --nm-text-muted: #475569;
+    --nm-accent: #1d4ed8;
+    --nm-accent-bg: rgba(37, 99, 235, 0.11);
     --nm-gas: #d97706;
-    --nm-gas-bg: rgba(217, 119, 6, 0.13);
+    --nm-gas-bg: #fef3c7;
     --nm-danger: #dc2626;
     --nm-uhv: #4f46e5;
-    --nm-shadow: 0 12px 30px rgba(20, 42, 74, 0.12);
+    --nm-shadow: 0 10px 28px -6px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
   }
 }
 

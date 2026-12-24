@@ -155,7 +155,7 @@ export class NodeMapBoard extends Scene {
   private spatial: GridSpatialIndex
   private batches = new Map<EdgeCategory, PathBatch>()
 
-  private theme: NodeMapTheme = 'dark'
+  private theme: NodeMapTheme = 'light'
   private regime: TideRegimeKey = 'sp'
   private motionEnabled: boolean
   private showAll220Flow = false

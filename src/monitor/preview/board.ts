@@ -1,4 +1,4 @@
-import { Bounds, Group, Line, Rect, Text, type Vector2, Object2D, OrbitControler, OrbitEvent, Scene } from '@/dxCanvas'
+import { Bounds, Box, Group, Line, Rect, Text, type Vector2, Object2D, OrbitControler, OrbitEvent, Scene } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
 import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
 import type { GridLabelLodEntry } from '@/nodemap/dxDrawingCase'
@@ -56,6 +56,7 @@ export class MonitorBoard extends Scene {
 
   // 大规模节点地图增强状态（按需启用，对常规变电站单线图零开销）
   private gridMode = false
+  private gridThemeMode: 'dark' | 'light' = 'light'
   private labelsEnabled = true
   private full220Flow = false
   private hoveredEntityId = ''
@@ -164,8 +165,16 @@ export class MonitorBoard extends Scene {
     const dimFactor = 0.14
 
     for (const [eid, list] of this.effectsByEntity) {
-      const alpha = !active || active.has(eid) ? 1 : dimFactor
-      for (const eff of list) eff.setDimAlpha(alpha)
+      const isFocused = !active || active.has(eid)
+      const alpha = isFocused ? 1 : dimFactor
+      const highlight220 = Boolean(active && active.size <= 45 && isFocused && this.sub220EdgeIds.has(eid))
+      const base220 = this.gridThemeMode === 'light' ? '#CBD5E1' : '#4A6991'
+      for (const eff of list) {
+        eff.setDimAlpha(alpha)
+        if (this.sub220EdgeIds.has(eid)) {
+          eff.setBaseStroke(highlight220 ? '#0284C7' : base220)
+        }
+      }
     }
     for (const [eid, list] of this.staticNodesByEntity) {
       const focused = !active || active.has(eid)
@@ -228,29 +237,42 @@ export class MonitorBoard extends Scene {
   }
 
   setGridTheme(theme: 'dark' | 'light') {
+    this.gridThemeMode = theme
     const isLight = theme === 'light'
     const frame = this.getObjectById('nm-bg-frame')
     if (frame instanceof Rect) {
       frame.style = {
         ...frame.style,
-        fillStyle: isLight ? '#F8FAFC' : '#0D192E',
-        strokeStyle: isLight ? '#CBD5E1' : '#1E3A5F'
+        fillStyle: isLight ? '#F8FAFC' : '#16253B',
+        strokeStyle: isLight ? '#CBD5E1' : '#2A4365'
       }
       frame._style.setOption(frame.style)
     }
     const riverBed = this.getObjectById('nm-river-bed')
     if (riverBed instanceof Line) {
-      riverBed.style = { ...riverBed.style, strokeStyle: isLight ? '#DBEAFE' : '#132E52' }
+      riverBed.style = { ...riverBed.style, strokeStyle: isLight ? '#DBEAFE' : '#1B3F6B' }
       riverBed._style.setOption(riverBed.style)
     }
     const riverCore = this.getObjectById('nm-river-core')
     if (riverCore instanceof Line) {
-      riverCore.style = { ...riverCore.style, strokeStyle: isLight ? '#93C5FD' : '#1E4B80' }
+      riverCore.style = { ...riverCore.style, strokeStyle: isLight ? '#BFDBFE' : '#285994' }
       riverCore._style.setOption(riverCore.style)
+    }
+    for (const zoneId of ['nm-zone-north', 'nm-zone-south']) {
+      const z = this.getObjectById(zoneId)
+      if (z instanceof Text) {
+        z.style = { ...z.style, fillStyle: isLight ? '#64748B' : '#7A9CC6' }
+        z._style.setOption(z.style)
+      }
+    }
+    const riverZone = this.getObjectById('nm-zone-river')
+    if (riverZone instanceof Text) {
+      riverZone.style = { ...riverZone.style, fillStyle: isLight ? '#1D4ED8' : '#7DD3FC' }
+      riverZone._style.setOption(riverZone.style)
     }
     const layer220 = this.getObjectById('layer-220kv-lines')
     if (layer220 instanceof Group) {
-      const stroke = isLight ? '#94A3B8' : '#3B5B85'
+      const stroke = isLight ? '#CBD5E1' : '#4A6991'
       for (const line of layer220.children) {
         if (!(line instanceof Line)) continue
         line.style = { ...line.style, strokeStyle: stroke }
@@ -261,19 +283,50 @@ export class MonitorBoard extends Scene {
         }
       }
     }
+    const portals = this.getObjectById('layer-converters-portals')
+    if (portals instanceof Group) {
+      for (const item of portals.children) {
+        if (!(item instanceof Box)) continue
+        item.style = {
+          ...item.style,
+          fillStyle: isLight ? '#FFFFFF' : '#1E3350',
+          strokeStyle: isLight ? '#3B82F6' : '#60A5FA'
+        }
+        item._style.setOption(item.style)
+        for (const child of item.children) {
+          if (child instanceof Text) {
+            child.style = { ...child.style, fillStyle: isLight ? '#0F172A' : '#F1F5F9' }
+            child._style.setOption(child.style)
+          }
+        }
+      }
+    }
+    const uhvLayer = this.getObjectById('layer-uhv-river-lines')
+    if (uhvLayer instanceof Group) {
+      for (const item of uhvLayer.children) {
+        if (item instanceof Text && item.uuid.startsWith('corridor-title-')) {
+          item.style = { ...item.style, fillStyle: isLight ? '#1E40AF' : '#93C5FD' }
+          item._style.setOption(item.style)
+        }
+      }
+    }
     for (const groupUuid of ['layer-backbone-labels', 'layer-220kv-labels']) {
       const grp = this.getObjectById(groupUuid)
       if (!(grp instanceof Group)) continue
       for (const lbl of grp.children) {
         if (!(lbl instanceof Text)) continue
-        const eid = lbl.userData?.entityId
         const isHub = groupUuid === 'layer-backbone-labels'
+        const isGas = lbl.name.includes('燃')
+        const isConv = lbl.name.includes('换流')
         const color = isLight
-          ? isHub ? '#0F172A' : '#475569'
-          : eid && lbl.style.fontWeight && Number(lbl.style.fontWeight) >= 700
-            ? (lbl.name.includes('燃') ? '#FDE68A' : '#E2E8F0')
-            : isHub ? '#CBD5E1' : '#94A3B8'
-        lbl.style = { ...lbl.style, fillStyle: color }
+          ? isGas ? '#9A3412' : isConv ? '#0E7490' : isHub ? '#0F172A' : '#475569'
+          : isGas ? '#FDE68A' : isConv ? '#A5F3FC' : isHub ? '#F1F5F9' : '#B4C6DC'
+        lbl.style = {
+          ...lbl.style,
+          fillStyle: color,
+          shadowColor: isLight ? '#FFFFFF' : '#111D2E',
+          shadowBlur: 5
+        }
         lbl._style.setOption(lbl.style)
       }
     }
@@ -291,7 +344,7 @@ export class MonitorBoard extends Scene {
     }
   }
 
-  /** O(N) 屏幕像素网格防重叠标签抽稀：高优枢纽优先，悬停/选中/一度关联/搜索高亮 100% 豁免 */
+  /** O(N) 屏幕像素网格防重叠标签抽稀 + 屏幕字号自适应补偿：鸟瞰全景下核心燃机/换流站站名依然清晰可读且互不压盖 */
   private updateLabelLod() {
     if (!this.gridMode || !this.labelsEnabled || !this.labelEntries.length) return
     const zoom = this.camera.zoom
@@ -300,9 +353,22 @@ export class MonitorBoard extends Scene {
     const { viewportWidth, viewportHeight } = this.viewPort
     const selectedEid = this.pointed ? this.targets.selection(this.pointed)?.entityId ?? '' : ''
     const focus = this.focusEntities
+    const textScale = Math.max(0.88, Math.min(4.6, 0.86 / Math.max(0.08, zoom)))
 
-    const cellW = 54
-    const cellH = 22
+    // 同步补偿特高压/直流走廊铭牌字号
+    const uhvLayer = this.getObjectById('layer-uhv-river-lines')
+    if (uhvLayer instanceof Group) {
+      const corridorScale = Math.max(0.9, Math.min(3.8, 0.82 / Math.max(0.08, zoom)))
+      for (const child of uhvLayer.children) {
+        if (child.uuid.startsWith('corridor-title-')) {
+          child.visible = zoom >= 0.22 || Boolean(focus && child.userData?.entityId && focus.has(child.userData.entityId))
+          if (child.visible) child.scale.set(corridorScale, corridorScale)
+        }
+      }
+    }
+
+    const cellW = 58
+    const cellH = 24
     const occupied = new Set<number>()
     const nextVisible = new Set<string>()
 
@@ -326,7 +392,7 @@ export class MonitorBoard extends Scene {
       return true
     }
 
-    // 第一遍：强制显示选中、悬停及当前聚焦集合（但若聚焦集合超过 60 个仍做碰撞裁剪防糊屏）
+    // 第一遍：强制显示选中、悬停及当前聚焦集合（但若聚焦集合超过 45 个仍做碰撞裁剪防糊屏）
     const forceUnconditional = (eid: string) =>
       eid === selectedEid || eid === this.hoveredEntityId || Boolean(focus && focus.size <= 45 && focus.has(eid))
 
@@ -334,10 +400,12 @@ export class MonitorBoard extends Scene {
       if (!forceUnconditional(item.entityId)) continue
       const node = this.labelNodeByUuid.get(item.uuid)
       if (!node) continue
+      node.scale.set(textScale, textScale)
       const sx = item.x * zoom - camX
       const sy = item.y * zoom - camY
-      const halfW = Math.max(24, item.text.length * 6.5)
-      markAndCheck(sx, sy, halfW, 10, true)
+      const screenFont = item.fontSize * textScale * zoom
+      const halfW = Math.max(24, item.text.length * screenFont * 0.56 + 8)
+      markAndCheck(sx, sy, halfW, screenFont * 0.65 + 3, true)
       node.visible = true
       nextVisible.add(item.uuid)
     }
@@ -368,10 +436,11 @@ export class MonitorBoard extends Scene {
         continue
       }
 
-      const screenFont = Math.min(16, Math.max(10, item.fontSize * Math.max(0.7, Math.min(1.15, zoom))))
-      const halfW = item.text.length * screenFont * 0.54 + 8
-      const halfH = screenFont * 0.62 + 3
+      const screenFont = item.fontSize * textScale * zoom
+      const halfW = item.text.length * screenFont * 0.58 + 10
+      const halfH = screenFont * 0.68 + 4
       if (markAndCheck(sx, sy, halfW, halfH, false)) {
+        node.scale.set(textScale, textScale)
         node.visible = true
         nextVisible.add(item.uuid)
       } else {
@@ -868,9 +937,9 @@ export class MonitorBoard extends Scene {
       const pos = this.getPageByWorld(minX, minY)
       const pw = width * this.camera.zoom
       const ph = height * this.camera.zoom
-      ctx.strokeStyle = this.gridMode ? '#38BDF8' : '#1767DD'
+      ctx.strokeStyle = this.gridMode ? '#0284C7' : '#1767DD'
       ctx.setLineDash([5, 3])
-      ctx.lineWidth = this.gridMode ? 2 : 1.5
+      ctx.lineWidth = this.gridMode ? 2.2 : 1.5
       ctx.strokeRect(pos.x - 7, pos.y - 7, pw + 14, ph + 14)
 
       const remaining = this.pulseUntil - performance.now()
@@ -880,11 +949,11 @@ export class MonitorBoard extends Scene {
         const expand = 10 + progress * 16
         ctx.save()
         ctx.setLineDash([])
-        ctx.strokeStyle = this.gridMode ? '#F59E0B' : '#00A896'
-        ctx.globalAlpha = 0.85 * fade
-        ctx.lineWidth = 2.4
+        ctx.strokeStyle = this.gridMode ? '#EA580C' : '#00A896'
+        ctx.globalAlpha = 0.88 * fade
+        ctx.lineWidth = 2.5
         ctx.strokeRect(pos.x - expand, pos.y - expand, pw + expand * 2, ph + expand * 2)
-        ctx.fillStyle = this.gridMode ? '#38BDF8' : '#1767DD'
+        ctx.fillStyle = this.gridMode ? '#0284C7' : '#1767DD'
         ctx.globalAlpha = 0.14 * fade
         ctx.fillRect(pos.x - 7, pos.y - 7, pw + 14, ph + 14)
         ctx.restore()

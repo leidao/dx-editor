@@ -1,21 +1,41 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 170" fill="none">
-  <rect width="320" height="170" fill="#0C1728"/>
-  <path d="M0 92 C95 104, 210 78, 320 90 L320 104 C210 92, 95 118, 0 106 Z" fill="#173A66" opacity="0.85"/>
-  <path d="M44 38 L124 38 L206 54 L274 44" stroke="#818CF8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M68 58 L124 38 L148 82 L222 76 L274 44" stroke="#E07460" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M148 82 L148 124 M222 76 L222 128" stroke="#F43F5E" stroke-width="3.6" stroke-linecap="round"/>
-  <path d="M274 44 L274 134" stroke="#A855F7" stroke-width="3.8" stroke-linecap="round"/>
-  <path d="M54 132 L148 124 L222 128 L274 134" stroke="#E07460" stroke-width="2.8" stroke-linecap="round"/>
-  <path d="M88 64 L112 64 M176 54 L204 54" stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round"/>
-  <circle cx="96" cy="48" r="3" fill="#FDE68A"/>
-  <circle cx="172" cy="48" r="3" fill="#E0E7FF"/>
-  <circle cx="148" cy="102" r="3" fill="#FECDD3"/>
-  <circle cx="274" cy="96" r="3.2" fill="#F3E8FF"/>
-  <circle cx="68" cy="58" r="6.5" fill="#F59E0B" stroke="#FEF3C7" stroke-width="1.6"/>
-  <circle cx="186" cy="138" r="6.5" fill="#F59E0B" stroke="#FEF3C7" stroke-width="1.6"/>
-  <polygon points="124,29 133,38 124,47 115,38" fill="#06B6D4" stroke="#CFFAFE" stroke-width="1.5"/>
-  <polygon points="222,119 231,128 222,137 213,128" fill="#06B6D4" stroke="#CFFAFE" stroke-width="1.5"/>
-  <circle cx="274" cy="44" r="6" fill="#4B6B94" stroke="#E0E7FF" stroke-width="1.8"/>
-  <circle cx="148" cy="124" r="5.5" fill="#4B6B94" stroke="#FECDD3" stroke-width="1.6"/>
-  <rect x="44" y="126" width="16" height="11" rx="2.5" fill="#EF4444" stroke="#FEE2E2" stroke-width="1.4"/>
+  <rect x="16" y="8" width="288" height="154" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <!-- 长江水道 -->
+  <path d="M22 88 Q 105 80 165 87 T 298 83" stroke="#DBEAFE" stroke-width="16" stroke-linecap="round"/>
+  <path d="M22 88 Q 105 80 165 87 T 298 83" stroke="#93C5FD" stroke-width="5" stroke-linecap="round"/>
+  <!-- 220kV 退晕银蓝底网 -->
+  <g stroke="#CBD5E1" stroke-width="1.3">
+    <path d="M44 34 L88 28 L138 36 L192 26 L248 34 L276 54"/>
+    <path d="M44 34 L68 62 L116 58 L164 60 L216 56 L248 34"/>
+    <path d="M54 118 L96 114 L148 118 L206 112 L262 118"/>
+    <path d="M72 144 L124 140 L178 144 L236 138 L278 142"/>
+    <path d="M96 114 L124 140 M148 118 L178 144 M206 112 L236 138"/>
+  </g>
+  <!-- 500kV 珊瑚橙主干网 -->
+  <g stroke="#E05D44" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M68 62 L116 58 L164 60 L216 56 L264 62"/>
+    <path d="M88 28 L116 58 M192 26 L164 60 M248 34 L216 56"/>
+    <path d="M72 116 L124 116 L178 116 L236 114"/>
+    <path d="M124 116 L124 142 M178 116 L178 144"/>
+  </g>
+  <!-- 特高压交直流走廊 -->
+  <path d="M46 48 H254 V128 L224 144" stroke="#4F46E5" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M92 48 L120 34 M94 51 L122 37" stroke="#0284C7" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- 500kV 跨江中国红大动脉 -->
+  <g stroke="#DC2626" stroke-width="3.8" stroke-linecap="round">
+    <path d="M96 60 V114"/>
+    <path d="M164 60 V116"/>
+    <path d="M216 56 V114"/>
+  </g>
+  <!-- 换流站菱形与燃机琥珀金地标 -->
+  <polygon points="154,41 161,48 154,55 147,48" fill="#0891B2" stroke="#FFFFFF" stroke-width="1.6"/>
+  <polygon points="224,137 231,144 224,151 217,144" fill="#0891B2" stroke="#FFFFFF" stroke-width="1.6"/>
+  <g stroke="#FFFFFF" stroke-width="1.6">
+    <circle cx="68" cy="62" r="5.2" fill="#F59E0B"/>
+    <circle cx="138" cy="36" r="5.2" fill="#F59E0B"/>
+    <circle cx="124" cy="116" r="5.5" fill="#F59E0B"/>
+    <circle cx="196" cy="134" r="5.2" fill="#F59E0B"/>
+    <circle cx="248" cy="34" r="4.6" fill="#DC2626"/>
+    <circle cx="276" cy="54" r="4.4" fill="#0D9488"/>
+  </g>
 </svg>

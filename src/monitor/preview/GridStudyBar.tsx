@@ -117,12 +117,12 @@ export default function GridStudyBar({
           </button>
           <button
             type="button"
-            aria-pressed={theme === 'light'}
-            title={theme === 'dark' ? '切换至高对比亮色汇报主题' : '切换至深色调度大屏主题'}
+            aria-pressed={theme === 'dark'}
+            title={theme === 'light' ? '切换至深色夜间调度主题' : '切换至明亮清透白昼主题'}
             onClick={onToggleTheme}
           >
             <BulbOutlined aria-hidden />
-            <span>{theme === 'dark' ? '亮色' : '深色'}</span>
+            <span>{theme === 'light' ? '深色' : '亮色'}</span>
           </button>
         </div>
 

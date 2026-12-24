@@ -66,11 +66,12 @@ test('?mode=nodemap loads full 2500+ synthetic grid with dual canvas, zero edito
   await winterPeakTab.click()
   await expect(winterPeakTab).toHaveAttribute('aria-selected', 'true')
 
-  // 3. 切换明暗双主题
-  await page.getByRole('button', { name: '切换明暗主题' }).click()
+  // 3. 切换明暗双主题（默认清透白昼主题 is-light，一键可切深色与还原）
   await expect(page.locator('.dx-nodemap')).toHaveClass(/is-light/)
   await page.getByRole('button', { name: '切换明暗主题' }).click()
   await expect(page.locator('.dx-nodemap')).not.toHaveClass(/is-light/)
+  await page.getByRole('button', { name: '切换明暗主题' }).click()
+  await expect(page.locator('.dx-nodemap')).toHaveClass(/is-light/)
 
   // 4. Esc 退出一度聚焦并关闭详情抽屉
   await page.keyboard.press('Escape')
@@ -292,6 +293,8 @@ test('DX Editor「文件 → 打开示例」与「运行预览」及「运行查
   await runCardBtn.click()
   await expect(page.getByRole('dialog', { name: '运行预览' })).toBeVisible()
   await expect(page.getByRole('region', { name: '长洲电网运行工况' })).toBeVisible()
+  await page.getByRole('button', { name: '深色' }).click()
+  await expect(page.getByRole('button', { name: '亮色' })).toBeVisible()
   await page.getByRole('button', { name: '亮色' }).click()
   await expect(page.getByRole('button', { name: '深色' })).toBeVisible()
   await page.getByRole('button', { name: '返回选图' }).click()
