@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 190" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070C14"/>
+      <stop offset="0.55" stop-color="#0D192B"/>
+      <stop offset="1" stop-color="#060B12"/>
+    </linearGradient>
+    <linearGradient id="deck" x1="0.15" y1="0.1" x2="0.85" y2="0.9">
+      <stop offset="0" stop-color="#172A46"/>
+      <stop offset="1" stop-color="#0B1526"/>
+    </linearGradient>
+    <linearGradient id="liq" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#052C44"/>
+      <stop offset="0.35" stop-color="#38BDF8"/>
+      <stop offset="0.72" stop-color="#0284C7"/>
+      <stop offset="1" stop-color="#041E30"/>
+    </linearGradient>
+    <linearGradient id="area1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="360" height="190" rx="8" fill="url(#bg)"/>
+  <!-- 顶部金属斜切冠冕 -->
+  <polygon points="10,8 350,8 345,22 15,22" fill="#0F1E34" stroke="#24466E" stroke-width="0.9"/>
+  <polygon points="122,7 238,7 232,22 128,22" fill="#172E4D" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1"/>
+  <rect x="145" y="13" width="70" height="3" rx="1.5" fill="#E2E8F0"/>
+
+  <!-- 左侧玻璃金属 HUD 趋势与能耗卡 -->
+  <rect x="10" y="28" width="78" height="52" rx="2" fill="#0B1526" stroke="#1E3A5F" stroke-width="0.9"/>
+  <path d="M16 68 Q30 50 44 58 T72 44 L82 47 V73 H16 Z" fill="url(#area1)"/>
+  <path d="M16 68 Q30 50 44 58 T72 44 L82 47" stroke="#38BDF8" stroke-width="1.6" fill="none"/>
+  <circle cx="82" cy="47" r="2.2" fill="#E0F2FE"/>
+
+  <rect x="10" y="85" width="78" height="46" rx="2" fill="#0B1526" stroke="#1E3A5F" stroke-width="0.9"/>
+  <rect x="16" y="95" width="52" height="4" rx="1.5" fill="#22D3EE"/>
+  <rect x="16" y="106" width="62" height="4" rx="1.5" fill="#60A5FA"/>
+  <rect x="16" y="117" width="44" height="4" rx="1.5" fill="#E8955B"/>
+
+  <rect x="10" y="136" width="78" height="44" rx="2" fill="#0B1526" stroke="#1E3A5F" stroke-width="0.9"/>
+  <path d="M16 168 Q34 154 52 161 T82 148" stroke="#E8955B" stroke-width="1.5" fill="none"/>
+
+  <!-- 右侧 2.5D 等轴测厚地台工业沙盘 -->
+  <polygon points="222,36 346,98 220,174 96,108" fill="url(#deck)" stroke="#2E5682" stroke-width="1.1"/>
+  <polygon points="96,108 220,174 220,181 96,115" fill="#0C172B" stroke="#1E3B5E" stroke-width="0.8"/>
+  <polygon points="220,174 346,98 346,105 220,181" fill="#070E1A" stroke="#142842" stroke-width="0.8"/>
+
+  <!-- 架空冷热立体管道与地台落影 -->
+  <polyline points="124,96 164,76 202,94" stroke="#02050B" stroke-opacity="0.5" stroke-width="4" stroke-linecap="round"/>
+  <polyline points="124,90 164,70 202,88" stroke="#C45832" stroke-width="3.4" stroke-linecap="round"/>
+  <polyline points="124,90 164,70 202,88" stroke="#FFEDD5" stroke-width="1.1" stroke-dasharray="3 6"/>
+
+  <polyline points="218,95 268,120 314,96" stroke="#02050B" stroke-opacity="0.5" stroke-width="4" stroke-linecap="round"/>
+  <polyline points="218,89 268,114 314,90" stroke="#1382A6" stroke-width="3.4" stroke-linecap="round"/>
+  <polyline points="218,89 268,114 314,90" stroke="#E0F2FE" stroke-width="1.1" stroke-dasharray="3 6"/>
+
+  <!-- 2.5D 三面着色板式换热机组撬块 -->
+  <polygon points="204,98 232,111 204,124 176,111" fill="#25364D" stroke="#5B7DA6" stroke-width="0.8"/>
+  <polygon points="186,62 204,70 204,114 186,106" fill="#2B486B" stroke="#7DD3FC" stroke-width="0.9"/>
+  <polygon points="204,70 222,62 222,106 204,114" fill="#182C45" stroke="#52749C" stroke-width="0.9"/>
+  <polygon points="186,62 204,54 222,62 204,70" fill="#5B82AB" stroke="#BAE6FD" stroke-width="0.9"/>
+
+  <!-- 2.5D 卧式电机离心泵撬块 -->
+  <polygon points="274,108 302,120 274,133 246,120" fill="#25364D" stroke="#5B7DA6" stroke-width="0.8"/>
+  <circle cx="268" cy="113" r="9" fill="#1E4B73" stroke="#7DD3FC" stroke-width="1"/>
+  <path d="M268 107 V119 M262 113 H274" stroke="#BAE6FD" stroke-width="1.3"/>
+  <rect x="276" y="103" width="15" height="11" rx="3" transform="rotate(-22 276 103)" fill="#355980" stroke="#7BA4CC" stroke-width="0.8"/>
+
+  <!-- 2.5D 透明玻璃圆柱立体动态液位罐 -->
+  <ellipse cx="182" cy="154" rx="24" ry="7" fill="#162840" stroke="#5B82AB" stroke-width="1"/>
+  <path d="M161 124 V152 A21 6 0 0 0 203 152 V124 Z" fill="url(#liq)"/>
+  <ellipse cx="182" cy="124" rx="21" ry="6" fill="#38BDF8" stroke="#E0F2FE" stroke-width="1"/>
+  <path d="M161 100 V152 A21 6 0 0 0 203 152 V100" stroke="#BAE6FD" stroke-opacity="0.78" stroke-width="1.2"/>
+  <ellipse cx="182" cy="100" rx="21" ry="6" fill="#3E5C80" fill-opacity="0.85" stroke="#BAE6FD" stroke-width="1"/>
+
+  <!-- 空间垂直引线悬浮标牌 -->
+  <polyline points="204,54 204,36 212,36" stroke="#38BDF8" stroke-opacity="0.7" stroke-width="0.9"/>
+  <circle cx="204" cy="54" r="2" fill="#E0F2FE"/>
+  <rect x="212" y="28" width="56" height="17" rx="2" fill="#091322" stroke="#2A527F" stroke-width="0.9"/>
+  <rect x="212" y="29" width="2" height="15" fill="#38BDF8"/>
+  <rect x="218" y="34" width="26" height="2.2" rx="1" fill="#859BB5"/>
+  <rect x="248" y="34" width="14" height="2.4" rx="1" fill="#7DD3FC"/>
+</svg>
