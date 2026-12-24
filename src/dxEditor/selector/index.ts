@@ -165,18 +165,21 @@ export default class Selector {
         this.editor.dispatchEvent(EditorEvent.HOVER, new EditorEvent('hover', { target: find, origin: event }))
       } else {
         if (this.hoverTarget) {
-          // 离开之前的元素
-          this.editor.dispatchEvent(EditorEvent.HOVER, new EditorEvent('hoverLeave', { target: this.hoverTarget, origin: event }))
+          const prev = this.hoverTarget
           this.hoverTarget = null
+          this.editor.dispatchEvent(EditorEvent.HOVER, new EditorEvent('hoverLeave', { target: prev, origin: event }))
         }
         // 进入新的元素
-        this.editor.dispatchEvent(EditorEvent.HOVER, new EditorEvent('hoverEnter', { target: find, origin: event }))
         this.hoverTarget = find
+        this.editor.dispatchEvent(EditorEvent.HOVER, new EditorEvent('hoverEnter', { target: find, origin: event }))
+        this.editor.sky?.render()
       }
     } else if (this.hoverTarget) {
       // 离开之前的元素
-      this.editor.dispatchEvent(EditorEvent.HOVER, new EditorEvent('hoverLeave', { target: this.hoverTarget, origin: event }))
+      const prev = this.hoverTarget
       this.hoverTarget = null
+      this.editor.dispatchEvent(EditorEvent.HOVER, new EditorEvent('hoverLeave', { target: prev, origin: event }))
+      this.editor.sky?.render()
     }
   }
 

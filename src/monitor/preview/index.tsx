@@ -29,6 +29,7 @@ import type { PreviewSelection } from './targets'
 import GridStudyBar from './GridStudyBar'
 import GridOverlay from './GridOverlay'
 import Telemetry from './Telemetry'
+import { readingLabel } from './readout'
 import { Alarms, Sources } from './Events'
 import RecordExport from './RecordExport'
 import TagSearchDialog from '../TagSearchDialog'
@@ -244,6 +245,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const handleHeatScenarioChange = useCallback((next: HeatScenarioKey) => {
     setHeatScenario(next)
     runtime.setSimulation(heatStationSampler(next), true)
+    runtime.prewarmHistory(36, 900)
   }, [runtime])
 
   const handleHeatDimensionChange = useCallback((next: HeatViewDimension) => {
@@ -266,18 +268,19 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       setZoom,
       setLocation,
       sessionRouting,
-      gridMap ? setHoverInfo : undefined,
-      gridMap ? setCoLocated : undefined,
+      setHoverInfo,
+      setCoLocated,
       handleCanvasControlAction
     )
     board.current = viewport
     runtime.start()
+    if (heatStation) runtime.prewarmHistory(36, 900)
     return () => {
       viewport.destroy()
       board.current = undefined
       runtime.stop()
     }
-  }, [runtime, drawing, select, sessionRouting, gridMap, handleCanvasControlAction])
+  }, [runtime, drawing, select, sessionRouting, heatStation, handleCanvasControlAction])
 
   useEffect(() => {
     if (!gridMap || !gridMeta || !board.current) return
@@ -350,6 +353,39 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   }, [onExit, runtime, searchOpen, gridMap, batchFocus, selection.entityId, clear])
 
   const mapBackground = gridMap ? (gridTheme === 'light' ? '#EDF2F7' : '#111D2E') : project.background
+  const isDarkMap = useMemo(() => {
+    const hex = (mapBackground || '').trim().replace(/^#/, '')
+    const full = hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex
+    if (!/^[0-9a-fA-F]{6}$/.test(full)) return false
+    const r = parseInt(full.slice(0, 2), 16)
+    const g = parseInt(full.slice(2, 4), 16)
+    const b = parseInt(full.slice(4, 6), 16)
+    return (0.299 * r + 0.587 * g + 0.114 * b) < 110
+  }, [mapBackground])
+
+  const genericHoverSummary = useMemo(() => {
+    if (gridMap || !hoverInfo) return undefined
+    const entity = project.entities.find(e => e.id === hoverInfo.entityId)
+    const entityPoints = project.points.filter(p => p.entityId === hoverInfo.entityId)
+    const primaryPoint = hoverInfo.pointId
+      ? project.points.find(p => p.id === hoverInfo.pointId)
+      : entityPoints[0]
+    const secondaryPoint = entityPoints.find(p => p.id !== primaryPoint?.id)
+    const read = (pt?: typeof primaryPoint) => {
+      if (!pt) return undefined
+      const val = readingLabel(pt, live.samples[pt.id])
+      return val ? { name: pt.name, val } : undefined
+    }
+    const r1 = read(primaryPoint)
+    const r2 = read(secondaryPoint)
+    return {
+      title: entity?.name || hoverInfo.objectName,
+      badge: entity?.code || entity?.kind || hoverInfo.kind,
+      sub: [entity?.location, entity?.voltage && entity.voltage !== '—' ? entity.voltage : ''].filter(Boolean).join(' · '),
+      readings: [r1, r2].filter((x): x is { name: string; val: string } => Boolean(x))
+    }
+  }, [gridMap, hoverInfo, project.entities, project.points, live.samples])
+
   const panel = { project, live, runtime, locate, labels }
   return <div className="dx-run" role="dialog" aria-modal="true" aria-label="运行预览">
     <header className="dx-run-header">
@@ -456,6 +492,39 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           />
         )}
         <div className="dx-run-canvas" ref={canvas} aria-label="只读单线图" />
+        {!gridMap && hoverInfo && genericHoverSummary && (() => {
+          const rightBound = hoverInfo.mapRight ?? window.innerWidth
+          const bottomBound = hoverInfo.mapBottom ?? window.innerHeight
+          const tooltipW = 224
+          const preferLeft = hoverInfo.clientX + 16 + tooltipW > rightBound - 12
+          const left = preferLeft
+            ? Math.max(12, hoverInfo.clientX - tooltipW - 14)
+            : Math.max(12, hoverInfo.clientX + 14)
+          const top = Math.min(bottomBound - 92, Math.max(66, hoverInfo.clientY - 14))
+          return (
+            <div
+              className={`dx-grid-tooltip${isDarkMap ? ' is-dark' : ''}`}
+              aria-hidden="true"
+              style={{ left, top }}
+            >
+              <div className="dx-grid-tooltip-head">
+                <strong>{genericHoverSummary.title}</strong>
+                <span>{genericHoverSummary.badge}</span>
+              </div>
+              {genericHoverSummary.sub && (
+                <div className="dx-grid-tooltip-meta">
+                  <span>{genericHoverSummary.sub}</span>
+                </div>
+              )}
+              {genericHoverSummary.readings.map(item => (
+                <div key={item.name} className="dx-grid-tooltip-meta">
+                  <span>{item.name}</span>
+                  <b>{item.val}</b>
+                </div>
+              ))}
+            </div>
+          )
+        })()}
         {!drawing.children.length && <div className="dx-empty-map">图纸为空，请返回编辑添加图元。</div>}
         <div className="dx-map-tools">
           {!gridMap && location && targetLabel && <nav className="dx-map-location" aria-label="关联图形">

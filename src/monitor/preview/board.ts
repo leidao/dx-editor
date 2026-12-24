@@ -31,6 +31,17 @@ export type CoLocatedState = {
   activeIndex: number
 }
 
+function isDarkHex(color?: string): boolean {
+  if (typeof color !== 'string') return false
+  const hex = color.trim().replace(/^#/, '')
+  const full = hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return false
+  const r = parseInt(full.slice(0, 2), 16)
+  const g = parseInt(full.slice(2, 4), 16)
+  const b = parseInt(full.slice(4, 6), 16)
+  return (0.299 * r + 0.587 * g + 0.114 * b) < 110
+}
+
 /** One preview = one scene + camera. It has no EditorView, keyboard commands,
  * history, storage or editing controls. */
 export class MonitorBoard extends Scene {
@@ -59,6 +70,7 @@ export class MonitorBoard extends Scene {
 
   // 大规模节点地图增强状态（按需启用，对常规变电站单线图零开销）
   private gridMode = false
+  private darkSurface = false
   private gridThemeMode: 'dark' | 'light' = 'light'
   private labelsEnabled = true
   private full220Flow = false
@@ -85,6 +97,7 @@ export class MonitorBoard extends Scene {
     private onControlAction?: (pointId: string, mode: 'on' | 'off' | 'toggle') => void
   ) {
     super({ container })
+    this.darkSurface = isDarkHex(drawing.project.background)
     this.controls = new OrbitControler(this, { minZoom: 0.04, maxZoom: 16, zoomSpeed: 3 })
     this.controls.addEventListener(OrbitEvent.CHANGE, () => {
       if (this.gridMode) this.clampGridCamera()
@@ -891,13 +904,15 @@ export class MonitorBoard extends Scene {
         this.container.style.cursor = target ? 'pointer' : 'grab'
         const sel = target ? this.targets.selection(target) : undefined
         const nextHoverId = sel?.entityId ?? ''
-        if (this.gridMode && (nextHoverId !== this.hoveredEntityId || target !== this.hoveredNode)) {
+        if (nextHoverId !== this.hoveredEntityId || target !== this.hoveredNode) {
           this.hoveredEntityId = nextHoverId
           this.hoveredNode = target
-          if (this.focusEntities) this.applyFocusAlpha()
-          this.syncFlowSuppression()
-          this.updateLabelLod()
-          this.syncAnimationLoop()
+          if (this.gridMode) {
+            if (this.focusEntities) this.applyFocusAlpha()
+            this.syncFlowSuppression()
+            this.updateLabelLod()
+            this.syncAnimationLoop()
+          }
           this.render()
         }
         if (this.onHover) {
@@ -949,8 +964,8 @@ export class MonitorBoard extends Scene {
         if (this.focusEntities) this.applyFocusAlpha()
         this.syncFlowSuppression()
         this.updateLabelLod()
-        this.render()
       }
+      this.render()
     }
     this.onHover?.(undefined)
   }
@@ -1445,33 +1460,271 @@ export class MonitorBoard extends Scene {
       ctx.restore()
       return
     }
-    const target = this.pointed && visibleBounds(this.pointed)
-    if (target) {
-      const { minX, minY, width, height } = target
-      const pos = this.getPageByWorld(minX, minY)
-      const pw = width * this.camera.zoom
-      const ph = height * this.camera.zoom
-      ctx.strokeStyle = '#1767DD'
-      ctx.setLineDash([5, 3])
-      ctx.lineWidth = 1.5
-      ctx.strokeRect(pos.x - 7, pos.y - 7, pw + 14, ph + 14)
+    this.paintMonitorHighlight(ctx)
+    ctx.restore()
+  }
 
-      const remaining = this.pulseUntil - performance.now()
-      if (remaining > 0) {
-        const progress = Math.min(1, Math.max(0, 1 - remaining / 1600))
-        const fade = 1 - progress * progress
-        const expand = 10 + progress * 16
+  private isIso25DNode(node: Object2D): boolean {
+    if (node.uuid.startsWith('25d-')) return true
+    for (let cur: Object2D | undefined = node.parent; cur; cur = cur.parent) {
+      if (cur.uuid === 'heat-view-25d') return true
+    }
+    return false
+  }
+
+  /**
+   * 通用监控预览克制悬停与选中渲染（延续节点地图的低干扰美学，自动适配深色大屏与浅色变电单线图）：
+   * - 管线/导线（Line）：沿真实折线路径微提线宽与对比衬边，绝不套突兀的矩形大虚线框；
+   * - 2.5D 轴测立体设备：在设备底座贴地绘制 30° 等轴测菱形取景脚印与四角折角，不套平面正交方框；
+   * - 2D 设备与卡片：外缘绘制精密四角 L 型取景折角 + 极细参考边，绝不涂抹图元内部色彩像素。
+   */
+  private paintMonitorHighlight(ctx: CanvasRenderingContext2D) {
+    const zoom = this.camera.zoom
+    const isDark = this.darkSurface
+
+    const drawCornerBrackets = (x: number, y: number, w: number, h: number, arm: number) => {
+      ctx.beginPath()
+      // 左上
+      ctx.moveTo(x, y + arm)
+      ctx.lineTo(x, y)
+      ctx.lineTo(x + arm, y)
+      // 右上
+      ctx.moveTo(x + w - arm, y)
+      ctx.lineTo(x + w, y)
+      ctx.lineTo(x + w, y + arm)
+      // 右下
+      ctx.moveTo(x + w, y + h - arm)
+      ctx.lineTo(x + w, y + h)
+      ctx.lineTo(x + w - arm, y + h)
+      // 左下
+      ctx.moveTo(x + arm, y + h)
+      ctx.lineTo(x, y + h)
+      ctx.lineTo(x, y + h - arm)
+      ctx.stroke()
+    }
+
+    const drawIsoFootprint = (
+      cx: number,
+      baseY: number,
+      rx: number,
+      ry: number,
+      mode: 'hover' | 'select',
+      pulseProgress: number
+    ) => {
+      const top = { x: cx, y: baseY - ry }
+      const right = { x: cx + rx, y: baseY }
+      const bottom = { x: cx, y: baseY + ry }
+      const left = { x: cx - rx, y: baseY }
+
+      ctx.save()
+      if (mode === 'hover') {
+        ctx.fillStyle = isDark ? 'rgba(125, 211, 252, 0.09)' : 'rgba(51, 65, 85, 0.07)'
+        ctx.strokeStyle = isDark ? 'rgba(148, 197, 245, 0.52)' : 'rgba(71, 85, 105, 0.48)'
+        ctx.lineWidth = 1.25
+        ctx.setLineDash([4, 3])
+        ctx.beginPath()
+        ctx.moveTo(top.x, top.y)
+        ctx.lineTo(right.x, right.y)
+        ctx.lineTo(bottom.x, bottom.y)
+        ctx.lineTo(left.x, left.y)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+        ctx.restore()
+        return
+      }
+
+      // 2.5D 选中态：贴地等轴测细虚线框 + 四顶点精密 L 型折角 + 衰减扩散菱形波
+      ctx.strokeStyle = isDark ? 'rgba(148, 197, 245, 0.28)' : 'rgba(51, 65, 85, 0.26)'
+      ctx.lineWidth = 1
+      ctx.setLineDash([3, 3])
+      ctx.beginPath()
+      ctx.moveTo(top.x, top.y)
+      ctx.lineTo(right.x, right.y)
+      ctx.lineTo(bottom.x, bottom.y)
+      ctx.lineTo(left.x, left.y)
+      ctx.closePath()
+      ctx.stroke()
+
+      ctx.setLineDash([])
+      const t = 0.24
+      const lerp = (a: { x: number; y: number }, b: { x: number; y: number }, k: number) => ({
+        x: a.x + (b.x - a.x) * k,
+        y: a.y + (b.y - a.y) * k
+      })
+      const corners: Array<[{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }]> = [
+        [lerp(top, left, t), top, lerp(top, right, t)],
+        [lerp(right, top, t), right, lerp(right, bottom, t)],
+        [lerp(bottom, right, t), bottom, lerp(bottom, left, t)],
+        [lerp(left, bottom, t), left, lerp(left, top, t)]
+      ]
+
+      for (const pass of ['back', 'front'] as const) {
+        ctx.strokeStyle =
+          pass === 'back'
+            ? isDark ? 'rgba(4, 10, 20, 0.85)' : 'rgba(255, 255, 255, 0.92)'
+            : isDark ? '#BAE6FD' : '#334155'
+        ctx.lineWidth = pass === 'back' ? 3 : 1.75
+        ctx.beginPath()
+        for (const [p1, apex, p2] of corners) {
+          ctx.moveTo(p1.x, p1.y)
+          ctx.lineTo(apex.x, apex.y)
+          ctx.lineTo(p2.x, p2.y)
+        }
+        ctx.stroke()
+      }
+
+      if (pulseProgress >= 0) {
+        const fade = 1 - pulseProgress * pulseProgress
+        const scale = 1 + 0.22 * pulseProgress
+        ctx.globalAlpha = 0.36 * fade
+        ctx.strokeStyle = isDark ? '#7DD3FC' : '#475569'
+        ctx.lineWidth = 1.35
+        ctx.beginPath()
+        ctx.moveTo(cx, baseY - ry * scale)
+        ctx.lineTo(cx + rx * scale, baseY)
+        ctx.lineTo(cx, baseY + ry * scale)
+        ctx.lineTo(cx - rx * scale, baseY)
+        ctx.closePath()
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+
+    // 1. 悬停态微反馈
+    const hovered = this.hoveredNode
+    if (hovered && hovered !== this.pointed && shown(hovered)) {
+      ctx.save()
+      ctx.setLineDash([])
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      if (hovered instanceof Line) {
+        const pts = this.getLinePagePoints(hovered)
+        const basePx = Math.max(1.8, Number(hovered.style.lineWidth ?? 2.4) * zoom)
+        const rawStroke = typeof hovered.style.strokeStyle === 'string' ? hovered.style.strokeStyle : '#64748B'
+        ctx.strokeStyle = isDark ? 'rgba(186, 230, 253, 0.38)' : 'rgba(15, 23, 42, 0.18)'
+        ctx.lineWidth = Math.min(14, basePx + 3.2)
+        this.strokePagePolyline(ctx, pts)
+
+        ctx.strokeStyle = rawStroke
+        ctx.lineWidth = Math.min(11, basePx + 0.8)
+        this.strokePagePolyline(ctx, pts)
+      } else {
+        const hb = visibleBounds(hovered)
+        if (hb) {
+          const pMin = this.getPageByWorld(hb.minX, hb.minY)
+          const pw = hb.width * zoom
+          const ph = hb.height * zoom
+          if (this.isIso25DNode(hovered)) {
+            const rx = Math.max(18, pw * 0.56)
+            const ry = Math.max(10, rx * 0.52)
+            drawIsoFootprint(pMin.x + pw / 2, pMin.y + ph - Math.min(14, ph * 0.14), rx, ry, 'hover', -1)
+          } else {
+            const pad = 3.5
+            ctx.strokeStyle = isDark ? 'rgba(148, 197, 245, 0.50)' : 'rgba(71, 85, 105, 0.46)'
+            ctx.lineWidth = 1.2
+            ctx.beginPath()
+            ctx.roundRect(pMin.x - pad, pMin.y - pad, pw + pad * 2, ph + pad * 2, 5)
+            ctx.stroke()
+          }
+        }
+      }
+      ctx.restore()
+    }
+
+    // 2. 选中态克制取景反馈
+    const selected = this.pointed
+    const target = selected && visibleBounds(selected)
+    if (!selected || !target) return
+
+    const remaining = this.pulseUntil - performance.now()
+    const pulseProgress = remaining > 0 ? Math.min(1, Math.max(0, 1 - remaining / 1100)) : -1
+    const pulseFade = pulseProgress >= 0 ? 1 - pulseProgress * pulseProgress : 0
+    const primaryAccent = isDark ? '#BAE6FD' : '#334155'
+    const backingColor = isDark ? 'rgba(4, 10, 20, 0.88)' : 'rgba(255, 255, 255, 0.94)'
+
+    ctx.save()
+    ctx.setLineDash([])
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+
+    if (selected instanceof Line) {
+      const pts = this.getLinePagePoints(selected)
+      const basePx = Math.max(2, Number(selected.style.lineWidth ?? 2.6) * zoom)
+      const rawStroke = typeof selected.style.strokeStyle === 'string' ? selected.style.strokeStyle : primaryAccent
+      const corePx = Math.min(12, Math.max(3, basePx + 0.85))
+
+      if (pulseFade > 0) {
         ctx.save()
-        ctx.setLineDash([])
-        ctx.strokeStyle = '#00A896'
-        ctx.globalAlpha = 0.88 * fade
-        ctx.lineWidth = 2.5
-        ctx.strokeRect(pos.x - expand, pos.y - expand, pw + expand * 2, ph + expand * 2)
-        ctx.fillStyle = '#1767DD'
-        ctx.globalAlpha = 0.14 * fade
-        ctx.fillRect(pos.x - 7, pos.y - 7, pw + 14, ph + 14)
+        ctx.globalAlpha = 0.26 * pulseFade
+        ctx.strokeStyle = primaryAccent
+        ctx.lineWidth = corePx + 4 + pulseProgress * 8
+        this.strokePagePolyline(ctx, pts)
         ctx.restore()
       }
+
+      ctx.strokeStyle = backingColor
+      ctx.lineWidth = corePx + 2.6
+      this.strokePagePolyline(ctx, pts)
+
+      ctx.strokeStyle = rawStroke
+      ctx.lineWidth = corePx
+      this.strokePagePolyline(ctx, pts)
+
+      if (pts.length >= 2) {
+        for (const endPt of [pts[0], pts[pts.length - 1]]) {
+          ctx.fillStyle = isDark ? '#0B1526' : '#FFFFFF'
+          ctx.strokeStyle = primaryAccent
+          ctx.lineWidth = 1.65
+          ctx.beginPath()
+          ctx.arc(endPt.x, endPt.y, 3.2, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+        }
+      }
+      ctx.restore()
+      return
+    }
+
+    const pos = this.getPageByWorld(target.minX, target.minY)
+    const pw = target.width * zoom
+    const ph = target.height * zoom
+
+    if (this.isIso25DNode(selected)) {
+      const rx = Math.max(20, pw * 0.58)
+      const ry = Math.max(11, rx * 0.52)
+      drawIsoFootprint(pos.x + pw / 2, pos.y + ph - Math.min(14, ph * 0.14), rx, ry, 'select', pulseProgress)
+      ctx.restore()
+      return
+    }
+
+    const pad = 4.5
+    const bx = pos.x - pad
+    const by = pos.y - pad
+    const bw = pw + pad * 2
+    const bh = ph + pad * 2
+    const arm = Math.min(10, Math.max(4.5, Math.min(bw, bh) * 0.26))
+
+    ctx.strokeStyle = isDark ? 'rgba(148, 197, 245, 0.22)' : 'rgba(51, 65, 85, 0.20)'
+    ctx.lineWidth = 1
+    ctx.setLineDash([3, 3])
+    ctx.strokeRect(bx, by, bw, bh)
+
+    ctx.setLineDash([])
+    ctx.strokeStyle = backingColor
+    ctx.lineWidth = 3
+    drawCornerBrackets(bx, by, bw, bh, arm)
+
+    ctx.strokeStyle = primaryAccent
+    ctx.lineWidth = 1.7
+    drawCornerBrackets(bx, by, bw, bh, arm)
+
+    if (pulseFade > 0) {
+      const exp = 4 + pulseProgress * 10
+      ctx.globalAlpha = 0.36 * pulseFade
+      ctx.strokeStyle = primaryAccent
+      ctx.lineWidth = 1.35
+      drawCornerBrackets(bx - exp, by - exp, bw + exp * 2, bh + exp * 2, arm + 2)
     }
     ctx.restore()
   }

@@ -107,30 +107,48 @@ export class LocateHighlightLayer extends Object2D {
     const ry = top - (height - Math.abs(bottomRight.y - topLeft.y)) / 2
 
     const fade = 1 - progress * progress
-    const expand = 6 + progress * 14
+    const expand = 5 + progress * 11
+    const pad = 4
+    const bx = rx - pad
+    const by = ry - pad
+    const bw = width + pad * 2
+    const bh = height + pad * 2
+    const arm = Math.min(10, Math.max(5, Math.min(bw, bh) * 0.26))
+
+    const drawBrackets = (x: number, y: number, w: number, h: number, a: number) => {
+      ctx.beginPath()
+      ctx.moveTo(x, y + a); ctx.lineTo(x, y); ctx.lineTo(x + a, y)
+      ctx.moveTo(x + w - a, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + a)
+      ctx.moveTo(x + w, y + h - a); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - a, y + h)
+      ctx.moveTo(x + a, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - a)
+      ctx.stroke()
+    }
 
     ctx.save()
-    // 外圈扩散高亮环
-    ctx.strokeStyle = '#1767DD'
-    ctx.globalAlpha = 0.72 * fade
-    ctx.lineWidth = 2.5
+    // 外层低饱和衰减波纹角标
     ctx.setLineDash([])
-    ctx.strokeRect(rx - expand, ry - expand, width + expand * 2, height + expand * 2)
+    ctx.strokeStyle = '#64748B'
+    ctx.globalAlpha = 0.42 * fade
+    ctx.lineWidth = 1.4
+    drawBrackets(bx - expand, by - expand, bw + expand * 2, bh + expand * 2, arm + 2)
 
-    // 贴合目标的亮青/蓝色强调框与十字准星端点
-    ctx.strokeStyle = '#00A896'
-    ctx.globalAlpha = 0.92 * fade
-    ctx.lineWidth = 2
-    ctx.strokeRect(rx - 4, ry - 4, width + 8, height + 8)
+    // 双层反差精密取景角标（适配深浅双色画布底色）
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'
+    ctx.globalAlpha = 0.88 * fade
+    ctx.lineWidth = 3.1
+    drawBrackets(bx, by, bw, bh, arm)
 
-    ctx.fillStyle = '#1767DD'
-    ctx.globalAlpha = 0.14 * fade
-    ctx.fillRect(rx - 4, ry - 4, width + 8, height + 8)
+    ctx.strokeStyle = '#334155'
+    ctx.globalAlpha = 0.94 * fade
+    ctx.lineWidth = 1.75
+    drawBrackets(bx, by, bw, bh, arm)
 
-    // 中心轻柔定位点（极小图元也清晰可辨）
-    ctx.globalAlpha = 0.55 * fade
+    // 中心轻柔定位环（极小图元也清晰可辨）
+    ctx.strokeStyle = '#475569'
+    ctx.globalAlpha = 0.36 * fade
+    ctx.lineWidth = 1.2
     ctx.beginPath()
-    ctx.arc(cx, cy, Math.max(8, Math.min(28, Math.hypot(width, height) * 0.25)) + progress * 8, 0, Math.PI * 2)
+    ctx.arc(cx, cy, Math.max(7, Math.min(24, Math.hypot(width, height) * 0.24)) + progress * 7, 0, Math.PI * 2)
     ctx.stroke()
     ctx.restore()
   }

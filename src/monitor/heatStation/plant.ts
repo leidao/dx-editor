@@ -45,7 +45,7 @@ export function isHeatStation(project: Project): boolean {
 
 export function heatStationProject(): Project {
   const project = emptyProject('长洲智慧换热站 · 2D / 2.5D 远程工艺组态')
-  project.background = '#071326'
+  project.background = '#070C14'
   project.description =
     '融合换热站远程监控大屏与透明视窗动态波浪液位罐工艺组态，支持画布直点启停 4 台水泵、手自动切换、实时趋势报表与 2D / 2.5D 视角一键无缝切换。'
   project.sources[0] = {
@@ -225,11 +225,20 @@ export function heatStationSampler(
     const hx1Heat = c1On ? Number((hx1Flow * (isPeak ? 0.27 : 0.228)).toFixed(1)) : 0
     const hx2Heat = c2On ? Number((hx2Flow * (isPeak ? 0.268 : 0.226)).toFixed(1)) : 0
 
-    const totalSecHeat = Number((hx1Heat + hx2Heat).toFixed(1))
-    const activeLines = (c1On ? 1 : 0) + (c2On ? 1 : 0)
-    const valveOpen = activeLines === 0 ? 8.0 : Number(((isPeak ? 91.5 : activeLines === 1 ? 48.0 : 65.2) + wave1 * 2.6).toFixed(1))
-    const priFlow = activeLines === 0 ? 0 : Number(((hx1Flow + hx2Flow) * 0.41 + wave2 * 1.1).toFixed(1))
-    const priHeat = activeLines === 0 ? 0 : Number((totalSecHeat * 1.05 + 0.4).toFixed(1))
+    const activeLinesCount = (c1On ? 1 : 0) + (c2On ? 1 : 0)
+    const totalSecHeat = Number(
+      Math.max(0, hx1Heat + hx2Heat + (activeLinesCount > 0 ? wave3 * 0.85 + Math.sin(t * 0.95) * 0.42 : 0)).toFixed(1)
+    )
+    const valveOpen =
+      activeLinesCount === 0
+        ? 8.0
+        : Number(((isPeak ? 91.5 : activeLinesCount === 1 ? 48.0 : 65.2) + wave1 * 2.6).toFixed(1))
+    const priFlow =
+      activeLinesCount === 0 ? 0 : Number(((hx1Flow + hx2Flow) * 0.41 + wave2 * 1.1).toFixed(1))
+    const priHeat =
+      activeLinesCount === 0
+        ? 0
+        : Number(Math.max(0, totalSecHeat * 1.05 + 0.5 + wave1 * 0.65).toFixed(1))
 
     // 水箱动态波浪液位：补水泵开启数量联动液位均值与波动
     const makeupCount = (m1On ? 1 : 0) + (m2On ? 1 : 0)
@@ -263,7 +272,7 @@ export function heatStationSampler(
       'pri-sup-p': Number(((isPeak ? 0.96 : 0.86) + wave1 * 0.018).toFixed(2)),
       'pri-sup-t': Number(((isPeak ? 121.4 : 108.5) + wave1 * 1.4).toFixed(1)),
       'pri-ret-p': Number((0.48 + wave2 * 0.015).toFixed(2)),
-      'pri-ret-t': Number(((activeLines === 0 ? 84.0 : isPeak ? 63.2 : 58.4) + wave2 * 0.9).toFixed(1)),
+      'pri-ret-t': Number(((activeLinesCount === 0 ? 84.0 : isPeak ? 63.2 : 58.4) + wave2 * 0.9).toFixed(1)),
 
       'hx1-sup-p': Number(((c1On ? 0.56 : 0.38) + wave1 * 0.012).toFixed(2)),
       'hx1-sup-t': Number(((c1On ? (isPeak ? 61.8 : 54.6) : 40.5) + wave1 * 0.9).toFixed(1)),

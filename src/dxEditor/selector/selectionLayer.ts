@@ -104,14 +104,65 @@ export class SelectionLayer extends Object2D {
     return { shape, index, cursor }
   }
 
+  private drawHoverPreview(ctx: CanvasRenderingContext2D, hovered: Object2D) {
+    const { sky } = this.editor
+    ctx.save()
+    ctx.setLineDash([])
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+
+    if (hovered instanceof Line) {
+      const matrix = sky.camera.pvMatrix.clone().multiply(hovered.worldMatrix)
+      const pt = new Vector2()
+      const pts: Vector2[] = []
+      hovered.forEachRenderPoint((x, y) => {
+        pt.set(x, y).applyMatrix3(matrix)
+        if (Number.isFinite(pt.x) && Number.isFinite(pt.y)) pts.push(pt.clone())
+      })
+      if (pts.length >= 2) {
+        const basePx = Math.max(1.8, Number(hovered.style.lineWidth ?? 2) * sky.camera.zoom)
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)'
+        ctx.lineWidth = Math.min(13, basePx + 3.4)
+        ctx.beginPath()
+        ctx.moveTo(pts[0].x, pts[0].y)
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y)
+        ctx.stroke()
+      }
+      ctx.restore()
+      return
+    }
+
+    const corners = this.corners(hovered)
+    if (corners.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
+      ctx.restore()
+      return
+    }
+    ctx.strokeStyle = 'rgba(100, 116, 139, 0.52)'
+    ctx.lineWidth = 1.15
+    ctx.setLineDash([4, 3])
+    ctx.beginPath()
+    for (const [index, p] of corners.entries()) {
+      const x = Math.round(p.x) + 0.5
+      const y = Math.round(p.y) + 0.5
+      if (index === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.closePath()
+    ctx.stroke()
+    ctx.restore()
+  }
+
   drawShape(ctx: CanvasRenderingContext2D) {
     if (!this.enabled) return
     const { selector } = this.editor
+    const hovered = selector.hoverTarget
+    if (hovered && !selector.dragging && hovered.visible && !selector.hasItem(hovered)) {
+      this.drawHoverPreview(ctx, hovered)
+    }
     const items = selector.list
     if (!items.length) return
     if (items.length === 1 && items[0] instanceof Line) return this.drawLineHandles(ctx, items[0])
-    const outline = (corners: Vector2[], handles: boolean) => {
-      if (corners.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return
+    const traceCorners = (corners: Vector2[]) => {
       ctx.beginPath()
       for (const [index, p] of corners.entries()) {
         const x = Math.round(p.x) + 0.5
@@ -120,31 +171,43 @@ export class SelectionLayer extends Object2D {
         else ctx.lineTo(x, y)
       }
       ctx.closePath()
+    }
+    const outline = (corners: Vector2[], handles: boolean, dualContrast = true) => {
+      if (corners.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return
+      if (dualContrast) {
+        ctx.save()
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)'
+        ctx.lineWidth = 2.6
+        traceCorners(corners)
+        ctx.stroke()
+        ctx.restore()
+      }
+      traceCorners(corners)
       ctx.stroke()
       if (handles) {
         for (const p of corners) {
           const x = Math.round(p.x) - 3.5
           const y = Math.round(p.y) - 3.5
-          ctx.fillRect(x, y, 8, 8)
-          ctx.strokeRect(x, y, 8, 8)
+          ctx.fillRect(x, y, 7, 7)
+          ctx.strokeRect(x, y, 7, 7)
         }
       }
     }
-    ctx.strokeStyle = '#1767DD'
+    ctx.strokeStyle = '#2563EB'
     ctx.fillStyle = '#FFFFFF'
-    ctx.lineWidth = 1.5
+    ctx.lineWidth = 1.35
     if (items.length === 1) {
       const item = items[0]
-      outline(this.corners(item), canResize(item))
+      outline(this.corners(item), canResize(item), true)
       return
     }
     ctx.lineWidth = 1
-    ctx.globalAlpha = 0.6
+    ctx.globalAlpha = 0.55
     for (const item of items) {
-      if (this.editor.tree.bounds.hit(item.bounds)) outline(this.corners(item), false)
+      if (this.editor.tree.bounds.hit(item.bounds)) outline(this.corners(item), false, false)
     }
     ctx.globalAlpha = 1
     ctx.setLineDash([5, 3])
-    outline(this.box(selector.element.bounds), false)
+    outline(this.box(selector.element.bounds), false, true)
   }
 }

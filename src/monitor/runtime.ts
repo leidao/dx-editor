@@ -253,6 +253,47 @@ export class MonitorRuntime {
     this.simulate(this.project.sources, this.project.points, resetManual ? {} : { ...this.snapshot.overrides }, this.io.now())
   }
 
+  /**
+   * 为本地仿真大屏预热历史趋势序列，使首屏打开或切换工况时实时曲线即呈现完整连续的工业波形，
+   * 不产生虚假历史告警，也不影响实时采样周期。
+   */
+  prewarmHistory(samplesCount = 36, stepMs = 900) {
+    if (!this.localOnly() || this.startedAt === undefined || !this.simulation || samplesCount <= 1) return
+    const now = this.io.now()
+    const overrides = this.snapshot.overrides
+    const history: RuntimeSnapshot['history'] = { ...this.snapshot.history }
+    const numPoints = this.project.points.filter(p => p.type === 'number')
+    if (!numPoints.length) return
+
+    for (const pt of numPoints) {
+      history[pt.id] = []
+    }
+    for (let i = samplesCount; i >= 1; i--) {
+      const elapsed = now - this.startedAt - i * stepMs
+      const ts = Math.max(1, now - i * stepMs)
+      const readings = this.simulation(elapsed, overrides)
+      for (const pt of numPoints) {
+        const forced = overrides[pt.id]
+        const raw = forced && forced.quality === 'good' && typeof forced.value === 'number'
+          ? forced.value
+          : readings[pt.id]
+        if (typeof raw === 'number' && Number.isFinite(raw)) {
+          history[pt.id].push({ value: raw, quality: 'good', ts })
+        }
+      }
+    }
+    for (const pt of numPoints) {
+      const cur = this.snapshot.samples[pt.id]
+      if (cur && cur.quality === 'good' && typeof cur.value === 'number') {
+        history[pt.id].push(cur)
+      }
+      if (history[pt.id].length > HISTORY_LIMIT) {
+        history[pt.id] = history[pt.id].slice(-HISTORY_LIMIT)
+      }
+    }
+    this.publish({ ...this.snapshot, history })
+  }
+
   private simulate(batch: SourceConfig[], points: Point[], overrides: RuntimeSnapshot['overrides'], now: number) {
     if (this.startedAt === undefined) return
     const elapsed = now - this.startedAt

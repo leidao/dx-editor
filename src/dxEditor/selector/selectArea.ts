@@ -2,8 +2,16 @@ import { Bounds, Rect, Vector2 } from "@/dxCanvas";
 import { EditorView } from "..";
 
 export class SelectArea {
-  fillArea = new Rect({ hittable: false, enableCamera: false, style: { fillStyle: '#4775fc', globalAlpha: 0.3 } })
-  strokeArea = new Rect({ hittable: false, enableCamera: false, style: { strokeStyle: '#4775fc' } })
+  fillArea = new Rect({
+    hittable: false,
+    enableCamera: false,
+    style: { fillStyle: '#3B82F6', globalAlpha: 0.18 }
+  })
+  strokeArea = new Rect({
+    hittable: false,
+    enableCamera: false,
+    style: { strokeStyle: '#3B82F6', lineWidth: 1.15, globalAlpha: 0.72 }
+  })
   bounds = new Bounds
   constructor(public editor: EditorView) { }
 
