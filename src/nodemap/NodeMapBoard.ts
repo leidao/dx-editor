@@ -209,8 +209,9 @@ export class NodeMapBoard extends Scene {
     this.spatial = new GridSpatialIndex(initialDataset)
     this.rebuildPathBatches()
 
-    this.controls = new OrbitControler(this, { minZoom: 0.1, maxZoom: 6.5, zoomSpeed: 2.8 })
+    this.controls = new OrbitControler(this, { minZoom: 0.1, maxZoom: 3.2, zoomSpeed: 2.8 })
     this.controls.addEventListener(OrbitEvent.CHANGE, () => {
+      this.clampCamera()
       this.callbacks.onZoomChange(this.camera.zoom)
       this.render()
       this.drawMotionFrame()
@@ -236,6 +237,72 @@ export class NodeMapBoard extends Scene {
     this.dpr = Math.min(2, this.dpr)
     super.setViewPort(width, height)
     if (this.motionCanvas) this.syncMotionCanvasSize()
+    if (this.controls && this.dataset) {
+      this.syncCameraLimits()
+      this.clampCamera()
+    }
+  }
+
+  private getPaddedBounds() {
+    const b = this.dataset.bounds
+    const padX = b.width * 0.055
+    const padY = b.height * 0.055
+    return {
+      minX: b.minX - padX,
+      minY: b.minY - padY,
+      maxX: b.maxX + padX,
+      maxY: b.maxY + padY
+    }
+  }
+
+  private syncCameraLimits() {
+    const { viewportWidth, viewportHeight } = this.viewPort
+    if (viewportWidth <= 20 || viewportHeight <= 20) return
+    const usableW = Math.max(200, viewportWidth - this.rightInsetPx)
+    const b = this.getPaddedBounds()
+    const fitZoom = Math.min(
+      Math.max(60, usableW - 48) / Math.max(100, b.maxX - b.minX),
+      Math.max(60, viewportHeight - 48) / Math.max(100, b.maxY - b.minY)
+    )
+    this.controls.minZoom = Math.max(0.08, Number((fitZoom * 0.85).toFixed(3)))
+    this.controls.maxZoom = 3.2
+    if (this.camera.zoom < this.controls.minZoom) this.camera.zoom = this.controls.minZoom
+    else if (this.camera.zoom > this.controls.maxZoom) this.camera.zoom = this.controls.maxZoom
+  }
+
+  private clampCameraPos(zoom: number, rawX: number, rawY: number): { x: number; y: number } {
+    const { viewportWidth, viewportHeight } = this.viewPort
+    if (viewportWidth <= 20 || viewportHeight <= 20) return { x: rawX, y: rawY }
+    const usableW = Math.max(200, viewportWidth - this.rightInsetPx)
+    const b = this.getPaddedBounds()
+    const scaledW = (b.maxX - b.minX) * zoom
+    const scaledH = (b.maxY - b.minY) * zoom
+    const keepX = Math.min(scaledW * 0.86, usableW * 0.48)
+    const keepY = Math.min(scaledH * 0.86, viewportHeight * 0.48)
+
+    const minCamX = b.minX * zoom - (usableW - keepX)
+    const maxCamX = b.maxX * zoom - keepX
+    const minCamY = b.minY * zoom - (viewportHeight - keepY)
+    const maxCamY = b.maxY * zoom - keepY
+
+    const x = minCamX <= maxCamX ? Math.max(minCamX, Math.min(maxCamX, rawX)) : (minCamX + maxCamX) / 2
+    const y = minCamY <= maxCamY ? Math.max(minCamY, Math.min(maxCamY, rawY)) : (minCamY + maxCamY) / 2
+    return { x, y }
+  }
+
+  private clampCamera() {
+    const clampedZoom = Math.max(this.controls.minZoom, Math.min(this.controls.maxZoom, this.camera.zoom))
+    if (clampedZoom !== this.camera.zoom) this.camera.zoom = clampedZoom
+    const rawX = this.camera.position.x
+    const rawY = this.camera.position.y
+    const { x, y } = this.clampCameraPos(this.camera.zoom, rawX, rawY)
+    if (x !== rawX || y !== rawY) {
+      this.camera.position.set(x, y)
+      if (this.controls.panning) {
+        this.controls.stage.cameraPosition.x += x - rawX
+        this.controls.stage.cameraPosition.y += y - rawY
+      }
+    }
   }
 
   private syncMotionCanvasSize() {
@@ -420,6 +487,7 @@ export class NodeMapBoard extends Scene {
   }
 
   fitAll(animate = true) {
+    this.syncCameraLimits()
     const b = this.dataset.bounds
     this.flyToWorldBox(b.minX, b.minY, b.maxX, b.maxY, 44, 1.4, animate)
   }
@@ -469,13 +537,15 @@ export class NodeMapBoard extends Scene {
     const { viewportWidth, viewportHeight } = this.viewPort
     const usableCenterX = Math.max(160, viewportWidth - this.rightInsetPx) / 2
     const centerY = viewportHeight / 2
-    const targetPosX = worldX * targetZoom - usableCenterX
-    const targetPosY = worldY * targetZoom - centerY
+    const rawPosX = worldX * targetZoom - usableCenterX
+    const rawPosY = worldY * targetZoom - centerY
+    const { x: targetPosX, y: targetPosY } = this.clampCameraPos(targetZoom, rawPosX, rawPosY)
 
     if (!animate || !this.motionEnabled) {
       this.cancelFly()
       this.camera.zoom = targetZoom
       this.camera.position.set(targetPosX, targetPosY)
+      this.clampCamera()
       this.callbacks.onZoomChange(targetZoom)
       this.render()
       this.drawMotionFrame()
@@ -1044,7 +1114,8 @@ export class NodeMapBoard extends Scene {
       const nextY = this.flyTween.startPosY + (this.flyTween.targetPosY - this.flyTween.startPosY) * ease
       this.camera.zoom = nextZoom
       this.camera.position.set(nextX, nextY)
-      this.callbacks.onZoomChange(nextZoom)
+      this.clampCamera()
+      this.callbacks.onZoomChange(this.camera.zoom)
       if (t >= 1) this.flyTween = null
       cameraMoved = true
     }
@@ -1254,7 +1325,11 @@ export class NodeMapBoard extends Scene {
   private onWheel = (event: WheelEvent) => {
     event.preventDefault()
     this.cancelFly()
-    this.controls.wheel(event)
+    const dy = event.deltaMode === 1 ? event.deltaY * 18 : event.deltaMode === 2 ? event.deltaY * 120 : event.deltaY
+    if (dy === 0) return
+    const intensity = event.ctrlKey ? 0.009 : 0.0022
+    const factor = Math.exp(-Math.max(-160, Math.min(160, dy)) * intensity)
+    this.controls.zoom(factor, this.getPageByClient(event.clientX, event.clientY), event)
   }
 
   private onDoubleClick = (event: MouseEvent) => {

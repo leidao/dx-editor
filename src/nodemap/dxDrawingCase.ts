@@ -198,8 +198,8 @@ const EDGE_VISUALS: Record<
   riverPurple1013: { stroke: '#7C3AED', width: 11.6, flowColor: '#FFFFFF', variant: 'arrows', minSpeed: 0.65, maxSpeed: 1.6 },
   keyChannel1014: { stroke: '#2563EB', width: 6.2, flowColor: '#FFFFFF', variant: 'particles', minSpeed: 0.55, maxSpeed: 1.45 },
   main500: { stroke: '#E05D44', width: 6.2, flowColor: '#FFFBEB', variant: 'arrows', minSpeed: 0.42, maxSpeed: 1.25 },
-  // 220kV 底网采用退晕冷银蓝，清晰可见但绝不抢夺 500kV/特高压/燃机的主视觉焦点
-  sub220: { stroke: '#CBD5E1', width: 2.2, flowColor: '#0284C7', variant: 'particles', minSpeed: 0.35, maxSpeed: 1.05 }
+  // 220kV 底网采用退晕冷银蓝，激活局部潮流时采用克制石板灰粒子，绝不抢夺 500kV/特高压/燃机的主视觉焦点
+  sub220: { stroke: '#CBD5E1', width: 2.2, flowColor: '#475569', variant: 'particles', minSpeed: 0.35, maxSpeed: 1.05 }
 }
 
 function labelStyleForNode(node: GridNodeRecord): {

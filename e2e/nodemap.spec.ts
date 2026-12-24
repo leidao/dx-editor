@@ -297,6 +297,31 @@ test('DX Editor「文件 → 打开示例」与「运行预览」及「运行查
   await expect(page.getByRole('button', { name: '亮色' })).toBeVisible()
   await page.getByRole('button', { name: '亮色' }).click()
   await expect(page.getByRole('button', { name: '深色' })).toBeVisible()
+
+  // 7. 验证最大/最小缩放限制与大幅拖拽防出界保护（绝不缩成邮票、绝不无限放大、绝不能把节点地图拖出可视区）
+  const viewerDialog = page.getByRole('dialog', { name: '运行预览' })
+  await page.mouse.move(480, 420)
+  for (let i = 0; i < 18; i++) await page.mouse.wheel(0, 600)
+  const minPct = Number.parseInt((await viewerDialog.locator('.dx-map-controls output').textContent()) ?? '0', 10)
+  expect(minPct).toBeGreaterThanOrEqual(8)
+  expect(minPct).toBeLessThanOrEqual(25)
+
+  for (let i = 0; i < 35; i++) await page.mouse.wheel(0, -600)
+  const maxPct = Number.parseInt((await viewerDialog.locator('.dx-map-controls output').textContent()) ?? '0', 10)
+  expect(maxPct).toBeLessThanOrEqual(320)
+  expect(maxPct).toBeGreaterThanOrEqual(250)
+
+  await viewerDialog.getByRole('button', { name: '适合窗口' }).click()
+  await page.waitForTimeout(380)
+  // 连续向右下角大幅拖拽 2500px，地图仍被边界限位保留在可视区域内
+  for (let k = 0; k < 4; k++) {
+    await page.mouse.move(260, 260)
+    await page.mouse.down()
+    await page.mouse.move(920, 760, { steps: 6 })
+    await page.mouse.up()
+  }
+  await expectDrawing(page, '.dx-run-canvas canvas')
+
   await page.getByRole('button', { name: '返回选图' }).click()
   await expect(runCardBtn).toBeVisible()
 })
