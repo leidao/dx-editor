@@ -121,6 +121,9 @@ export default function GridOverlay({
           <input
             ref={inputRef}
             type="search"
+            name="grid-omni-search"
+            autoComplete="off"
+            spellCheck={false}
             aria-label="全局搜索厂站、燃机、机组、线路或电压"
             placeholder="搜厂站 / 燃机 / #1机 / 线路 / 1000kV / 江北…"
             value={query}
@@ -173,7 +176,7 @@ export default function GridOverlay({
                 inputRef.current?.focus()
               }}
             >
-              <CloseOutlined />
+              <CloseOutlined aria-hidden />
             </button>
           )}
         </div>

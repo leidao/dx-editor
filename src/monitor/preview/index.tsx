@@ -453,8 +453,13 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             </button>
           </nav>
         </div>
-        <button className="dx-rail-toggle" title={side ? '收起监视面板' : '展开监视面板'} onClick={() => setSide(!side)}>
-          {side ? <RightOutlined /> : <LeftOutlined />}
+        <button
+          className="dx-rail-toggle"
+          aria-label={side ? '收起监视面板' : '展开监视面板'}
+          title={side ? '收起监视面板' : '展开监视面板'}
+          onClick={() => setSide(!side)}
+        >
+          {side ? <RightOutlined aria-hidden /> : <LeftOutlined aria-hidden />}
         </button>
       </div>
       {side && <aside className="dx-live">
@@ -462,7 +467,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           aria-pressed={id === tab} onClick={() => show(id)}>
           {tabs[id]}{id === 'alarms' && alarms.length > 0 && <em>{alarms.length}</em>}
         </button>)}
-          <button className="dx-close-panel" title="关闭面板" onClick={() => setSide(false)}><RightOutlined /></button>
+          <button className="dx-close-panel" aria-label="关闭面板" title="关闭面板" onClick={() => setSide(false)}><RightOutlined aria-hidden /></button>
         </nav>
         {tab === 'values' && (
           <Telemetry

@@ -176,6 +176,7 @@
 .dx-grid-omni-list {
   max-height: 290px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px 6px 8px;
 }
 
@@ -576,6 +577,7 @@
   gap: 4px;
   max-height: 210px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .dx-grid-peer-row {

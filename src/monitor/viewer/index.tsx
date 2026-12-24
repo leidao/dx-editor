@@ -114,7 +114,7 @@ export default function Viewer() {
             </button>
           </section>
           <section className="dx-viewer-example">
-            <img alt="两台三绕组主变与 110、35、10 kV 分段母线" src={chengjiangDiagram} />
+            <img alt="两台三绕组主变与 110、35、10 kV 分段母线" src={chengjiangDiagram} width={320} height={164} />
             <div>
               <h2>澄江枢纽站 <span>7 种工况</span></h2>
               <p>110 / 35 / 10 kV · 转供与故障</p>
@@ -124,7 +124,7 @@ export default function Viewer() {
             </div>
           </section>
           <section className="dx-viewer-example">
-            <img alt="双进线分段母线与四路馈线示意图" src={stationDiagram} />
+            <img alt="双进线分段母线与四路馈线示意图" src={stationDiagram} width={320} height={164} />
             <div>
               <h2>东港配电室 <span>本地模拟</span></h2>
               <p>10 kV · 双进线、母联与四路馈线</p>
@@ -135,7 +135,7 @@ export default function Viewer() {
             </div>
           </section>
           <section className="dx-viewer-example">
-            <img alt="低压母线、风电、光伏、储能和充电支路" src={renewableDiagram} />
+            <img alt="低压母线、风电、光伏、储能和充电支路" src={renewableDiagram} width={320} height={164} />
             <div>
               <h2>云岚光储充站 <span>本地模拟</span></h2>
               <p>0.4 kV · 双向功率与开关分合</p>
@@ -145,7 +145,7 @@ export default function Viewer() {
             </div>
           </section>
           <section className="dx-viewer-example">
-            <img alt="跨江特高压交直流、燃机电源与多电压等级节点拓扑图" src={nodemapDiagram} />
+            <img alt="跨江特高压交直流、燃机电源与多电压等级节点拓扑图" src={nodemapDiagram} width={320} height={164} />
             <div>
               <h2>长洲主网节点地图 <span>6 种工况</span></h2>
               <p>燃机 / 换流站 / 跨江通道 · 一度拓扑与检索</p>
