@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 196" fill="none">
+  <rect width="384" height="196" fill="#F8FAFC"/>
+  <g fill="#CBD5E1">
+    <circle cx="24" cy="20" r="0.9"/><circle cx="72" cy="20" r="0.9"/><circle cx="120" cy="20" r="0.9"/><circle cx="168" cy="20" r="0.9"/><circle cx="216" cy="20" r="0.9"/><circle cx="264" cy="20" r="0.9"/><circle cx="312" cy="20" r="0.9"/><circle cx="360" cy="20" r="0.9"/>
+    <circle cx="24" cy="98" r="0.9"/><circle cx="72" cy="98" r="0.9"/><circle cx="120" cy="98" r="0.9"/><circle cx="168" cy="98" r="0.9"/><circle cx="216" cy="98" r="0.9"/><circle cx="264" cy="98" r="0.9"/><circle cx="312" cy="98" r="0.9"/><circle cx="360" cy="98" r="0.9"/>
+    <circle cx="24" cy="176" r="0.9"/><circle cx="72" cy="176" r="0.9"/><circle cx="120" cy="176" r="0.9"/><circle cx="168" cy="176" r="0.9"/><circle cx="216" cy="176" r="0.9"/><circle cx="264" cy="176" r="0.9"/><circle cx="312" cy="176" r="0.9"/><circle cx="360" cy="176" r="0.9"/>
+  </g>
+
+  <!-- 1号主变进线全链 (110/10kV) -->
+  <path d="M106 10 V24 M102 15 L106 10 L110 15" stroke="#1767DD" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="106" cy="34" r="9.5" fill="#FFFFFF" stroke="#1767DD" stroke-width="1.8"/>
+  <circle cx="106" cy="46" r="9.5" stroke="#1767DD" stroke-width="1.8"/>
+  <rect x="60" y="32" width="28" height="3.2" rx="1" fill="#1E293B"/>
+  <rect x="64" y="39" width="24" height="2.4" rx="1" fill="#64748B"/>
+  <rect x="122" y="36" width="26" height="3.5" rx="1" fill="#1767DD"/>
+  <line x1="106" y1="55.5" x2="106" y2="96" stroke="#1767DD" stroke-width="1.8"/>
+  <rect x="101.5" y="65" width="9" height="14" rx="1" fill="#FFFFFF" stroke="#1767DD" stroke-width="1.6"/>
+  <path d="M103.5 68 L108.5 76 M108.5 68 L103.5 76" stroke="#1767DD" stroke-width="1.3"/>
+  <rect x="70" y="70" width="22" height="3" rx="1" fill="#1E293B"/>
+  <rect x="118" y="70" width="24" height="3" rx="1" fill="#1E293B"/>
+
+  <!-- 2号主变进线全链 (110/10kV) -->
+  <path d="M278 10 V24 M274 15 L278 10 L282 15" stroke="#008D80" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="278" cy="34" r="9.5" fill="#FFFFFF" stroke="#008D80" stroke-width="1.8"/>
+  <circle cx="278" cy="46" r="9.5" stroke="#008D80" stroke-width="1.8"/>
+  <rect x="232" y="32" width="28" height="3.2" rx="1" fill="#1E293B"/>
+  <rect x="236" y="39" width="24" height="2.4" rx="1" fill="#64748B"/>
+  <rect x="294" y="36" width="26" height="3.5" rx="1" fill="#008D80"/>
+  <line x1="278" y1="55.5" x2="278" y2="96" stroke="#008D80" stroke-width="1.8"/>
+  <rect x="273.5" y="65" width="9" height="14" rx="1" fill="#FFFFFF" stroke="#008D80" stroke-width="1.6"/>
+  <path d="M275.5 68 L280.5 76 M280.5 68 L275.5 76" stroke="#008D80" stroke-width="1.3"/>
+  <rect x="242" y="70" width="22" height="3" rx="1" fill="#1E293B"/>
+  <rect x="290" y="70" width="24" height="3" rx="1" fill="#1E293B"/>
+
+  <!-- 10kV Ⅰ段与Ⅱ段分段母线 + 母联 QF100 -->
+  <rect x="22" y="87" width="38" height="3" rx="1" fill="#1767DD"/>
+  <line x1="22" y1="96" x2="174" y2="96" stroke="#1767DD" stroke-width="3.4" stroke-linecap="round"/>
+  <rect x="324" y="87" width="38" height="3" rx="1" fill="#008D80"/>
+  <line x1="210" y1="96" x2="362" y2="96" stroke="#008D80" stroke-width="3.4" stroke-linecap="round"/>
+
+  <rect x="178" y="82" width="28" height="2.8" rx="1" fill="#334155"/>
+  <line x1="178" y1="96" x2="204" y2="89" stroke="#D97706" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="177" cy="96" r="2.2" fill="#FFFFFF" stroke="#D97706" stroke-width="1.4"/>
+  <circle cx="207" cy="96" r="2.2" fill="#FFFFFF" stroke="#D97706" stroke-width="1.4"/>
+  <rect x="184" y="104" width="16" height="2.6" rx="1" fill="#D97706"/>
+
+  <!-- 四路完整 10kV 出线间隔 (QF111 生产一线 / QF112 生产二线 / QF121 动力中心 / QF122 综合楼) -->
+  <g>
+    <line x1="52" y1="96" x2="52" y2="176" stroke="#1767DD" stroke-width="1.7"/>
+    <rect x="47.5" y="122" width="9" height="14" rx="1" fill="#FFFFFF" stroke="#1767DD" stroke-width="1.5"/>
+    <path d="M49.5 125 L54.5 133 M54.5 125 L49.5 133" stroke="#1767DD" stroke-width="1.2"/>
+    <rect x="61" y="124" width="20" height="2.8" rx="1" fill="#1E293B"/>
+    <rect x="61" y="131" width="24" height="2.8" rx="1" fill="#1767DD"/>
+    <path d="M48 172 L52 178 L56 172" stroke="#1767DD" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="38" y="183" width="28" height="3" rx="1" fill="#334155"/>
+
+    <line x1="138" y1="96" x2="138" y2="176" stroke="#1767DD" stroke-width="1.7"/>
+    <rect x="133.5" y="122" width="9" height="14" rx="1" fill="#FFFFFF" stroke="#1767DD" stroke-width="1.5"/>
+    <path d="M135.5 125 L140.5 133 M140.5 125 L135.5 133" stroke="#1767DD" stroke-width="1.2"/>
+    <rect x="147" y="124" width="20" height="2.8" rx="1" fill="#1E293B"/>
+    <rect x="147" y="131" width="24" height="2.8" rx="1" fill="#1767DD"/>
+    <path d="M134 172 L138 178 L142 172" stroke="#1767DD" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="124" y="183" width="28" height="3" rx="1" fill="#334155"/>
+
+    <line x1="242" y1="96" x2="242" y2="176" stroke="#008D80" stroke-width="1.7"/>
+    <rect x="237.5" y="122" width="9" height="14" rx="1" fill="#FFFFFF" stroke="#008D80" stroke-width="1.5"/>
+    <path d="M239.5 125 L244.5 133 M244.5 125 L239.5 133" stroke="#008D80" stroke-width="1.2"/>
+    <rect x="251" y="124" width="20" height="2.8" rx="1" fill="#1E293B"/>
+    <rect x="251" y="131" width="24" height="2.8" rx="1" fill="#008D80"/>
+    <path d="M238 172 L242 178 L246 172" stroke="#008D80" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="228" y="183" width="28" height="3" rx="1" fill="#334155"/>
+
+    <line x1="328" y1="96" x2="328" y2="176" stroke="#008D80" stroke-width="1.7"/>
+    <rect x="323.5" y="122" width="9" height="14" rx="1" fill="#FFFFFF" stroke="#008D80" stroke-width="1.5"/>
+    <path d="M325.5 125 L330.5 133 M330.5 125 L325.5 133" stroke="#008D80" stroke-width="1.2"/>
+    <rect x="337" y="124" width="20" height="2.8" rx="1" fill="#1E293B"/>
+    <rect x="337" y="131" width="24" height="2.8" rx="1" fill="#008D80"/>
+    <path d="M324 172 L328 178 L332 172" stroke="#008D80" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="314" y="183" width="28" height="3" rx="1" fill="#334155"/>
+  </g>
+</svg>

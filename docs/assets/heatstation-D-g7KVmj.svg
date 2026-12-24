@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 196" fill="none">
+  <defs>
+    <linearGradient id="hsBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070C14"/>
+      <stop offset="0.55" stop-color="#0B1526"/>
+      <stop offset="1" stop-color="#060A12"/>
+    </linearGradient>
+    <linearGradient id="hsDeck" x1="0.15" y1="0.1" x2="0.85" y2="0.9">
+      <stop offset="0" stop-color="#162844"/>
+      <stop offset="1" stop-color="#0A1424"/>
+    </linearGradient>
+    <linearGradient id="hsLiq" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#052C44"/>
+      <stop offset="0.38" stop-color="#38BDF8"/>
+      <stop offset="0.74" stop-color="#0284C7"/>
+      <stop offset="1" stop-color="#041E30"/>
+    </linearGradient>
+    <linearGradient id="hsArea1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="hsArea2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E8955B" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#E8955B" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 1920x1080 完整大屏全貌等比微缩全景 -->
+  <rect width="384" height="196" fill="url(#hsBg)"/>
+  <rect x="4" y="4" width="376" height="188" rx="2" stroke="#182F4C" stroke-width="1"/>
+
+  <!-- 顶部金属斜切冠冕 -->
+  <polygon points="8,7 376,7 372,18 12,18" fill="#0F1E34" stroke="#22436B" stroke-width="0.8"/>
+  <polygon points="132,6 252,6 247,18 137,18" fill="#172E4D" stroke="#38BDF8" stroke-opacity="0.6" stroke-width="0.9"/>
+  <rect x="156" y="11" width="72" height="2.6" rx="1.2" fill="#F1F5F9"/>
+
+  <!-- 左侧四联 HUD 看板全貌（实时趋势 1 + 能耗水电热进度条 + 2x2 参数速览 + 实时趋势 2） -->
+  <rect x="9" y="22" width="78" height="38" rx="1.5" fill="#0B1424" stroke="#1C3452" stroke-width="0.8"/>
+  <path d="M14 52 Q24 34 34 45 T56 38 T82 32 V55 H14 Z" fill="url(#hsArea1)"/>
+  <path d="M14 52 Q24 34 34 45 T56 38 T82 32" stroke="#38BDF8" stroke-width="1.3" fill="none"/>
+  <circle cx="82" cy="32" r="1.6" fill="#E0F2FE"/>
+
+  <rect x="9" y="64" width="78" height="40" rx="1.5" fill="#0B1424" stroke="#1C3452" stroke-width="0.8"/>
+  <rect x="14" y="73" width="68" height="3" rx="1" fill="#102036"/><rect x="14" y="73" width="44" height="3" rx="1" fill="#22D3EE"/>
+  <rect x="14" y="84" width="68" height="3" rx="1" fill="#102036"/><rect x="14" y="84" width="54" height="3" rx="1" fill="#60A5FA"/>
+  <rect x="14" y="95" width="68" height="3" rx="1" fill="#102036"/><rect x="14" y="95" width="48" height="3" rx="1" fill="#E8955B"/>
+
+  <rect x="9" y="108" width="78" height="36" rx="1.5" fill="#0B1424" stroke="#1C3452" stroke-width="0.8"/>
+  <rect x="13" y="114" width="33" height="11" rx="1" fill="#081221" stroke="#152840" stroke-width="0.6"/>
+  <rect x="50" y="114" width="33" height="11" rx="1" fill="#081221" stroke="#152840" stroke-width="0.6"/>
+  <rect x="13" y="129" width="33" height="11" rx="1" fill="#081221" stroke="#152840" stroke-width="0.6"/>
+  <rect x="50" y="129" width="33" height="11" rx="1" fill="#081221" stroke="#152840" stroke-width="0.6"/>
+
+  <rect x="9" y="148" width="78" height="39" rx="1.5" fill="#0B1424" stroke="#1C3452" stroke-width="0.8"/>
+  <path d="M14 179 Q26 160 38 172 T62 165 T82 158 V182 H14 Z" fill="url(#hsArea2)"/>
+  <path d="M14 179 Q26 160 38 172 T62 165 T82 158" stroke="#E8955B" stroke-width="1.3" fill="none"/>
+
+  <!-- 顶部控制栏全貌（手动/自动 + 4 张水泵直点启停控制卡 + 2 路故障告警光字牌） -->
+  <rect x="94" y="22" width="22" height="10" rx="1.5" fill="#0E1A2D" stroke="#27496E" stroke-width="0.7"/>
+  <rect x="94" y="35" width="22" height="10" rx="1.5" fill="#0284C7"/>
+  <g>
+    <rect x="121" y="22" width="49" height="23" rx="1.5" fill="#0B1424" stroke="#1C3452" stroke-width="0.8"/>
+    <circle cx="126" cy="27.5" r="1.4" fill="#10B981"/><rect x="127" y="34" width="14" height="7" rx="1" fill="#0369A1"/><rect x="148" y="34" width="14" height="7" rx="1" fill="#111F34"/>
+
+    <rect x="174" y="22" width="49" height="23" rx="1.5" fill="#0B1424" stroke="#1C3452" stroke-width="0.8"/>
+    <circle cx="179" cy="27.5" r="1.4" fill="#475569"/><rect x="180" y="34" width="14" height="7" rx="1" fill="#111F34"/><rect x="201" y="34" width="14" height="7" rx="1" fill="#9F1239"/>
+
+    <rect x="227" y="22" width="49" height="23" rx="1.5" fill="#0B1424" stroke="#1C3452" stroke-width="0.8"/>
+    <circle cx="232" cy="27.5" r="1.4" fill="#10B981"/><rect x="233" y="34" width="14" height="7" rx="1" fill="#0369A1"/><rect x="254" y="34" width="14" height="7" rx="1" fill="#111F34"/>
+
+    <rect x="280" y="22" width="49" height="23" rx="1.5" fill="#0B1424" stroke="#1C3452" stroke-width="0.8"/>
+    <circle cx="285" cy="27.5" r="1.4" fill="#10B981"/><rect x="286" y="34" width="14" height="7" rx="1" fill="#0369A1"/><rect x="307" y="34" width="14" height="7" rx="1" fill="#111F34"/>
+  </g>
+  <rect x="334" y="22" width="41" height="10" rx="1.5" fill="#0D182A" stroke="#233A57" stroke-width="0.7"/>
+  <rect x="334" y="35" width="41" height="10" rx="1.5" fill="#0D182A" stroke="#233A57" stroke-width="0.7"/>
+
+  <!-- 右侧主视区：完整 2.5D 等轴测厚地台工业沙盘全貌 -->
+  <rect x="94" y="49" width="281" height="138" fill="#060B13" stroke="#182F4C" stroke-width="0.8"/>
+  <polygon points="236,54 368,116 234,180 102,114" fill="url(#hsDeck)" stroke="#2A4D78" stroke-width="1"/>
+  <polygon points="102,114 234,180 234,185 102,119" fill="#0C172B" stroke="#1E3B5E" stroke-width="0.7"/>
+  <polygon points="234,180 368,116 368,121 234,185" fill="#070E1A" stroke="#132742" stroke-width="0.7"/>
+
+  <!-- 冷热立体架空管道网络 -->
+  <polyline points="128,104 156,88 188,103" stroke="#C45832" stroke-width="2.2" stroke-linecap="round"/>
+  <polyline points="156,88 194,70 222,84" stroke="#C45832" stroke-width="2" stroke-linecap="round"/>
+  <polyline points="198,108 252,134 302,108 336,124" stroke="#1382A6" stroke-width="2.2" stroke-linecap="round"/>
+  <polyline points="232,89 286,115 328,94 356,108" stroke="#1382A6" stroke-width="2.2" stroke-linecap="round"/>
+  <polyline points="204,158 238,173 294,146 302,108" stroke="#1D5B86" stroke-width="1.8" stroke-linecap="round"/>
+
+  <!-- PLC 变频柜列 + 双线板换 + 中场分集水缸 + 双循环泵 + 双柱软水器 + 透明波浪液位罐 + 定压膨胀罐 + 集水罐 -->
+  <polygon points="112,96 126,89 136,94 122,101" fill="#46688F"/><polygon points="112,96 122,101 122,113 112,108" fill="#1E334D"/><polygon points="122,101 136,94 136,106 122,113" fill="#263F5F"/>
+
+  <!-- HX-102 & HX-101 板换立体撬块 -->
+  <polygon points="214,68 228,62 240,68 226,74" fill="#5B82AB"/><polygon points="214,68 226,74 226,96 214,90" fill="#2B486B"/><polygon points="226,74 240,68 240,90 226,96" fill="#182C45"/>
+  <polygon points="178,86 192,80 204,86 190,92" fill="#5B82AB"/><polygon points="178,86 190,92 190,114 178,108" fill="#2B486B"/><polygon points="190,92 204,86 204,108 190,114" fill="#182C45"/>
+
+  <!-- 中场双卧式分水器/集水器大筒体 -->
+  <path d="M238,98 L258,88 A4,6 0 0,1 262,96 L242,106 Z" fill="#3B6896" stroke="#7DD3FC" stroke-width="0.6"/>
+  <path d="M210,116 L230,106 A4,6 0 0,1 234,114 L214,124 Z" fill="#2D527C" stroke="#7DD3FC" stroke-width="0.6"/>
+
+  <!-- 循环泵撬块 ×2 + 补水泵撬块 ×2 -->
+  <circle cx="290" cy="112" r="5.5" fill="#1E4B73" stroke="#7DD3FC" stroke-width="0.8"/>
+  <circle cx="256" cy="131" r="5.5" fill="#1E4B73" stroke="#7DD3FC" stroke-width="0.8"/>
+  <circle cx="238" cy="168" r="4.8" fill="#1E4B73" stroke="#7DD3FC" stroke-width="0.8"/>
+  <circle cx="272" cy="175" r="4.8" fill="#1E4B73" stroke="#7DD3FC" stroke-width="0.8"/>
+
+  <!-- 自流井罐 + 双柱软水器 + 定压红铜膨胀罐 -->
+  <rect x="116" y="122" width="14" height="22" rx="4" fill="#2D527C" stroke="#7DD3FC" stroke-width="0.8"/>
+  <rect x="150" y="120" width="7" height="18" rx="2" fill="#2563EB" stroke="#93C5FD" stroke-width="0.6"/>
+  <rect x="158" y="117" width="7" height="18" rx="2" fill="#2563EB" stroke="#93C5FD" stroke-width="0.6"/>
+  <rect x="292" y="140" width="12" height="19" rx="4" fill="#9A4426" stroke="#FDBA8C" stroke-width="0.7"/>
+
+  <!-- 2.5D 透明玻璃圆柱缓冲储水罐 + 右侧透明集水圆柱池 -->
+  <ellipse cx="194" cy="164" rx="16" ry="4.5" fill="#162840" stroke="#5B82AB" stroke-width="0.8"/>
+  <path d="M180 144 V163 A14 4 0 0 0 208 163 V144 Z" fill="url(#hsLiq)"/>
+  <ellipse cx="194" cy="144" rx="14" ry="4" fill="#38BDF8" stroke="#E0F2FE" stroke-width="0.8"/>
+  <path d="M180 128 V163 A14 4 0 0 0 208 163 V128" stroke="#BAE6FD" stroke-opacity="0.8" stroke-width="0.9"/>
+  <ellipse cx="194" cy="128" rx="14" ry="4" fill="#3E5C80" stroke="#BAE6FD" stroke-width="0.8"/>
+
+  <path d="M328 148 V162 A11 3.2 0 0 0 350 162 V148 Z" fill="url(#hsLiq)"/>
+  <ellipse cx="339" cy="148" rx="11" ry="3.2" fill="#38BDF8" stroke="#E0F2FE" stroke-width="0.7"/>
+  <path d="M328 135 V162 A11 3.2 0 0 0 350 162 V135" stroke="#BAE6FD" stroke-opacity="0.75" stroke-width="0.8"/>
+  <ellipse cx="339" cy="135" rx="11" ry="3.2" fill="#3E5C80" stroke="#BAE6FD" stroke-width="0.7"/>
+</svg>
