@@ -64,8 +64,8 @@
 }
 .dx-viewer-choices {
   display: grid;
-  grid-template-columns: 1.08fr repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: 1.05fr repeat(4, minmax(0, 1fr));
+  gap: 16px;
   margin-top: 30px;
   section { background: #fff; border-radius: 12px; }
 }
@@ -114,7 +114,7 @@
       p { font-size: 13px; }
     }
   }
-  .dx-viewer-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+  .dx-viewer-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
   .dx-viewer-drop {
     grid-column: 1 / -1;
     padding: 24px 10px;

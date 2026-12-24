@@ -122,8 +122,8 @@ export class EditorView extends EventDispatcher {
     // 控制器相关
     this.orbitControler = new OrbitControler(this.tree)
     this.orbitControler.maxZoom = 50
-    // 窄屏也要能在「适合窗口」时看到澄江站两侧的出线。
-    this.orbitControler.minZoom = 0.1
+    // 窄屏及省级主干电网大图幅也要能在「适合窗口」时完整收纳全图边界。
+    this.orbitControler.minZoom = 0.04
 
     this.ground.add(this.grid)
     this.addEventListener(EditorEvent.HISTORY_CHANGE, () => this.grid.adaptTo(this.project.background))

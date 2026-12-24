@@ -1,4 +1,5 @@
 import type { IObject } from '@/dxCanvas'
+import { buildPinyinTokens, normalizeGridText } from '@/nodemap/pinyin'
 import { EFFECTS, getAllowedConditions, type Binding, type Entity, type Point, type Project } from './model'
 import { kindOf, restrictions } from './references'
 
@@ -300,7 +301,7 @@ export function buildDeviceTagIndex(
           })
         }
 
-        const kind = entity?.kind && node.tag === 'Img' && !data.widget ? entity.kind : fallbackKind
+        const kind = entity?.kind && (node.tag === 'Img' || node.tag === 'Box') && !data.widget ? entity.kind : fallbackKind
         const textContent = node.tag === 'Text' ? safeString(node.text) : ''
 
         drafts.push({
@@ -376,7 +377,15 @@ export function buildDeviceTagIndex(
       ]),
       ...issues.map(i => i.message)
     ]
-    const searchText = tokens.filter(Boolean).join(' ').toLocaleLowerCase()
+    const pinyinTokens = [
+      ...buildPinyinTokens(draft.name),
+      ...buildPinyinTokens(draft.entity?.name ?? ''),
+      ...buildPinyinTokens(draft.entity?.kind ?? ''),
+      ...buildPinyinTokens(draft.entity?.location ?? '')
+    ]
+    const rawJoined = tokens.filter(Boolean).join(' ').toLocaleLowerCase()
+    const normalizedJoined = normalizeGridText(rawJoined)
+    const searchText = [rawJoined, normalizedJoined, ...pinyinTokens].filter(Boolean).join(' ')
 
     return {
       uuid: draft.uuid,
@@ -426,12 +435,21 @@ function countByHealth(entries: DeviceTagEntry[]): HealthCounts {
 
 function relevanceScore(entry: DeviceTagEntry, normalizedQuery: string): number {
   if (!normalizedQuery) return 0
+  const gridQuery = normalizeGridText(normalizedQuery)
   const name = entry.name.toLocaleLowerCase()
+  const normName = normalizeGridText(entry.name)
   const code = (entry.entityCode ?? '').toLocaleLowerCase()
   const entityName = (entry.entityName ?? '').toLocaleLowerCase()
+  const normEntityName = normalizeGridText(entry.entityName ?? '')
   const uuid = entry.uuid.toLocaleLowerCase()
-  if (name === normalizedQuery || code === normalizedQuery || uuid === normalizedQuery) return 0
-  if (name.startsWith(normalizedQuery) || code.startsWith(normalizedQuery) || entityName.startsWith(normalizedQuery)) {
+  if (name === normalizedQuery || normName === gridQuery || code === normalizedQuery || uuid === normalizedQuery) return 0
+  if (
+    name.startsWith(normalizedQuery) ||
+    normName.startsWith(gridQuery) ||
+    code.startsWith(normalizedQuery) ||
+    entityName.startsWith(normalizedQuery) ||
+    normEntityName.startsWith(gridQuery)
+  ) {
     return 1
   }
   if (entry.bindings.some(b => {
@@ -442,14 +460,23 @@ function relevanceScore(entry: DeviceTagEntry, normalizedQuery: string): number 
   })) {
     return 2
   }
-  if (name.includes(normalizedQuery) || code.includes(normalizedQuery) || entityName.includes(normalizedQuery)) {
+  if (
+    name.includes(normalizedQuery) ||
+    normName.includes(gridQuery) ||
+    code.includes(normalizedQuery) ||
+    entityName.includes(normalizedQuery) ||
+    normEntityName.includes(gridQuery)
+  ) {
     return 3
+  }
+  if ((entry.kind ?? '').toLocaleLowerCase().includes(normalizedQuery)) {
+    return 3.5
   }
   return 4
 }
 
 /**
- * 多维过滤设备与测点索引：支持大小写不敏感、中文、多词空格交集、特殊字符安全匹配与健康度分类筛选。
+ * 多维过滤设备与测点索引：支持大小写不敏感、中文、拼音与简拼、罗马数字归一化、多词空格交集、特殊字符安全匹配与健康度分类筛选。
  */
 export function filterDeviceTagEntries(
   entries: readonly DeviceTagEntry[] | null | undefined,
@@ -459,7 +486,9 @@ export function filterDeviceTagEntries(
   const totalCounts = countByHealth(list)
   const rawQuery = typeof options.query === 'string' ? options.query : ''
   const normalized = rawQuery.trim().toLocaleLowerCase()
-  const tokens = normalized ? normalized.split(/\s+/).filter(Boolean) : []
+  const tokens = normalized
+    ? normalized.split(/\s+/).filter(Boolean).map(raw => ({ raw, norm: normalizeGridText(raw) }))
+    : []
   const health: BindingHealthFilter =
     options.health === 'bound' || options.health === 'unbound' || options.health === 'issue'
       ? options.health
@@ -468,7 +497,11 @@ export function filterDeviceTagEntries(
   const queryMatched =
     tokens.length === 0
       ? list.slice()
-      : list.filter(entry => tokens.every(token => entry.searchText.includes(token)))
+      : list.filter(entry =>
+          tokens.every(({ raw, norm }) =>
+            entry.searchText.includes(raw) || (Boolean(norm) && entry.searchText.includes(norm))
+          )
+        )
 
   const matchedCounts = countByHealth(queryMatched)
   const filtered = health === 'all' ? queryMatched : queryMatched.filter(entry => entry.health === health)

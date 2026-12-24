@@ -156,6 +156,8 @@ export class Presentation {
   badgeColor?: string
   flowFaultId?: string
   animated = false
+  private dimAlpha = 1
+  private flowSuppressed = false
 
   constructor(readonly node: Object2D, points: Map<string, Point>) {
     this.drawBase = node.drawShape.bind(node)
@@ -249,9 +251,9 @@ export class Presentation {
         signal.active = this.direction !== 0
       } else signal.active = matches(signal.rule, signal.point, signal.sample)
     }
-    const { value, flow, visible, rotate, blink, bar } = effects
+    const { value, flow, visible, bar } = effects
     node.visible = this.baseVisible && (visible?.quality !== 'good' || visible.active)
-    this.animated = node.visible && !!(flow?.active || blink?.active || (rotate?.active && this.origin))
+    this.syncAnimatedFlag()
     this.badge = ''
     this.badgeColor = undefined
     this.flowFaultId = undefined
@@ -307,8 +309,43 @@ export class Presentation {
     if (this.tint && !isTrend && !isBar && !(node instanceof Img) && node.tag !== 'Group') {
       style[this.tintKey] = this.tint
     }
+    if (this.dimAlpha < 1) {
+      style.globalAlpha = (typeof this.baseStyle.globalAlpha === 'number' ? this.baseStyle.globalAlpha : 1) * this.dimAlpha
+    }
     node.style = style
     node._style.setOption(style)
+  }
+
+  private syncAnimatedFlag() {
+    const { flow, blink, rotate } = this.effects
+    const flowRunning = Boolean(flow?.active && !this.flowSuppressed)
+    this.animated = this.node.visible && Boolean(flowRunning || blink?.active || (rotate?.active && this.origin))
+  }
+
+  setDimAlpha(alpha: number) {
+    const next = Math.max(0.05, Math.min(1, alpha))
+    if (this.dimAlpha === next) return
+    this.dimAlpha = next
+    const baseAlpha = typeof this.baseStyle.globalAlpha === 'number' ? this.baseStyle.globalAlpha : 1
+    const style = { ...this.node.style, globalAlpha: next < 1 ? baseAlpha * next : this.baseStyle.globalAlpha }
+    if (style.globalAlpha === undefined) delete style.globalAlpha
+    this.node.style = style
+    this.node._style.setOption(style)
+  }
+
+  setFlowSuppressed(suppressed: boolean) {
+    if (this.flowSuppressed === suppressed) return
+    this.flowSuppressed = suppressed
+    this.syncAnimatedFlag()
+  }
+
+  setBaseStroke(stroke: string) {
+    this.baseStyle.strokeStyle = stroke
+    if (!this.tint) {
+      const style = { ...this.node.style, strokeStyle: stroke }
+      this.node.style = style
+      this.node._style.setOption(style)
+    }
   }
 
   frame(seconds: number, pending?: Set<MovingEnd>) {
@@ -352,6 +389,9 @@ export class Presentation {
   private paint(ctx: CanvasRenderingContext2D) {
     const { node, effects, now } = this
     const { blink, flow, bar, value } = effects
+    if (this.dimAlpha < 1 && node instanceof Img) {
+      ctx.globalAlpha *= this.dimAlpha
+    }
     if (blink?.active && blink.rule.variant !== 'ripple') {
       const wave = 0.5 + Math.cos(now * Math.PI * 2 * Math.min(1.5, blink.rule.speed)) / 2
       const breathe = blink.rule.variant === 'breathe'
@@ -363,7 +403,7 @@ export class Presentation {
     else if (node instanceof Rect && bar) {
       progress(ctx, node, bar, this.tint)
     } else this.drawBase(ctx)
-    if (flow?.active && node instanceof Line) paintFlow(ctx, node, flow.rule, now, this.direction)
+    if (flow?.active && !this.flowSuppressed && node instanceof Line) paintFlow(ctx, node, flow.rule, now, this.direction)
     if (value && node instanceof Rect && node.userData.widget === 'trend') {
       trend(ctx, this.lines, value.quality === 'good' ? this.tint || value.rule.activeColor : unavailable)
     }

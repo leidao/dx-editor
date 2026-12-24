@@ -1,4 +1,5 @@
-import { Bounds, Box, Group, type Object2D, type Vector2 } from '@/dxCanvas'
+import { Bounds, Box, Group, Line, type Object2D, type Scene, Vector2 } from '@/dxCanvas'
+import { distancePointToLineSegment } from '@/dxCanvas/objects/ObjectUtils'
 import type { Binding, Drawing } from '../model'
 import { hasInk } from '../ink'
 import { bindingPoints, buildReferenceIndex, type ReferenceIndex } from '../references'
@@ -113,6 +114,150 @@ export class PreviewTargets {
         if (!node.visible || !node.hittable) { enabled = false; break }
       }
       if (enabled && shape.isPointInGraph(point)) return target
+    }
+  }
+
+  /**
+   * 屏幕像素级高容差拾取与同址重叠多候选解析：
+   * - 精确命中优先按绘制栈顶到底排序，100% 兼容既有单线图拾取语义；
+   * - 缩小全景下自动为细线（220kV 9px 屏幕热区）与微小厂站图标提供舒适命中半径，并返回同址重叠候选列表支持连续点击轮换。
+   */
+  hitAt(point: Vector2, scene: Scene, cycleIndex = 0): { target?: Object2D; candidates: Object2D[] } {
+    const zoom = Math.max(0.04, scene.camera.zoom)
+    const pagePt = scene.getPageByWorld(point.x, point.y)
+    const marginWorld = 10 / zoom
+
+    type Scored = {
+      target: Object2D
+      entityKey: string
+      exact: boolean
+      isLine: number
+      distPx: number
+      lineWidth: number
+      paintOrder: number
+    }
+    const bestByEntity = new Map<string, Scored>()
+
+    const record = (entry: Scored) => {
+      const prev = bestByEntity.get(entry.entityKey)
+      if (!prev) {
+        bestByEntity.set(entry.entityKey, entry)
+        return
+      }
+      if (entry.exact !== prev.exact) {
+        if (entry.exact) bestByEntity.set(entry.entityKey, entry)
+        return
+      }
+      if (entry.isLine !== prev.isLine) {
+        if (entry.isLine < prev.isLine) bestByEntity.set(entry.entityKey, entry)
+        return
+      }
+      if (Math.abs(entry.distPx - prev.distPx) > 0.6) {
+        if (entry.distPx < prev.distPx) bestByEntity.set(entry.entityKey, entry)
+        return
+      }
+      if (entry.paintOrder > prev.paintOrder) {
+        bestByEntity.set(entry.entityKey, entry)
+      }
+    }
+
+    for (let i = this.surfaces.length - 1; i >= 0; i--) {
+      const { shape, target } = this.surfaces[i]
+      if (shape instanceof Box && !hasFrame(shape)) continue
+      let enabled = true
+      for (let node: Object2D | undefined = shape; node; node = node.parent) {
+        if (!node.visible || !node.hittable) { enabled = false; break }
+      }
+      if (!enabled) continue
+
+      const b = shape.bounds
+      if (
+        point.x < b.minX - marginWorld ||
+        point.x > b.maxX + marginWorld ||
+        point.y < b.minY - marginWorld ||
+        point.y > b.maxY + marginWorld
+      ) {
+        continue
+      }
+
+      const sel = this.selections.get(target)
+      const entityKey = sel?.entityId || target.uuid
+      const isLine = shape instanceof Line ? 1 : 0
+      const lineWidth = shape instanceof Line ? Number(shape.style.lineWidth ?? 2) : 0
+
+      if (shape.isPointInBounds(point) && shape.isPointInGraph(point)) {
+        record({
+          target,
+          entityKey,
+          exact: true,
+          isLine,
+          distPx: 0,
+          lineWidth,
+          paintOrder: i
+        })
+        continue
+      }
+
+      if (shape instanceof Line) {
+        const matrix = shape.worldMatrix
+        let prevPage: Vector2 | undefined
+        let minDist = Infinity
+        shape.forEachPathPoint((lx, ly) => {
+          const wp = new Vector2(lx, ly).applyMatrix3(matrix)
+          const pp = scene.getPageByWorld(wp.x, wp.y)
+          if (prevPage) {
+            const d = Math.abs(distancePointToLineSegment(pagePt, prevPage, pp))
+            if (d < minDist) minDist = d
+          }
+          prevPage = pp
+        })
+        const limitPx = Math.max(9, (lineWidth * zoom) / 2 + 6)
+        if (minDist <= limitPx) {
+          record({
+            target,
+            entityKey,
+            exact: false,
+            isLine: 1,
+            distPx: minDist,
+            lineWidth,
+            paintOrder: i
+          })
+        }
+      } else {
+        const pMin = scene.getPageByWorld(b.minX, b.minY)
+        const pMax = scene.getPageByWorld(b.maxX, b.maxY)
+        const dx = Math.max(0, pMin.x - pagePt.x, pagePt.x - pMax.x)
+        const dy = Math.max(0, pMin.y - pagePt.y, pagePt.y - pMax.y)
+        const distPx = Math.hypot(dx, dy)
+        if (distPx <= 7.5) {
+          record({
+            target,
+            entityKey,
+            exact: false,
+            isLine: 0,
+            distPx,
+            lineWidth: 0,
+            paintOrder: i
+          })
+        }
+      }
+    }
+
+    const sorted = [...bestByEntity.values()].sort((a, b) => {
+      // 厂站图元始终优先于穿过其下方的输电线路
+      if (a.isLine !== b.isLine) return a.isLine - b.isLine
+      if (a.exact !== b.exact) return a.exact ? -1 : 1
+      if (a.exact && b.exact) return b.paintOrder - a.paintOrder
+      if (Math.abs(a.distPx - b.distPx) > 1.5) return a.distPx - b.distPx
+      if (a.isLine && b.isLine && a.lineWidth !== b.lineWidth) return b.lineWidth - a.lineWidth
+      return b.paintOrder - a.paintOrder
+    })
+
+    const candidates = sorted.map(s => s.target)
+    if (!candidates.length) return { target: undefined, candidates: [] }
+    return {
+      target: candidates[((cycleIndex % candidates.length) + candidates.length) % candidates.length],
+      candidates
     }
   }
 

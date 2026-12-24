@@ -8,6 +8,7 @@ import Preview from '../preview'
 import stationDiagram from './station.svg'
 import renewableDiagram from './renewable.svg'
 import chengjiangDiagram from './chengjiang.svg'
+import nodemapDiagram from './nodemap.svg'
 import './viewer.scss'
 
 export default function Viewer() {
@@ -16,6 +17,20 @@ export default function Viewer() {
   const [error, setError] = useState<ImportProblemDetail | null>(null)
   const [loading, setLoading] = useState(false)
   const [dragging, setDragging] = useState(false)
+
+  async function openNodeMap() {
+    setError(null)
+    setLoading(true)
+    try {
+      const { loadGridNodeMapDrawing } = await import('../../nodemap/dxDrawingCase')
+      setDrawing(await loadGridNodeMapDrawing())
+    } catch (cause) {
+      const detail = extractImportDiagnostics(cause)
+      setError({ ...detail, summary: '无法打开节点地图示例，' + detail.summary })
+    } finally {
+      setLoading(false)
+    }
+  }
 
   async function openExample(hub: boolean) {
     setError(null)
@@ -40,10 +55,11 @@ export default function Viewer() {
   // or an arbitrary project name from the fragment.
   useEffect(() => {
     if (window.location.hash === '#chengjiang') void openExample(true)
+    else if (window.location.hash === '#nodemap') void openNodeMap()
   }, [])
 
   function back() {
-    if (window.location.hash === '#chengjiang') {
+    if (window.location.hash === '#chengjiang' || window.location.hash === '#nodemap') {
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
     }
     setDrawing(undefined)
@@ -125,6 +141,16 @@ export default function Viewer() {
               <p>0.4 kV · 双向功率与开关分合</p>
               <button type="button" disabled={loading} onClick={() => openExample(false)}>
                 运行光储充示例 <ArrowRightOutlined aria-hidden />
+              </button>
+            </div>
+          </section>
+          <section className="dx-viewer-example">
+            <img alt="跨江特高压交直流、燃机电源与多电压等级节点拓扑图" src={nodemapDiagram} />
+            <div>
+              <h2>长洲主网节点地图 <span>6 种工况</span></h2>
+              <p>燃机 / 换流站 / 跨江通道 · 一度拓扑与检索</p>
+              <button type="button" disabled={loading} onClick={() => void openNodeMap()}>
+                运行节点地图示例 <ArrowRightOutlined aria-hidden />
               </button>
             </div>
           </section>

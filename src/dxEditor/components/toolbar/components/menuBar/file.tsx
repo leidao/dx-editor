@@ -206,6 +206,18 @@ const File = () => {
         { key: 'chengjiang', label: '澄江枢纽站 · 三电压等级与转供', onClick: () => void runExclusive(async () => {
           if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(chengjiangStation())
         }) },
+        { key: 'nodemapCase', label: '长洲主网节点地图 · 燃机 / 换流站 / 六工况潮流', onClick: () => void runExclusive(async () => {
+          if (!editor || !await editor.documentSession.confirmDiscard()) return
+          setSpinning(true)
+          try {
+            const { loadGridNodeMapDrawing } = await import('@/nodemap/dxDrawingCase')
+            editor.importJson(await loadGridNodeMapDrawing())
+          } catch (error) {
+            message.error('无法打开节点地图示例。' + (error as Error).message)
+          } finally {
+            setSpinning(false)
+          }
+        }) },
         { key: 'station', label: '东港配电室 · 实时监控', onClick: () => void runExclusive(async () => {
           if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(stationExample())
         }) },
@@ -279,6 +291,10 @@ const File = () => {
     {
       key: 'viewer', label: <span className="text-12px ml-10px">打开运行查看器</span>,
       onClick: () => { window.open('?mode=viewer', '_blank', 'noopener,noreferrer') }
+    },
+    {
+      key: 'nodemap', label: <span className="text-12px ml-10px">打开电网节点地图</span>,
+      onClick: () => { window.open('?mode=nodemap', '_blank', 'noopener,noreferrer') }
     },
     {
       key: 'recovery', label: <span className="text-12px ml-10px">恢复本地草稿</span>,

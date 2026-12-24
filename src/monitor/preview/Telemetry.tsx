@@ -1,9 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AimOutlined, DownOutlined, ExperimentOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
 import { Input, Pagination } from 'antd'
+import type { GridNodeMapMeta } from '@/nodemap/dxDrawingCase'
+import type { TideRegimeKey } from '@/nodemap/types'
 import type { Entity, Point, Project, RuntimeSnapshot, Sample, Scalar } from '../model'
 import type { MonitorRuntime } from '../runtime'
 import { exceeds, formatPair, formatValue, QUALITY_TEXT, sampleQuality, seriesSegments } from '../rules'
+import GridEntityCard from './GridEntityCard'
 import { readingLabel } from './readout'
 import { TrendExport } from './RecordExport'
 import './pagination.scss'
@@ -33,6 +36,10 @@ type TelemetryProps = PanelProps & {
   clear: () => void
   focusPoint?: string
   relatedPoints?: string[]
+  gridMeta?: GridNodeMapMeta
+  gridRegime?: TideRegimeKey
+  onGridRegimeChange?: (next: TideRegimeKey) => void
+  onGridFlyTo?: (entityId: string) => void
 }
 
 function Trace({ point, samples }: { point: Point, samples: Sample[] }) {
@@ -215,6 +222,16 @@ export default function Telemetry(props: TelemetryProps) {
           <b>{entity.name}</b><code>{entity.code}</code><AimOutlined />
         </button>
         {selected && <div className="dx-asset-meta">{[entity.kind, entity.voltage, entity.location].filter(Boolean).join(' · ')}</div>}
+        {selected && entity.id === selected && props.gridMeta && props.gridRegime && props.onGridFlyTo && (
+          <GridEntityCard
+            entityId={entity.id}
+            meta={props.gridMeta}
+            regime={props.gridRegime}
+            live={props.live}
+            onRegimeChange={props.onGridRegimeChange}
+            onFlyToEntity={props.onGridFlyTo}
+          />
+        )}
         {!points.length && <p className="dx-run-empty">尚未配置测点</p>}
         {points.map(point => <Reading {...props} key={point.id} point={point} located={point.id === focusPoint} />)}
       </section>)}

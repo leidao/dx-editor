@@ -9,7 +9,13 @@ const host = document.getElementById('root')!
 // Keep the two imports in separate statements. Merging them into one
 // conditional expression can give Vite the editor preload list in both modes.
 async function entry() {
-  if (new URL(window.location.href).searchParams.get('mode') === 'viewer') {
+  const mode = new URL(window.location.href).searchParams.get('mode')
+  if (mode === 'nodemap') {
+    document.title = 'DX 电网节点地图'
+    const { default: NodeMap } = await import('./nodemap')
+    return <NodeMap />
+  }
+  if (mode === 'viewer') {
     document.title = 'DX 运行查看器'
     const { default: Viewer } = await import('./monitor/viewer')
     return <Viewer />

@@ -7,20 +7,32 @@ import {
 import { App as AntApp } from 'antd'
 import { usePanel } from '@/usePanel'
 import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
+import {
+  ensureGridNodeMapMeta,
+  getCachedGridNodeMapMeta,
+  gridNodeMapSampler,
+  isGridNodeMap,
+  type GridNodeMapMeta,
+  type GridPresetKey
+} from '@/nodemap/dxDrawingCase'
+import type { TideRegimeKey } from '@/nodemap/types'
 import type { Drawing } from '../model'
 import { visitObjects } from '../validation'
 import { MonitorRuntime } from '../runtime'
 import { isChengjiang, sampler } from '../chengjiang/plant'
 import StudyBar from '../chengjiang/StudyBar'
 import { alarmState, sourceLabels } from '../rules'
-import { MonitorBoard, type MapLocation } from './board'
+import { MonitorBoard, type CoLocatedState, type HoverPreviewInfo, type MapLocation } from './board'
 import type { PreviewSelection } from './targets'
+import GridStudyBar from './GridStudyBar'
+import GridOverlay from './GridOverlay'
 import Telemetry from './Telemetry'
 import { Alarms, Sources } from './Events'
 import RecordExport from './RecordExport'
 import TagSearchDialog from '../TagSearchDialog'
 import { buildDeviceTagIndex, type DeviceTagEntry } from '../tagSearch'
 import './preview.scss'
+import './gridPreview.scss'
 
 function Clock() {
   const [now, setNow] = useState(Date.now)
@@ -40,9 +52,30 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const { project } = drawing
   const { message } = AntApp.useApp()
   const [study] = useState(() => isChengjiang(project))
+  const [gridMap] = useState(() => isGridNodeMap(project))
+  const [gridMeta, setGridMeta] = useState<GridNodeMapMeta | undefined>(() =>
+    isGridNodeMap(project) ? getCachedGridNodeMapMeta() : undefined
+  )
+  const [gridRegime, setGridRegime] = useState<TideRegimeKey>('sp')
+  const [gridPreset, setGridPreset] = useState<GridPresetKey>('all')
+  const [gridTheme, setGridTheme] = useState<'dark' | 'light'>('dark')
+  const [show220Lines, setShow220Lines] = useState(true)
+  const [full220Flow, setFull220Flow] = useState(false)
+  const [showLabels, setShowLabels] = useState(true)
+  const [hoverInfo, setHoverInfo] = useState<HoverPreviewInfo>()
+  const [coLocated, setCoLocated] = useState<CoLocatedState>()
+  const [batchFocus, setBatchFocus] = useState<{ ids: ReadonlySet<string>; label: string } | null>(null)
+
   // 预览会话启动时固化路由配置快照，防止父组件跨断点重渲染导致 MonitorBoard/runtime 意外重建与停机
   const [sessionRouting] = useState(() => routing)
-  const [runtime] = useState(() => new MonitorRuntime(project, {}, study ? sampler('split') : undefined))
+  const [runtime] = useState(() => {
+    const initialSampler = study
+      ? sampler('split')
+      : isGridNodeMap(project) && getCachedGridNodeMapMeta()
+        ? gridNodeMapSampler('sp', getCachedGridNodeMapMeta())
+        : undefined
+    return new MonitorRuntime(project, {}, initialSampler)
+  })
   const [objectCount] = useState(() => {
     let count = 0
     visitObjects(drawing.children, () => count++)
@@ -65,16 +98,28 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     const source = point && labels.size > 1 ? labels.get(point.sourceId) : undefined
     return { title, source }
   }, [project, location, labels])
-  const [side, setSide] = usePanel(850)
+  const [side, setSide] = usePanel(gridMap ? 99999 : 850)
   const [motion, setMotion] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [rate, setRate] = useState(1)
   const [zoom, setZoom] = useState(1)
   const [key, setKey] = useState(0)
   const [searchOpen, setSearchOpen] = useState(false)
   const searchEntries = useMemo(
-    () => (searchOpen ? buildDeviceTagIndex(project, drawing.children) : []),
-    [searchOpen, project, drawing.children]
+    () => (searchOpen || gridMap ? buildDeviceTagIndex(project, drawing.children) : []),
+    [searchOpen, gridMap, project, drawing.children]
   )
+
+  useEffect(() => {
+    if (!gridMap || gridMeta) return
+    let active = true
+    void ensureGridNodeMapMeta().then(loaded => {
+      if (!active) return
+      setGridMeta(loaded)
+      runtime.setSimulation(gridNodeMapSampler('sp', loaded))
+    })
+    return () => { active = false }
+  }, [gridMap, gridMeta, runtime])
+
   const alarms = live.alarms.filter(alarm => alarmState(alarm) === 'active')
   const good = Object.values(live.samples).filter(sample => sample.quality === 'good').length
   const simCount = project.sources.filter(source => source.kind === 'sim').length
@@ -83,17 +128,27 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     setTab(next)
     setSide(true)
   }, [setSide])
+
   const select = useCallback((item: PreviewSelection) => {
+    setBatchFocus(null)
     setSelection(item)
     setKey(value => value + 1)
-    show('values')
+    if (item.entityId) {
+      show('values')
+    }
   }, [show])
-  const clear = () => {
+
+  const clear = useCallback(() => {
     board.current?.clearFocus()
+    setBatchFocus(null)
+    setGridPreset('all')
     setSelection({ entityId: '' })
-  }
-  const locate = (entityId: string, pointId?: string, step = 0, intent?: 'study' | 'follow') => {
-    const result = board.current?.focusEntity(entityId, pointId, step, study ? 0.92 : 0)
+  }, [])
+
+  const locate = useCallback((entityId: string, pointId?: string, step = 0, intent?: 'study' | 'follow' | 'grid') => {
+    const smooth = Boolean(gridMap && motion)
+    const minZ = study ? 0.92 : gridMap ? 0.72 : 0
+    const result = board.current?.focusEntity(entityId, pointId, step, minZ, smooth)
     if (result !== 'ready') {
       const content = result === 'hidden' ? '关联图形已隐藏，请检查图层或显隐条件'
         : result === 'empty' ? '此设备没有可定位的图形，请检查组合内容' : '此设备尚未关联可见图形'
@@ -101,35 +156,95 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       return
     }
     if (step) return
-    followingStudy.current = !!intent
+    followingStudy.current = intent === 'study' || intent === 'follow'
     if (intent === 'follow') {
       setSelection({ entityId, pointId })
       setKey(value => value + 1)
       return
     }
+    if (intent === 'grid') {
+      setBatchFocus(null)
+      setSelection({ entityId, pointId })
+      setKey(value => value + 1)
+      show('values')
+      return
+    }
     if (tab !== 'values' || intent) select({ entityId, pointId })
-    if (window.innerWidth < 850) setSide(false)
-  }
+    if (window.innerWidth < 850 && !gridMap) setSide(false)
+  }, [gridMap, motion, study, message, tab, select, show, setSide])
 
-  const locateFromSearch = (entry: DeviceTagEntry) => {
+  const locateFromSearch = useCallback((entry: DeviceTagEntry) => {
     const pointId = entry.bindings[0]?.pointId
-    const result = board.current?.focusObjectById(entry.uuid, entry.entityId, pointId, study ? 0.92 : 0.9)
+    const smooth = Boolean(gridMap && motion)
+    const result = board.current?.focusObjectById(entry.uuid, entry.entityId, pointId, study ? 0.92 : gridMap ? 0.78 : 0.9, smooth)
     if (result !== 'ready') {
       const content = result === 'hidden' ? '关联图形已隐藏，请检查图层或显隐条件'
         : result === 'empty' ? '此设备没有可定位的图形，请检查组合内容' : '此设备尚未关联可见图形'
       message.info({ key: 'dx-map-location', content })
       return
     }
+    setBatchFocus(null)
     if (entry.entityId) {
       setSelection({ entityId: entry.entityId, pointId })
       setKey(value => value + 1)
-      if (window.innerWidth >= 850) show('values')
+      if (window.innerWidth >= 850 || gridMap) show('values')
     }
-    if (window.innerWidth < 850) setSide(false)
-  }
+    if (window.innerWidth < 850 && !gridMap) setSide(false)
+  }, [gridMap, motion, study, message, show, setSide])
+
+  const handleRegimeChange = useCallback((next: TideRegimeKey) => {
+    setGridRegime(next)
+    if (gridMeta) {
+      runtime.setSimulation(gridNodeMapSampler(next, gridMeta))
+    }
+  }, [gridMeta, runtime])
+
+  const handlePresetChange = useCallback((nextPreset: GridPresetKey) => {
+    setGridPreset(nextPreset)
+    if (!gridMeta || !board.current) return
+    if (nextPreset === 'all') {
+      setBatchFocus(null)
+      setSelection({ entityId: '' })
+      board.current.fit(motion)
+      return
+    }
+    const targetSet = gridMeta.presetEntityIds[nextPreset]
+    const labelMap: Record<GridPresetKey, string> = {
+      all: '全网全景',
+      north: '江北电网分区',
+      south: '江南电网分区',
+      gasTurbine: '全网燃机集群',
+      converter: '换流站与特高压通道',
+      river: '长江跨江大通道',
+      offshore: '沿海海上风电群'
+    }
+    setSelection({ entityId: '' })
+    if (nextPreset === 'north' || nextPreset === 'south') {
+      setBatchFocus(null)
+    } else {
+      setBatchFocus({ ids: targetSet, label: labelMap[nextPreset] })
+    }
+    board.current.fitArea(node => Boolean(node.userData?.entityId && targetSet.has(node.userData.entityId)), motion)
+  }, [gridMeta, motion])
+
+  const handleBatchHighlight = useCallback((entityIds: string[], label: string) => {
+    const idSet = new Set(entityIds)
+    setSelection({ entityId: '' })
+    setBatchFocus({ ids: idSet, label })
+    board.current?.fitArea(node => Boolean(node.userData?.entityId && idSet.has(node.userData.entityId)), motion)
+  }, [motion])
 
   useLayoutEffect(() => {
-    const viewport = new MonitorBoard(canvas.current!, drawing, select, setZoom, setLocation, sessionRouting)
+    const viewport = new MonitorBoard(
+      canvas.current!,
+      drawing,
+      select,
+      setZoom,
+      setLocation,
+      sessionRouting,
+      gridMap ? setHoverInfo : undefined,
+      gridMap ? setCoLocated : undefined
+    )
     board.current = viewport
     runtime.start()
     return () => {
@@ -137,7 +252,38 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       board.current = undefined
       runtime.stop()
     }
-  }, [runtime, drawing, select, sessionRouting])
+  }, [runtime, drawing, select, sessionRouting, gridMap])
+
+  useEffect(() => {
+    if (!gridMap || !gridMeta || !board.current) return
+    board.current.configureGridMap({
+      labelEntries: gridMeta.labelLodEntries,
+      sub220EdgeIds: gridMeta.sub220EdgeIds
+    })
+  }, [gridMap, gridMeta])
+
+  const activeFocusInfo = useMemo(() => {
+    if (!gridMap || !gridMeta) return { ids: null as ReadonlySet<string> | null, label: '', count: 0 }
+    if (batchFocus) {
+      return { ids: batchFocus.ids, label: batchFocus.label, count: batchFocus.ids.size }
+    }
+    if (selection.entityId) {
+      const hop = gridMeta.oneHopByEntityId.get(selection.entityId) ?? new Set([selection.entityId])
+      const entity = project.entities.find(e => e.id === selection.entityId)
+      return {
+        ids: hop,
+        label: entity ? `${entity.name} · 一度拓扑` : '一度拓扑聚焦',
+        count: hop.size
+      }
+    }
+    return { ids: null, label: '', count: 0 }
+  }, [gridMap, gridMeta, batchFocus, selection.entityId, project.entities])
+
+  useEffect(() => {
+    if (!gridMap) return
+    board.current?.setFocusEntities(activeFocusInfo.ids)
+  }, [gridMap, activeFocusInfo.ids])
+
   useEffect(() => { board.current?.update(live, motion, rate) }, [live, motion, rate])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -156,6 +302,11 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           return
         }
         if (occupiedKey(event)) return
+        if (gridMap && (batchFocus || selection.entityId)) {
+          event.preventDefault()
+          clear()
+          return
+        }
         onExit()
       }
     }
@@ -171,8 +322,9 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('pagehide', leave)
     }
-  }, [onExit, runtime, searchOpen])
+  }, [onExit, runtime, searchOpen, gridMap, batchFocus, selection.entityId, clear])
 
+  const mapBackground = gridMap ? (gridTheme === 'light' ? '#F1F5F9' : '#0B1424') : project.background
   const panel = { project, live, runtime, locate, labels }
   return <div className="dx-run" role="dialog" aria-modal="true" aria-label="运行预览">
     <header className="dx-run-header">
@@ -200,7 +352,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       </div>
     </header>
     <main className="dx-run-main">
-      <div className="dx-run-map" style={{ backgroundColor: project.background }}>
+      <div className="dx-run-map" style={{ backgroundColor: mapBackground }}>
         {study && <StudyBar runtime={runtime} points={project.points} live={live}
           showArea={(ids, panelId) => {
             if (!ids.length && !panelId) board.current?.fit()
@@ -213,6 +365,61 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             const point = project.points.find(p => p.id === id)
             if (point) locate(point.entityId, point.id, 0, follow ? 'follow' : 'study')
           }} />}
+        {gridMap && gridMeta && (
+          <GridStudyBar
+            meta={gridMeta}
+            regime={gridRegime}
+            preset={gridPreset}
+            theme={gridTheme}
+            show220Lines={show220Lines}
+            full220Flow={full220Flow}
+            showLabels={showLabels}
+            live={live}
+            runtime={runtime}
+            onRegimeChange={handleRegimeChange}
+            onPresetChange={handlePresetChange}
+            onToggle220Lines={() => {
+              const next = !show220Lines
+              setShow220Lines(next)
+              board.current?.setLayerVisible('layer-220kv-lines', next)
+            }}
+            onToggleFull220Flow={() => {
+              const next = !full220Flow
+              setFull220Flow(next)
+              board.current?.setFull220Flow(next)
+            }}
+            onToggleLabels={() => {
+              const next = !showLabels
+              setShowLabels(next)
+              board.current?.setLayerVisible('station-labels', next)
+            }}
+            onToggleTheme={() => {
+              const next = gridTheme === 'dark' ? 'light' : 'dark'
+              setGridTheme(next)
+              board.current?.setGridTheme(next)
+            }}
+            onLocateEntity={eid => locate(eid, undefined, 0, 'grid')}
+          />
+        )}
+        {gridMap && (
+          <GridOverlay
+            project={project}
+            meta={gridMeta}
+            regime={gridRegime}
+            live={live}
+            entries={searchEntries}
+            hoverInfo={hoverInfo}
+            coLocated={coLocated}
+            focusLabel={activeFocusInfo.label}
+            focusCount={activeFocusInfo.count}
+            onSelectEntry={locateFromSearch}
+            onBatchHighlight={handleBatchHighlight}
+            onClearFocus={clear}
+            onSelectCoLocated={idx => {
+              if (coLocated) board.current?.selectCandidateAt(idx, coLocated.entities)
+            }}
+          />
+        )}
         <div className="dx-run-canvas" ref={canvas} aria-label="只读单线图" />
         {!drawing.children.length && <div className="dx-empty-map">图纸为空，请返回编辑添加图元。</div>}
         <div className="dx-map-tools">
@@ -232,7 +439,11 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             <button title="缩小" aria-label="缩小" onClick={() => board.current?.zoomBy(0.8)}><MinusOutlined /></button>
             <output>{Math.round(zoom * 100)}%</output>
             <button title="放大" aria-label="放大" onClick={() => board.current?.zoomBy(1.25)}><PlusOutlined /></button>
-            <button title="适合窗口" aria-label="适合窗口" onClick={() => board.current?.fit()}><ExpandOutlined /></button>
+            <button title="适合窗口" aria-label="适合窗口" onClick={() => {
+              setBatchFocus(null)
+              setGridPreset('all')
+              board.current?.fit(gridMap && motion)
+            }}><ExpandOutlined /></button>
             <select aria-label="动效播放速度" title="仅调整动效播放速度，采样频率不变" value={rate}
               onChange={e => setRate(Number(e.target.value))}>
               {[0.25, 0.5, 1].map(speed => <option key={speed} value={speed}>{speed}×</option>)}
@@ -253,8 +464,20 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         </button>)}
           <button className="dx-close-panel" title="关闭面板" onClick={() => setSide(false)}><RightOutlined /></button>
         </nav>
-        {tab === 'values' && <Telemetry {...panel} key={key} selected={selection.entityId} clear={clear}
-          focusPoint={selection.pointId} relatedPoints={selection.relatedPoints} />}
+        {tab === 'values' && (
+          <Telemetry
+            {...panel}
+            key={key}
+            selected={selection.entityId}
+            clear={clear}
+            focusPoint={selection.pointId}
+            relatedPoints={selection.relatedPoints}
+            gridMeta={gridMap ? gridMeta : undefined}
+            gridRegime={gridMap ? gridRegime : undefined}
+            onGridRegimeChange={gridMap ? handleRegimeChange : undefined}
+            onGridFlyTo={gridMap ? eid => locate(eid, undefined, 0, 'grid') : undefined}
+          />
+        )}
         {tab === 'alarms' && <Alarms {...panel} />}
         {tab === 'sources' && <Sources {...panel} />}
       </aside>}
@@ -263,7 +486,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       <span><i className={good === project.points.length && good ? 'active' : ''}/> 质量正常测点 {good} / {project.points.length}</span>
       <span>{Object.keys(live.overrides).length} 项手动模拟</span>
       <span><BorderOutlined /> {objectCount} 个图形</span>
-      <span>单击设备查看实时数据，拖动画布平移</span>
+      <span>{gridMap ? '单击任意燃机、厂站或线路聚焦一度拓扑，点空白或按 Esc 恢复全景' : '单击设备查看实时数据，拖动画布平移'}</span>
     </footer>
     <TagSearchDialog
       open={searchOpen}
