@@ -133,15 +133,27 @@
   border-radius: 10px; padding: 4px 5px; gap: 2px;
   button { height: 30px; padding: 0 10px; white-space: nowrap; color: var(--ink-secondary); font-weight: 500; }
   button:last-child { padding-left: 8px; }
+  .dx-bounds-btn {
+    padding: 0 8px;
+    border-left: 1px solid var(--line);
+    &.is-active {
+      color: var(--accent);
+      background: rgba(37, 99, 235, 0.08);
+    }
+  }
   select {
     font: inherit; font-weight: 500; font-variant-numeric: tabular-nums; cursor: pointer; height: 26px;
     border: 0; border-left: 1px solid var(--line); padding-left: 8px; background: var(--surface); color: var(--ink-secondary);
     &:hover { color: var(--accent); }
   }
   output { min-width: 48px; text-align: center; font-weight: 600; color: var(--ink); }
-  @media (max-width: 365px) {
-    button { padding: 0 5px; }
-    output { min-width: 40px; }
+  @media (max-width: 580px) {
+    .dx-bounds-label { display: none; }
+    .dx-bounds-btn { padding: 0 7px; }
+  }
+  @media (max-width: 395px) {
+    button { padding: 0 6px; }
+    output { min-width: 42px; }
   }
 }
 .dx-run .dx-rail-toggle {

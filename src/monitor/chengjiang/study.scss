@@ -15,10 +15,10 @@
     white-space: nowrap;
     margin-right: 2px;
   }
-  .dx-study-tabs {
+  .dx-study-tabs,
+  .dx-dim-tabs {
     display: flex;
     gap: 2px;
-    margin-right: auto;
     padding: 3px;
     border-radius: 8px;
     background: #e2e8f0;
@@ -39,8 +39,8 @@
       }
     }
   }
-  .dx-study-tabs.dx-heat-dim-tabs {
-    margin-right: 0;
+  .dx-study-tabs {
+    margin-right: auto;
   }
   .dx-study-switch { display: none; }
   select, .dx-study-focus {
@@ -94,6 +94,7 @@
 }
 @container (max-width: 960px) {
   .dx-run .dx-study {
+    .dx-study-controls { flex-wrap: wrap; }
     .dx-study-tabs { display: none; }
     .dx-study-switch { display: block; margin-right: auto; width: 120px; color: #0f766e; border-color: #5eead4; font-weight: 600; }
   }

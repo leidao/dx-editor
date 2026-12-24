@@ -130,17 +130,17 @@ export default function Viewer() {
             </button>
           </section>
           <section className="dx-viewer-example">
-            <img alt="两台三绕组主变与 110、35、10 kV 分段母线" src={chengjiangDiagram} width={320} height={164} />
+            <img className="is-panorama-dark" alt="澄江枢纽站 110、35、10 kV 全站主变与十六路进出线全貌图" src={chengjiangDiagram} width={320} height={164} />
             <div>
-              <h2>澄江枢纽站 <span>7 种工况</span></h2>
-              <p>110 / 35 / 10 kV · 转供与故障</p>
+              <h2>澄江枢纽站 <span>7 工况 · 2D / 2.5D</span></h2>
+              <p>110 / 35 / 10 kV · 转供故障与立体变电站</p>
               <button type="button" disabled={loading} onClick={() => openExample(true)}>
                 运行澄江示例 <ArrowRightOutlined aria-hidden />
               </button>
             </div>
           </section>
           <section className="dx-viewer-example">
-            <img alt="双进线分段母线与四路馈线示意图" src={stationDiagram} width={320} height={164} />
+            <img className="is-panorama-light" alt="东港配电室双主变、分段母联与四路 10kV 馈线完整全貌图" src={stationDiagram} width={320} height={164} />
             <div>
               <h2>东港配电室 <span>本地模拟</span></h2>
               <p>10 kV · 双进线、母联与四路馈线</p>
@@ -151,7 +151,7 @@ export default function Viewer() {
             </div>
           </section>
           <section className="dx-viewer-example">
-            <img alt="低压母线、风电、光伏、储能和充电支路" src={renewableDiagram} width={320} height={164} />
+            <img className="is-panorama-light" alt="云岚光储充站公共并网点与光伏、风电、储能、超充四支路完整全貌图" src={renewableDiagram} width={320} height={164} />
             <div>
               <h2>云岚光储充站 <span>本地模拟</span></h2>
               <p>0.4 kV · 双向功率与开关分合</p>

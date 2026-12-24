@@ -33,11 +33,21 @@ type Props = {
   runtime: MonitorRuntime
   points: Point[]
   live: RuntimeSnapshot
+  dimension?: '2d' | '25d'
+  onDimensionChange?: (next: '2d' | '25d') => void
   showArea: (entities: string[], panel?: string) => void
   onFocus: (pointId: string, follow?: boolean) => void
 }
 
-export default function StudyBar({ runtime, points, live, showArea, onFocus }: Props) {
+export default function StudyBar({
+  runtime,
+  points,
+  live,
+  dimension = '2d',
+  onDimensionChange,
+  showArea,
+  onFocus
+}: Props) {
   const [mode, setMode] = useState<Mode>('split')
   const current = modes.find(item => item.id === mode)!
   const point = points.find(item => item.id === current.focus)!
@@ -77,6 +87,24 @@ export default function StudyBar({ runtime, points, live, showArea, onFocus }: P
       <button type="button" className="dx-study-focus" onClick={() => onFocus(current.focus)}>
         <AimOutlined aria-hidden />查看重点
       </button>
+      {onDimensionChange && (
+        <div className="dx-dim-tabs" role="group" aria-label="切换澄江站 2D 与 2.5D 组态视角">
+          <button
+            type="button"
+            aria-pressed={dimension === '2d'}
+            onClick={() => onDimensionChange('2d')}
+          >
+            2D 一次接线
+          </button>
+          <button
+            type="button"
+            aria-pressed={dimension === '25d'}
+            onClick={() => onDimensionChange('25d')}
+          >
+            2.5D 轴测变电站
+          </button>
+        </div>
+      )}
     </div>
     <div className="dx-study-hint">
       <span role="status">{manual ? '已叠加手动值。馈线分闸时功率设定暂存，合闸后生效。' : current.tip}</span>

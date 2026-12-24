@@ -28,14 +28,18 @@ function rotationOrigin(node: Object2D) {
 
 /** Apply all local poses before measuring a moving subtree, including nested rotations. */
 export function applyFrame(effects: Presentation[], seconds: number) {
-  const changed = new Set<Object2D>()
+  const deepChanged = new Set<Object2D>()
+  const leafChanged = new Set<Object2D>()
   const ends = new Set<MovingEnd>()
   for (const effect of effects) {
-    const root = effect.frame(seconds, ends)
-    if (root) changed.add(root)
+    const updated = effect.frame(seconds, ends)
+    if (!updated) continue
+    if (updated.kind === 'leaf') leafChanged.add(updated.target)
+    else deepChanged.add(updated.target)
   }
-  alignMovingEnds(ends, changed)
-  for (const root of changed) root.computeBoundsBox(true)
+  alignMovingEnds(ends, deepChanged)
+  for (const leaf of leafChanged) leaf.computeBoundsBox(false)
+  for (const root of deepChanged) root.computeBoundsBox(true)
 }
 
 function switchDisplay(ctx: CanvasRenderingContext2D, object: Img, signal: Evaluated, color: string) {
@@ -645,7 +649,7 @@ export class Presentation {
     }
   }
 
-  frame(seconds: number, pending?: Set<MovingEnd>) {
+  frame(seconds: number, pending?: Set<MovingEnd>): { kind: 'leaf' | 'deep'; target: Object2D } | undefined {
     this.now = seconds
     const { origin, node, effects: { rotate } } = this
     if (!origin || !rotate) return
@@ -657,7 +661,11 @@ export class Presentation {
     if (angle) node.position.rotateAround(origin.center, angle)
     node.rotate = origin.rotate + angle
     for (const end of origin.ends) pending?.add(end)
-    return origin.root
+    // 无挂载连线且非组合的独立旋转图元（如水泵叶轮、风机叶片）仅需局部更新自身包围盒，避免连坐重算整组数百个兄弟节点
+    if (!origin.ends.length && !(node instanceof Group)) {
+      return { kind: 'leaf', target: node }
+    }
+    return { kind: 'deep', target: origin.root }
   }
 
   private image(ctx: CanvasRenderingContext2D, node: Img, color: string) {

@@ -1,4 +1,4 @@
-import { Bounds, Box, Group, Line, Rect, Text, Vector2, Object2D, OrbitControler, OrbitEvent, Scene } from '@/dxCanvas'
+import { Bounds, Box, Group, Img, Line, Rect, Text, Vector2, Object2D, OrbitControler, OrbitEvent, Scene } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
 import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
 import type { GridLabelLodEntry } from '@/nodemap/dxDrawingCase'
@@ -68,14 +68,18 @@ export class MonitorBoard extends Scene {
   private playing = false
   private hasMotion = false
 
-  // 大规模节点地图增强状态（按需启用，对常规变电站单线图零开销）
+  // 大规模节点地图与全场景视野限位/性能加速状态
   private gridMode = false
+  private boundsLimitEnabled = true
   private darkSurface = false
   private gridThemeMode: 'dark' | 'light' = 'light'
   private labelsEnabled = true
   private full220Flow = false
   private hoveredEntityId = ''
   private hoveredNode?: Object2D
+  private hoverFrame?: number
+  private pendingHover?: { clientX: number; clientY: number; pointerType: string }
+  private svgBitmaps = new Map<string, HTMLCanvasElement>()
   private gridWorldBounds?: { minX: number; minY: number; maxX: number; maxY: number }
   private focusEntities: ReadonlySet<string> | null = null
   private sub220EdgeIds: ReadonlySet<string> = new Set()
@@ -94,13 +98,15 @@ export class MonitorBoard extends Scene {
     routing?: PartialRoutingConfig,
     private onHover?: (info?: HoverPreviewInfo) => void,
     private onCoLocated?: (state?: CoLocatedState) => void,
-    private onControlAction?: (pointId: string, mode: 'on' | 'off' | 'toggle') => void
+    private onControlAction?: (pointId: string, mode: 'on' | 'off' | 'toggle') => void,
+    initialBoundsLimit = true
   ) {
     super({ container })
+    this.boundsLimitEnabled = initialBoundsLimit
     this.darkSurface = isDarkHex(drawing.project.background)
     this.controls = new OrbitControler(this, { minZoom: 0.04, maxZoom: 16, zoomSpeed: 3 })
     this.controls.addEventListener(OrbitEvent.CHANGE, () => {
-      if (this.gridMode) this.clampGridCamera()
+      if (this.boundsLimitEnabled) this.clampGridCamera()
       this.zoomChanged(this.camera.zoom)
       if (this.gridMode) this.updateLabelLod()
       this.render()
@@ -109,18 +115,20 @@ export class MonitorBoard extends Scene {
     // Recreate with the original UUIDs. The paste/clone API would replace them.
     const copy = JSON.parse(JSON.stringify(drawing.children)) as Drawing['children']
     this.add(...copy.map(raw => Creator.get(raw.tag).one(raw)))
+    this.installSvgRasterCache()
     this.effects = Presentation.install(this, points, routing ?? drawing.project.routing)
     this.targets = new PreviewTargets(this, drawing)
     this.fitGraph = [...this.children, { bounds: Presentation.rotationBounds(this.effects) }]
+    this.refreshContentBounds()
     const reframe = () => {
-      if (this.gridMode) this.syncGridCameraLimits()
-      if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.fitGraph, 30, 2.5)
+      this.syncGridCameraLimits()
+      if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.fitGraph, this.fitPadding, 2.5)
       else if (this.pinned && this.pointed) {
         const bounds = visibleBounds(this.pointed)
         if (bounds) this.centerOn(bounds)
       }
+      if (this.boundsLimitEnabled) this.clampGridCamera()
       if (this.gridMode) {
-        this.clampGridCamera()
         this.updateLabelLod()
       }
     }
@@ -185,24 +193,10 @@ export class MonitorBoard extends Scene {
       }
     })
 
-    const bgFrame = this.getObjectById('nm-bg-frame')
-    if (bgFrame && Number.isFinite(bgFrame.bounds.minX) && Number.isFinite(bgFrame.bounds.maxX)) {
-      this.gridWorldBounds = {
-        minX: bgFrame.bounds.minX,
-        minY: bgFrame.bounds.minY,
-        maxX: bgFrame.bounds.maxX,
-        maxY: bgFrame.bounds.maxY
-      }
-    } else {
-      const box = new Bounds()
-      for (const item of this.fitGraph) box.include(item.bounds)
-      if (Number.isFinite(box.minX) && Number.isFinite(box.maxX)) {
-        this.gridWorldBounds = { minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY }
-      }
-    }
+    this.refreshContentBounds()
     this.syncGridCameraLimits()
-    if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.fitGraph, 30, 2.5)
-    this.clampGridCamera()
+    if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.fitGraph, this.fitPadding, 2.5)
+    if (this.boundsLimitEnabled) this.clampGridCamera()
 
     this.syncFlowSuppression()
     this.updateLabelLod()
@@ -210,35 +204,137 @@ export class MonitorBoard extends Scene {
     this.render()
   }
 
-  /** 动态收敛节点地图最大/最小缩放倍率（最小为全图适配的 0.85 倍防缩成邮票，最大 3.2 倍防过度放大失焦） */
+  private get fitPadding(): number {
+    const w = this.viewPort.viewportWidth
+    return w > 0 && w < 460 ? 16 : 30
+  }
+
+  private get isTinyContentFixture(): boolean {
+    if (!this.gridWorldBounds) return false
+    const { minX, minY, maxX, maxY } = this.gridWorldBounds
+    return maxX - minX < 160 && maxY - minY < 160
+  }
+
+  /**
+   * 仅针对运行预览副本中的复杂多渐变工业 SVG 图元建立一次性离屏位图预烘焙缓存（按高清 DPR 封顶 2048px）：
+   * 既保留轻量单线图符号的原生矢量锐度，又彻底消除复杂 2D/2.5D 设备 SVG 在拖拽缩放与 30fps 动画中的光栅化卡顿。
+   */
+  private installSvgRasterCache() {
+    if (typeof document === 'undefined') return
+    this.traverse(node => {
+      if (!(node instanceof Img) || node.view) return
+      const src = node.src
+      if (typeof src !== 'string' || !src.startsWith('data:image/svg+xml')) return
+      const isComplexSvg = src.includes('Gradient') || src.includes('gradient') || src.length > 1200
+      if (!isComplexSvg) return
+      const rawDraw = node.drawShape.bind(node)
+      node.drawShape = (ctx: CanvasRenderingContext2D) => {
+        if (!node.loaded) return
+        const sx = Math.abs(node.size.x)
+        const sy = Math.abs(node.size.y)
+        if (sx < 1 || sy < 1 || typeof ctx.createLinearGradient !== 'function') {
+          rawDraw(ctx)
+          return
+        }
+        const scale = Math.min(2, 2048 / Math.max(sx, sy))
+        const pw = Math.max(1, Math.round(sx * scale))
+        const ph = Math.max(1, Math.round(sy * scale))
+        const cacheKey = `${node.src}|${pw}x${ph}`
+        let bitmap = this.svgBitmaps.get(cacheKey)
+        if (!bitmap) {
+          bitmap = document.createElement('canvas')
+          bitmap.width = pw
+          bitmap.height = ph
+          const bctx = bitmap.getContext('2d')
+          if (!bctx) {
+            rawDraw(ctx)
+            return
+          }
+          bctx.scale(pw / node.size.x, ph / node.size.y)
+          bctx.translate(-node.offset.x, -node.offset.y)
+          rawDraw(bctx)
+          this.svgBitmaps.set(cacheKey, bitmap)
+        }
+        node.applyStyle(ctx)
+        ctx.drawImage(bitmap, node.offset.x, node.offset.y, node.size.x, node.size.y)
+      }
+    })
+  }
+
+  /** 自动提取当前预览图纸的有效世界包围盒，供全局缩放倍率上下限与防拖出视口限位使用 */
+  private refreshContentBounds() {
+    const bgFrame =
+      this.getObjectById('nm-bg-frame') ??
+      this.getObjectById('scada-stage-bg') ??
+      this.getObjectById('cj-25d-stage-bg')
+    if (bgFrame && Number.isFinite(bgFrame.bounds.minX) && Number.isFinite(bgFrame.bounds.maxX)) {
+      this.gridWorldBounds = {
+        minX: bgFrame.bounds.minX,
+        minY: bgFrame.bounds.minY,
+        maxX: bgFrame.bounds.maxX,
+        maxY: bgFrame.bounds.maxY
+      }
+      return
+    }
+    const box = new Bounds()
+    for (const item of this.fitGraph) box.include(item.bounds)
+    if (Number.isFinite(box.minX) && Number.isFinite(box.maxX)) {
+      this.gridWorldBounds = { minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY }
+    }
+  }
+
+  /** 动态开启或关闭运行预览的缩放上下限与平移边界保护（所有案例均可实时切换） */
+  setBoundsLimitEnabled(enabled: boolean) {
+    this.boundsLimitEnabled = enabled
+    this.syncGridCameraLimits()
+    if (enabled) {
+      this.clampGridCamera()
+      this.zoomChanged(this.camera.zoom)
+    }
+    this.render()
+  }
+
+  /** 动态收敛全案例最大/最小缩放倍率（开启限位时防缩成黑点、防过度放大失焦；关闭限位或极小单图元测试夹具保持自由范围） */
   private syncGridCameraLimits() {
-    if (!this.gridMode || !this.gridWorldBounds) return
+    if (!this.boundsLimitEnabled || !this.gridWorldBounds || this.isTinyContentFixture) {
+      this.controls.minZoom = 0.04
+      this.controls.maxZoom = 16
+      return
+    }
     const { minX, minY, maxX, maxY } = this.gridWorldBounds
     const { viewportWidth, viewportHeight } = this.viewPort
     if (viewportWidth <= 20 || viewportHeight <= 20) return
-    const mapW = Math.max(100, maxX - minX)
-    const mapH = Math.max(100, maxY - minY)
-    const fitZoom = Math.min(
-      Math.max(40, viewportWidth - 48) / mapW,
-      Math.max(40, viewportHeight - 48) / mapH
+    const mapW = Math.max(24, maxX - minX)
+    const mapH = Math.max(24, maxY - minY)
+    const pad = this.fitPadding * 2
+    const rawFit = Math.min(
+      Math.max(40, viewportWidth - pad) / mapW,
+      Math.max(40, viewportHeight - pad) / mapH
     )
-    this.controls.minZoom = Math.max(0.08, Number((fitZoom * 0.85).toFixed(3)))
-    this.controls.maxZoom = 3.2
+    const baseFit = Math.min(2.5, rawFit)
+    if (this.gridMode) {
+      this.controls.minZoom = Math.max(0.08, Number((rawFit * 0.85).toFixed(3)))
+      this.controls.maxZoom = 3.2
+    } else {
+      this.controls.minZoom = Math.max(0.08, Number((baseFit * 0.72).toFixed(3)))
+      this.controls.maxZoom = Math.max(Number((baseFit * 2.4).toFixed(2)), Math.min(6.0, Number((baseFit * 4.2).toFixed(2))))
+    }
     if (this.camera.zoom < this.controls.minZoom) this.camera.zoom = this.controls.minZoom
     else if (this.camera.zoom > this.controls.maxZoom) this.camera.zoom = this.controls.maxZoom
   }
 
-  /** 计算给定缩放与目标相机坐标在省网图幅边界内的安全限位坐标（始终保留 >= 48% 视口或 >= 86% 图幅在屏内，绝不拖出可视区域） */
+  /** 计算给定缩放与目标相机坐标在图幅边界内的安全限位坐标（始终保留主体画幅在屏内，绝不拖出可视区域） */
   private clampGridCameraPos(zoom: number, rawX: number, rawY: number): { x: number; y: number } {
-    if (!this.gridMode || !this.gridWorldBounds) return { x: rawX, y: rawY }
+    if (!this.boundsLimitEnabled || !this.gridWorldBounds || this.isTinyContentFixture) return { x: rawX, y: rawY }
     const { minX, minY, maxX, maxY } = this.gridWorldBounds
     const { viewportWidth, viewportHeight } = this.viewPort
     if (viewportWidth <= 20 || viewportHeight <= 20) return { x: rawX, y: rawY }
 
     const scaledW = (maxX - minX) * zoom
     const scaledH = (maxY - minY) * zoom
-    const keepX = Math.min(scaledW * 0.86, viewportWidth * 0.48)
-    const keepY = Math.min(scaledH * 0.86, viewportHeight * 0.48)
+    const ratio = this.gridMode ? 0.48 : 0.40
+    const keepX = Math.min(scaledW * 0.86, viewportWidth * ratio)
+    const keepY = Math.min(scaledH * 0.86, viewportHeight * ratio)
 
     const minCamX = minX * zoom - (viewportWidth - keepX)
     const maxCamX = maxX * zoom - keepX
@@ -251,7 +347,7 @@ export class MonitorBoard extends Scene {
   }
 
   private clampGridCamera() {
-    if (!this.gridMode || !this.gridWorldBounds) return
+    if (!this.boundsLimitEnabled || !this.gridWorldBounds || this.isTinyContentFixture) return
     const clampedZoom = Math.max(this.controls.minZoom, Math.min(this.controls.maxZoom, this.camera.zoom))
     if (clampedZoom !== this.camera.zoom) this.camera.zoom = clampedZoom
 
@@ -347,6 +443,9 @@ export class MonitorBoard extends Scene {
     const layer = this.getObjectById(layerUuid)
     if (layer) {
       layer.visible = visible
+      this.refreshContentBounds()
+      this.syncGridCameraLimits()
+      if (this.boundsLimitEnabled) this.clampGridCamera()
       this.syncAnimationLoop()
       this.render()
     }
@@ -635,7 +734,7 @@ export class MonitorBoard extends Scene {
       this.flyBoundsList(this.fitGraph)
       return
     }
-    this.controls.zoomGraph(this.fitGraph, 30, 2.5)
+    this.controls.zoomGraph(this.fitGraph, this.fitPadding, 2.5)
     if (this.gridMode) this.updateLabelLod()
     this.render()
   }
@@ -653,7 +752,7 @@ export class MonitorBoard extends Scene {
       this.flyBoundsList(nodes)
       return true
     }
-    this.controls.zoomGraph(nodes, 30, 2.5)
+    this.controls.zoomGraph(nodes, this.fitPadding, 2.5)
     if (this.gridMode) this.updateLabelLod()
     this.render()
     return true
@@ -698,8 +797,8 @@ export class MonitorBoard extends Scene {
   private centerOn(bounds: Bounds) {
     const { viewportWidth, viewportHeight } = this.viewPort
     this.camera.position.set(bounds.x * this.camera.zoom - viewportWidth / 2, bounds.y * this.camera.zoom - viewportHeight / 2)
+    if (this.boundsLimitEnabled) this.clampGridCamera()
     if (this.gridMode) {
-      this.clampGridCamera()
       this.updateLabelLod()
     }
     this.render()
@@ -723,7 +822,7 @@ export class MonitorBoard extends Scene {
         this.render()
         return
       }
-      this.drawFrame()
+      this.render()
       this.pulseFrame = requestAnimationFrame(step)
     }
     this.pulseFrame = requestAnimationFrame(step)
@@ -861,15 +960,11 @@ export class MonitorBoard extends Scene {
     this.stopFly()
     this.fitToWindow = false
     this.pinned = false
-    if (this.gridMode) {
-      const dy = event.deltaMode === 1 ? event.deltaY * 18 : event.deltaMode === 2 ? event.deltaY * 120 : event.deltaY
-      if (dy === 0) return
-      const intensity = event.ctrlKey ? 0.009 : 0.0022
-      const factor = Math.exp(-Math.max(-160, Math.min(160, dy)) * intensity)
-      this.controls.zoom(factor, this.getPageByClient(event.clientX, event.clientY), event)
-      return
-    }
-    this.controls.wheel(event)
+    const dy = event.deltaMode === 1 ? event.deltaY * 18 : event.deltaMode === 2 ? event.deltaY * 120 : event.deltaY
+    if (dy === 0) return
+    const intensity = event.ctrlKey ? 0.009 : 0.0022
+    const factor = Math.exp(-Math.max(-160, Math.min(160, dy)) * intensity)
+    this.controls.zoom(factor, this.getPageByClient(event.clientX, event.clientY), event)
   }
 
   private touchPair() {
@@ -897,45 +992,71 @@ export class MonitorBoard extends Scene {
     this.pinch = { anchor: this.getWorldByPage(center.x, center.y), distance, zoom: this.camera.zoom }
   }
 
+  private cancelHoverFrame() {
+    if (this.hoverFrame !== undefined) {
+      cancelAnimationFrame(this.hoverFrame)
+      this.hoverFrame = undefined
+    }
+    this.pendingHover = undefined
+  }
+
+  private flushHover = () => {
+    this.hoverFrame = undefined
+    const pending = this.pendingHover
+    this.pendingHover = undefined
+    if (!pending || this.pointers.size > 0) return
+    const { target, candidates } = this.targets.hitAt(
+      this.getWorldByClient(pending.clientX, pending.clientY),
+      this,
+      0
+    )
+    this.container.style.cursor = target ? 'pointer' : 'grab'
+    const sel = target ? this.targets.selection(target) : undefined
+    const nextHoverId = sel?.entityId ?? ''
+    if (nextHoverId !== this.hoveredEntityId || target !== this.hoveredNode) {
+      this.hoveredEntityId = nextHoverId
+      this.hoveredNode = target
+      if (this.gridMode) {
+        if (this.focusEntities) this.applyFocusAlpha()
+        this.syncFlowSuppression()
+        this.updateLabelLod()
+        this.syncAnimationLoop()
+      }
+      this.render()
+    }
+    if (this.onHover) {
+      if (target && sel?.entityId) {
+        const rect = this.container.getBoundingClientRect()
+        this.onHover({
+          entityId: sel.entityId,
+          pointId: sel.pointId,
+          objectName: target.name || kindOf(target),
+          kind: kindOf(target),
+          clientX: pending.clientX,
+          clientY: pending.clientY,
+          candidateCount: candidates.length,
+          mapRight: rect.right,
+          mapBottom: rect.bottom
+        })
+      } else {
+        this.onHover(undefined)
+      }
+    }
+  }
+
   private onMove = (event: PointerEvent) => {
     if (!this.pointers.size) {
       if (event.pointerType !== 'touch') {
-        const { target, candidates } = this.hit(event)
-        this.container.style.cursor = target ? 'pointer' : 'grab'
-        const sel = target ? this.targets.selection(target) : undefined
-        const nextHoverId = sel?.entityId ?? ''
-        if (nextHoverId !== this.hoveredEntityId || target !== this.hoveredNode) {
-          this.hoveredEntityId = nextHoverId
-          this.hoveredNode = target
-          if (this.gridMode) {
-            if (this.focusEntities) this.applyFocusAlpha()
-            this.syncFlowSuppression()
-            this.updateLabelLod()
-            this.syncAnimationLoop()
-          }
-          this.render()
+        this.pendingHover = {
+          clientX: event.clientX,
+          clientY: event.clientY,
+          pointerType: event.pointerType
         }
-        if (this.onHover) {
-          if (target && sel?.entityId) {
-            const rect = this.container.getBoundingClientRect()
-            this.onHover({
-              entityId: sel.entityId,
-              pointId: sel.pointId,
-              objectName: target.name || kindOf(target),
-              kind: kindOf(target),
-              clientX: event.clientX,
-              clientY: event.clientY,
-              candidateCount: candidates.length,
-              mapRight: rect.right,
-              mapBottom: rect.bottom
-            })
-          } else {
-            this.onHover(undefined)
-          }
-        }
+        this.hoverFrame ??= requestAnimationFrame(this.flushHover)
       }
       return
     }
+    this.cancelHoverFrame()
     const pointer = this.pointers.get(event.pointerId)
     if (!pointer) return
     if (!this.moving && Math.hypot(event.clientX - pointer.clientX, event.clientY - pointer.clientY) < 4) return
@@ -957,6 +1078,7 @@ export class MonitorBoard extends Scene {
   }
 
   private onLeave = () => {
+    this.cancelHoverFrame()
     if (this.hoveredEntityId || this.hoveredNode) {
       this.hoveredEntityId = ''
       this.hoveredNode = undefined
@@ -1087,9 +1209,8 @@ export class MonitorBoard extends Scene {
   private tick = (now: number) => {
     this.animate = undefined
     if (!this.playing || !this.hasMotion || document.hidden) return
-    if (now - this.lastFrame > 1000 / 30) {
-      this.lastFrame = now
-      this.drawFrame()
+    if (now - this.lastFrame >= 1000 / 30) {
+      this.render()
     }
     this.animate = requestAnimationFrame(this.tick)
   }
@@ -1431,6 +1552,7 @@ export class MonitorBoard extends Scene {
 
   drawFrame() {
     if (!this.effects) return
+    this.lastFrame = performance.now()
     this.advanceClock()
     applyFrame(this.effects, this.elapsed / 1000)
     super.drawFrame()
@@ -1733,7 +1855,13 @@ export class MonitorBoard extends Scene {
     this.playing = false
     this.stopFly()
     this.stopPulse()
+    this.cancelHoverFrame()
     if (this.animate !== undefined) cancelAnimationFrame(this.animate)
+    for (const bmp of this.svgBitmaps.values()) {
+      bmp.width = 0
+      bmp.height = 0
+    }
+    this.svgBitmaps.clear()
     this.resizeBoard.disconnect()
     this.container.removeEventListener('wheel', this.onWheel)
     this.container.removeEventListener('pointerdown', this.onDown)

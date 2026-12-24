@@ -8,16 +8,21 @@ import {
   BUFFER_TANK_ISO_FRONT,
   CONTROL_VALVE_2D,
   DIAL_GAUGE_2D,
+  DIRT_SEPARATOR_25D,
   DIRT_STRAINER_2D,
+  EXPANSION_VESSEL_25D,
   FLOW_METER_2D,
+  HEADER_MANIFOLD_25D,
   ISO_PLATFORM_25D,
   PIPE_FLANGE_H,
   PLATE_HX_25D,
   PLATE_HX_2D,
+  PLC_CABINET_BANK_25D,
   PUMP_HOUSING_2D,
   PUMP_IMPELLER,
   PUMP_SKID_25D,
   SCADA_HEADER_CROWN,
+  SOFTENER_TWINS_25D,
   STAGE_AMBIENT_2D,
   VALVE_25D,
   WELL_VESSEL_25D,
@@ -1281,7 +1286,7 @@ export function heatStationDrawing(): Drawing {
     mkImg('25d-iso-stage', '2.5D三维厚地台沙盘', ISO_PLATFORM_25D, [468, 226], [1416, 822], 'plc', [], false),
     mkText('25d-mode-watermark', '2.5D立体视角标识', '2.5D 等轴测立体工艺沙盘  ·  架空管网落影 / 夹层玻璃储罐 / 空间引线标牌', [492, 252], 13.5, '#7DD3FC', 'left', 700),
     mkText('25d-zone-1', '换热分区标号', 'ZONE-01 一次热网与板换岛', [986, 288], 11.5, '#6482A6', 'center', 700),
-    mkText('25d-zone-2', '泵组分区标号', 'ZONE-02 二次变频循环泵岛', [1794, 444], 11.5, '#6482A6', 'right', 700),
+    mkText('25d-zone-2', '泵组分区标号', 'ZONE-02 二次变频循环泵岛', [1794, 342], 11.5, '#6482A6', 'right', 700),
     mkText('25d-zone-3', '补水分区标号', 'ZONE-03 软化制水与定压补水区', [674, 836], 11.5, '#6482A6', 'left', 700)
   ]
 
@@ -1314,6 +1319,17 @@ export function heatStationDrawing(): Drawing {
     speed: 1.0
   })
 
+  // 二次网分集水缸汇流母管与双线循环干管
+  mkIsoPipe(v25d, '25d-hx-manifold-tie', '2.5D分集水器联络总管', [[1006, 488], [1166, 566], [1312, 494]], 'hx1', 'hx1-flow', {
+    zDrop: 16,
+    stanchionIndices: [1],
+    closedPointId: 'c1-run',
+    coreColor: C.secSupCore,
+    casingColor: C.secSupCasing,
+    flowColor: C.secSupFlow,
+    width: 9,
+    speed: 1.2
+  })
   mkIsoPipe(v25d, '25d-sec2-loop', '2.5D 2线二次循环管路', [[1156, 408], [1438, 540], [1652, 430], [1806, 504]], 'hx2', 'hx2-flow', {
     zDrop: 18,
     stanchionIndices: [2],
@@ -1334,8 +1350,18 @@ export function heatStationDrawing(): Drawing {
     width: 9.5,
     speed: 1.25
   })
+  mkIsoPipe(v25d, '25d-sec-ret-header', '2.5D二次回水进集水器母管', [[1666, 646], [1388, 782], [1124, 648]], 'hx2', 'hx2-flow', {
+    zDrop: 15,
+    stanchionIndices: [1],
+    closedPointId: 'c2-run',
+    coreColor: C.secRetCore,
+    casingColor: C.secRetCasing,
+    flowColor: C.secRetFlow,
+    width: 8.5,
+    speed: 1.1
+  })
 
-  mkIsoPipe(v25d, '25d-raw-feed', '2.5D自流井至缓冲罐补水管', [[648, 692], [736, 738], [892, 692]], 'sump', 'well-flow', {
+  mkIsoPipe(v25d, '25d-raw-feed', '2.5D自流井经双柱软水器进缓冲罐管', [[644, 692], [736, 738], [802, 686], [892, 712]], 'sump', 'well-flow', {
     zDrop: 14,
     closedPointId: 'well-run',
     coreColor: C.secRetCore,
@@ -1344,7 +1370,7 @@ export function heatStationDrawing(): Drawing {
     width: 7.5,
     speed: 1.0
   })
-  mkIsoPipe(v25d, '25d-mp1-line', '2.5D 1#补水泵轴测管', [[1022, 838], [1188, 916], [1428, 796], [1506, 510]], 'm1', 'm1-freq', {
+  mkIsoPipe(v25d, '25d-mp1-line', '2.5D 1#补水泵与定压膨胀管', [[1022, 838], [1188, 916], [1482, 774], [1506, 510]], 'm1', 'm1-freq', {
     zDrop: 16,
     stanchionIndices: [2],
     closedPointId: 'm1-run',
@@ -1395,28 +1421,41 @@ export function heatStationDrawing(): Drawing {
     )
   }
 
-  // 后排一次调节阀与双线三维板式换热撬块
+  // 后排站控变频配电柜列、一次立式旋流除污器、调节阀与双线三维板式换热撬块
   v25d.push(
+    mkImg('25d-plc-cabinets', '2.5D站控PLC与四回路变频柜列', PLC_CABINET_BANK_25D, [536, 422], [154, 134], 'plc'),
+    mkImg('25d-pri-separator', '2.5D一次网立式旋流除污器', DIRT_SEPARATOR_25D, [816, 266], [80, 112], 'pri'),
     mkImg('25d-hx2-skid', '2.5D 2线板式换热立体机组', PLATE_HX_25D, [1042, 260], [176, 196], 'hx2'),
     mkImg('25d-ev1', '2.5D一次网电动调节阀', VALVE_25D, [706, 356], [76, 88], 'pri'),
     mkImg('25d-hx1-skid', '2.5D 1线板式换热立体机组', PLATE_HX_25D, [850, 360], [176, 196], 'hx1')
   )
 
-  // 中排二次网卧式电机离心泵撬块
-  addIsoPump('c2', '2.5D NO.2循环泵撬块', 'c2', 'c2-run', 1396, 468, 1)
-  addIsoPump('c1', '2.5D NO.1循环泵撬块', 'c1', 'c1-run', 1204, 568, 1)
+  // 中场核心水力枢纽：卧式供水分水缸 + 卧式回水集水缸 + 二次侧回水旋流除污器
+  v25d.push(
+    mkImg('25d-sup-manifold', '2.5D二次供水卧式分水缸', HEADER_MANIFOLD_25D, [1192, 412], [164, 114], 'hx2'),
+    mkImg('25d-ret-manifold', '2.5D二次回水卧式集水缸', HEADER_MANIFOLD_25D, [1034, 518], [164, 114], 'hx1'),
+    mkImg('25d-sec2-filter', '2.5D 2线回水旋流过滤器', DIRT_SEPARATOR_25D, [1586, 376], [74, 104], 'hx2'),
+    mkImg('25d-sec1-filter', '2.5D 1线回水旋流过滤器', DIRT_SEPARATOR_25D, [1646, 524], [74, 104], 'hx1')
+  )
 
-  // 前左自流井立式不锈钢压力罐与深井提升泵撬块
-  v25d.push(mkImg('25d-well-vessel', '2.5D自流井蓄水压力罐', WELL_VESSEL_25D, [560, 566], [108, 156], 'sump'))
-  addIsoPump('well', '2.5D深井提升泵撬块', 'sump', 'well-run', 694, 672, 0.84)
+  // 中右排二次网卧式电机离心泵撬块
+  addIsoPump('c2', '2.5D NO.2循环泵撬块', 'c2', 'c2-run', 1412, 474, 1)
+  addIsoPump('c1', '2.5D NO.1循环泵撬块', 'c1', 'c1-run', 1226, 580, 1)
+
+  // 前左制水链：自流井立式不锈钢压力罐 -> 深井提升泵撬块 -> 全自动双柱软化水处理器与溶盐箱撬块
+  v25d.push(
+    mkImg('25d-well-vessel', '2.5D自流井蓄水压力罐', WELL_VESSEL_25D, [536, 574], [108, 156], 'sump'),
+    mkImg('25d-softener-twins', '2.5D全自动双柱软化水处理器与盐箱', SOFTENER_TWINS_25D, [728, 566], [124, 142], 'tank')
+  )
+  addIsoPump('well', '2.5D深井提升泵撬块', 'sump', 'well-run', 648, 694, 0.84)
 
   // 前中王牌：7 层前后夹层式 2.5D 透明玻璃圆柱储水罐（背壁支座 -> 5-stop 立体圆柱动态液位 -> 浸没旋转搅拌桨 -> 前玻璃高光罩与顶置电机）
   v25d.push(
-    mkImg('25d-buffer-cyl-back', '2.5D缓冲储水罐底座背壁', BUFFER_TANK_ISO_BACK, [866, 636], [184, 252], 'tank'),
+    mkImg('25d-buffer-cyl-back', '2.5D缓冲储水罐底座背壁', BUFFER_TANK_ISO_BACK, [872, 648], [184, 252], 'tank'),
     mkRect(
       '25d-buffer-cyl-liquid',
       '2.5D圆柱缓冲罐动态液位',
-      [900, 694],
+      [906, 706],
       116,
       154,
       {
@@ -1433,16 +1472,19 @@ export function heatStationDrawing(): Drawing {
       '25d-cyl-agitator',
       '2.5D罐内搅拌叶轮',
       PUMP_IMPELLER,
-      [941, 782],
+      [947, 794],
       [34, 34],
       'tank',
       [createBinding('tank-mixer', 'rotate', { when: 'on', speed: 1.0 })],
       false
     ),
-    mkImg('25d-buffer-cyl-frame', '2.5D透明圆柱缓冲储水罐前罩', BUFFER_TANK_ISO_FRONT, [866, 636], [184, 252], 'tank', [], false)
+    mkImg('25d-buffer-cyl-frame', '2.5D透明圆柱缓冲储水罐前罩', BUFFER_TANK_ISO_FRONT, [872, 648], [184, 252], 'tank', [], false)
   )
 
-  // 前排双变频补水泵撬块 + 右侧夹层式透明立体集水缓冲罐
+  // 前排双变频补水泵撬块 + 囊式落地定压膨胀气压罐 + 右侧夹层式透明立体集水缓冲罐
+  v25d.push(
+    mkImg('25d-expansion-vessel', '2.5D囊式落地定压膨胀罐', EXPANSION_VESSEL_25D, [1458, 706], [92, 134], 'm1')
+  )
   addIsoPump('m1', '2.5D NO.1补水泵撬块', 'm1', 'm1-run', 1146, 824, 0.92)
   addIsoPump('m2', '2.5D NO.2补水泵撬块', 'm2', 'm2-run', 1338, 886, 0.92)
 
@@ -1544,11 +1586,44 @@ export function heatStationDrawing(): Drawing {
   )
   mkIsoCallout(
     v25d,
-    '25d-call-tank',
-    [958, 650],
-    54,
+    '25d-call-plc',
+    [608, 442],
+    46,
     'left',
-    178,
+    158,
+    'PLC-01 站控变频柜列',
+    [{ label: '一次总热功率', pointId: 'pri-heat', color: C.copper }],
+    '#60A5FA'
+  )
+  mkIsoCallout(
+    v25d,
+    '25d-call-softener',
+    [784, 594],
+    46,
+    'left',
+    166,
+    '双柱全自动软水机组',
+    [{ label: '补水阀开度', pointId: 'sol-open', color: C.cyan }],
+    '#60A5FA'
+  )
+  mkIsoCallout(
+    v25d,
+    '25d-call-manifold',
+    [1274, 434],
+    46,
+    'right',
+    172,
+    '二次供回水分集水缸',
+    [{ label: '二次总供热量', pointId: 'trend-sec-heat', color: C.copper }],
+    C.cyan
+  )
+  mkIsoCallout(
+    v25d,
+    '25d-call-tank',
+    [964, 662],
+    44,
+    'right',
+    174,
     'TK-201 透明软化缓冲罐',
     [{ label: '实时波浪液位', pointId: 'tank-level', color: C.ice }],
     C.cyan

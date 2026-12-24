@@ -15,6 +15,7 @@ import EditorContext from '@/dxEditor/context'
 
 import 适合窗口 from '@/dxEditor/components/toolbar/icons/适合窗口.svg?react'
 import { CheckOutlined } from '../../icons/check-outlined'
+import { getPreviewBoundsLimit, setPreviewBoundsLimit } from '@/monitor/preview/preferences'
 
 const View = () => {
   const [open, setOpen] = useCommandMenu()
@@ -69,6 +70,14 @@ const View = () => {
         action: () => {
           const current = editor.getRoutingConfig().separateParallelConnectors
           editor.setRoutingConfig({ separateParallelConnectors: !current })
+        }
+      },
+      {
+        name: '预览视野限位',
+        icon: CheckOutlined,
+        isShow: () => getPreviewBoundsLimit(),
+        action: () => {
+          setPreviewBoundsLimit(!getPreviewBoundsLimit())
         }
       },
     ];

@@ -374,6 +374,9 @@ export const ISO_PLATFORM_25D = svgUri(`
   <polygon points="714,54 1034,218 686,418 366,250" fill="#1E3A5F" fill-opacity="0.22" stroke="#38BDF8" stroke-opacity="0.26" stroke-width="1.1" stroke-dasharray="5 4"/>
   <polygon points="1056,230 1338,374 1030,554 746,408" fill="#173657" fill-opacity="0.24" stroke="#38BDF8" stroke-opacity="0.24" stroke-width="1.1" stroke-dasharray="5 4"/>
   <polygon points="344,268 724,466 534,580 152,378" fill="#153252" fill-opacity="0.24" stroke="#7DD3FC" stroke-opacity="0.24" stroke-width="1.1" stroke-dasharray="5 4"/>
+  <polygon points="734,424 1020,572 868,660 582,510" fill="#183454" fill-opacity="0.22" stroke="#60A5FA" stroke-opacity="0.24" stroke-width="1.1" stroke-dasharray="5 4"/>
+  <polyline points="204,484 714,724 1286,390" stroke="#F59E0B" stroke-opacity="0.28" stroke-width="1.4" stroke-dasharray="6 5"/>
+  <polyline points="222,474 714,706 1268,380" stroke="#F59E0B" stroke-opacity="0.18" stroke-width="1" stroke-dasharray="6 5"/>
   <polygon points="694,720 1318,356 1334,364 710,728" fill="#050912"/>
   <polygon points="694,720 1318,356 1318,361 694,725" fill="#1A2E4C" fill-opacity="0.72"/>
   <polyline points="1,18 1,1 18,1" stroke="#7DD3FC" stroke-opacity="0.55" stroke-width="1.6"/>
@@ -587,4 +590,147 @@ export const WELL_VESSEL_25D = svgUri(`
   <ellipse cx="54" cy="24" rx="12" ry="4" fill="#32567D" stroke="#BAE6FD" stroke-width="1"/>
   <rect x="34" y="54" width="9" height="48" rx="3" fill="#071322" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1"/>
   <rect x="35.5" y="70" width="6" height="30.5" rx="2" fill="#38BDF8" fill-opacity="0.82"/>
+</svg>`)
+
+/**
+ * 2.5D 三联站控 PLC 与四回路变频配电柜列（154 × 134）：
+ * 含定向落影、AO 暗缝、钢制底座、三联机柜立面（HMI 发光触控屏 + 4 路变频状态指示灯 + 百叶散热窗 + 顶部母线桥）。
+ */
+export const PLC_CABINET_BANK_25D = svgUri(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 154 134" fill="none">
+  <polygon points="94,76 152,104 68,132 10,104" fill="#02050C" fill-opacity="0.45"/>
+  <polygon points="88,74 144,101 64,129 8,101" fill="#02050B" fill-opacity="0.84"/>
+  <polygon points="14,96 64,121 64,127 14,102" fill="#182436" stroke="#3B5578" stroke-width="0.9"/>
+  <polygon points="64,121 138,85 138,91 64,127" fill="#101826" stroke="#263954" stroke-width="0.9"/>
+  <polygon points="16,38 88,4 136,28 64,62" fill="#46688F" stroke="#BAE6FD" stroke-opacity="0.7" stroke-width="1.1"/>
+  <polygon points="16,38 64,62 64,121 16,97" fill="#1D314A" stroke="#5B82AB" stroke-width="1.1"/>
+  <polygon points="64,62 136,28 136,87 64,121" fill="#263F5F" stroke="#7BA4CC" stroke-width="1.1"/>
+  <line x1="88" y1="51" x2="88" y2="110" stroke="#0B1526" stroke-width="1.4"/>
+  <line x1="112" y1="39" x2="112" y2="98" stroke="#0B1526" stroke-width="1.4"/>
+  <polygon points="69,68 83,61 83,76 69,83" fill="#071526" stroke="#38BDF8" stroke-width="1"/>
+  <polyline points="71,78 75,72 79,74 82,67" stroke="#38BDF8" stroke-width="1.2"/>
+  <circle cx="95" cy="58" r="1.8" fill="#10B981"/><circle cx="102" cy="55" r="1.8" fill="#10B981"/>
+  <circle cx="119" cy="47" r="1.8" fill="#10B981"/><circle cx="126" cy="44" r="1.8" fill="#38BDF8"/>
+  <g stroke="#0D192B" stroke-width="1.2">
+    <line x1="70" y1="98" x2="83" y2="92"/><line x1="70" y1="103" x2="83" y2="97"/>
+    <line x1="93" y1="87" x2="106" y2="81"/><line x1="93" y1="92" x2="106" y2="86"/>
+    <line x1="117" y1="76" x2="130" y2="70"/><line x1="117" y1="81" x2="130" y2="75"/>
+  </g>
+</svg>`)
+
+/**
+ * 2.5D 卧式大口径承压分水器 / 集水器总成（168 × 118）：
+ * 含双鞍式钢支座、5-stop 立体圆柱卧式承压缸体、前后椭圆封头、顶部 4 路垂直法兰分配支管及安全压力表。
+ */
+export const HEADER_MANIFOLD_25D = svgUri(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 168 118" fill="none">
+  <defs>
+    <linearGradient id="mfCyl" x1="0.2" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#7BA4CC"/>
+      <stop offset="0.35" stop-color="#355B85"/>
+      <stop offset="0.75" stop-color="#1A324F"/>
+      <stop offset="1" stop-color="#0D1A2B"/>
+    </linearGradient>
+  </defs>
+  <polygon points="104,48 164,78 72,116 12,86" fill="#02050C" fill-opacity="0.45"/>
+  <polygon points="98,46 156,74 68,112 10,84" fill="#02050B" fill-opacity="0.82"/>
+  <polygon points="36,78 52,71 58,96 42,103" fill="#1E314A" stroke="#5B82AB" stroke-width="1"/>
+  <polygon points="106,46 122,39 128,64 112,71" fill="#192A40" stroke="#527196" stroke-width="1"/>
+  <path d="M26,64 L124,18 A16,24 0 0,1 140,54 L42,100 Z" fill="url(#mfCyl)" stroke="#7DD3FC" stroke-opacity="0.7" stroke-width="1.2"/>
+  <ellipse cx="132" cy="36" rx="11" ry="20" transform="rotate(-24 132 36)" fill="#182D47" stroke="#6488B0" stroke-width="1.1"/>
+  <ellipse cx="34" cy="82" rx="12" ry="20" transform="rotate(-24 34 82)" fill="#294B70" stroke="#93C5FD" stroke-width="1.2"/>
+  <circle cx="34" cy="82" r="5" fill="#162A42" stroke="#BAE6FD" stroke-width="0.9"/>
+  <g>
+    <rect x="48" y="42" width="10" height="15" fill="#23486E" stroke="#7DD3FC" stroke-width="0.9"/>
+    <ellipse cx="53" cy="42" rx="7.5" ry="3.4" fill="#3E6E9C" stroke="#BAE6FD" stroke-width="1"/>
+    <rect x="72" y="31" width="10" height="15" fill="#23486E" stroke="#7DD3FC" stroke-width="0.9"/>
+    <ellipse cx="77" cy="31" rx="7.5" ry="3.4" fill="#3E6E9C" stroke="#BAE6FD" stroke-width="1"/>
+    <rect x="96" y="20" width="10" height="15" fill="#23486E" stroke="#7DD3FC" stroke-width="0.9"/>
+    <ellipse cx="101" cy="20" rx="7.5" ry="3.4" fill="#3E6E9C" stroke="#BAE6FD" stroke-width="1"/>
+    <rect x="118" y="10" width="9" height="14" fill="#23486E" stroke="#7DD3FC" stroke-width="0.9"/>
+    <ellipse cx="122.5" cy="10" rx="7" ry="3.2" fill="#3E6E9C" stroke="#BAE6FD" stroke-width="1"/>
+  </g>
+</svg>`)
+
+/**
+ * 2.5D 全自动双柱软化水处理器与溶盐箱撬块（128 × 146）：
+ * 含立体钢撬座、两根并联树脂交换蓝钢柱罐 + 顶部多路自动控制阀头 + 侧置溶盐箱。
+ */
+export const SOFTENER_TWINS_25D = svgUri(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 146" fill="none">
+  <defs>
+    <linearGradient id="resinCyl" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0E2947"/>
+      <stop offset="0.38" stop-color="#2563EB"/>
+      <stop offset="0.62" stop-color="#60A5FA"/>
+      <stop offset="1" stop-color="#0F2440"/>
+    </linearGradient>
+    <linearGradient id="brineCyl" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#27364B"/>
+      <stop offset="0.45" stop-color="#94A3B8"/>
+      <stop offset="1" stop-color="#1E293B"/>
+    </linearGradient>
+  </defs>
+  <polygon points="68,94 126,120 64,145 6,118" fill="#02050C" fill-opacity="0.45"/>
+  <polygon points="64,92 118,116 60,141 6,116" fill="#02050B" fill-opacity="0.82"/>
+  <polygon points="64,86 114,109 60,133 10,110" fill="#25354C" stroke="#5B7DA6" stroke-width="1"/>
+  <polygon points="10,110 60,133 60,139 10,116" fill="#182334"/>
+  <polygon points="60,133 114,109 114,115 60,139" fill="#101826"/>
+  <path d="M52 28 V104 A16 5.5 0 0 0 84 104 V28 Z" fill="url(#resinCyl)" stroke="#93C5FD" stroke-opacity="0.7" stroke-width="1.1"/>
+  <ellipse cx="68" cy="28" rx="16" ry="5.5" fill="#3B82F6" stroke="#BAE6FD" stroke-width="1"/>
+  <rect x="61" y="15" width="14" height="11" rx="2" fill="#1E293B" stroke="#7DD3FC" stroke-width="1"/>
+  <path d="M24 38 V114 A16 5.5 0 0 0 56 114 V38 Z" fill="url(#resinCyl)" stroke="#93C5FD" stroke-opacity="0.75" stroke-width="1.1"/>
+  <ellipse cx="40" cy="38" rx="16" ry="5.5" fill="#3B82F6" stroke="#BAE6FD" stroke-width="1"/>
+  <rect x="33" y="25" width="14" height="11" rx="2" fill="#1E293B" stroke="#7DD3FC" stroke-width="1"/>
+  <line x1="47" y1="30" x2="61" y2="21" stroke="#BAE6FD" stroke-width="2"/>
+  <path d="M78 66 V114 A15 5 0 0 0 108 114 V66 Z" fill="url(#brineCyl)" stroke="#CBD5E1" stroke-opacity="0.65" stroke-width="1.1"/>
+  <ellipse cx="93" cy="66" rx="15" ry="5.2" fill="#64748B" stroke="#E2E8F0" stroke-width="1"/>
+</svg>`)
+
+/**
+ * 2.5D 立式旋流除污器 / 过滤器撬块（84 × 118）
+ */
+export const DIRT_SEPARATOR_25D = svgUri(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 118" fill="none">
+  <defs>
+    <linearGradient id="ds25" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#17283D"/><stop offset="0.4" stop-color="#6084AB"/><stop offset="1" stop-color="#101C2E"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="46" cy="106" rx="32" ry="10" fill="#02050C" fill-opacity="0.45"/>
+  <ellipse cx="42" cy="103" rx="27" ry="8.5" fill="#02050B" fill-opacity="0.82"/>
+  <line x1="26" y1="86" x2="22" y2="105" stroke="#527196" stroke-width="3"/>
+  <line x1="58" y1="86" x2="62" y2="105" stroke="#3B5578" stroke-width="3"/>
+  <line x1="42" y1="90" x2="42" y2="108" stroke="#527196" stroke-width="3"/>
+  <path d="M20 30 V82 Q42 98 64 82 V30 Z" fill="url(#ds25)" stroke="#7DD3FC" stroke-opacity="0.65" stroke-width="1.2"/>
+  <ellipse cx="42" cy="30" rx="22" ry="7.5" fill="#466B94" stroke="#BAE6FD" stroke-width="1.2"/>
+  <circle cx="42" cy="16" r="5" fill="#091526" stroke="#93C5FD" stroke-width="1.2"/>
+  <line x1="42" y1="21" x2="42" y2="28" stroke="#94A3B8" stroke-width="2"/>
+</svg>`)
+
+/**
+ * 2.5D 落地囊式定压膨胀气压罐（96 × 140）：
+ * 采用工业暖红铜/暗钢双色承压罐体 + 腰部法兰箍带 + 三脚钢裙座 + 顶部气压表。
+ */
+export const EXPANSION_VESSEL_25D = svgUri(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 140" fill="none">
+  <defs>
+    <linearGradient id="exp25" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3B1A12"/>
+      <stop offset="0.32" stop-color="#9A4426"/>
+      <stop offset="0.48" stop-color="#E08256"/>
+      <stop offset="0.78" stop-color="#6E2E18"/>
+      <stop offset="1" stop-color="#29110B"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="52" cy="128" rx="38" ry="11" fill="#02050C" fill-opacity="0.46"/>
+  <ellipse cx="48" cy="125" rx="33" ry="9.5" fill="#02050B" fill-opacity="0.82"/>
+  <rect x="24" y="108" width="7" height="19" fill="#1E2F47" stroke="#527196" stroke-width="1"/>
+  <rect x="65" y="108" width="7" height="19" fill="#142133" stroke="#3B5578" stroke-width="1"/>
+  <rect x="44.5" y="112" width="7" height="19" fill="#19283D" stroke="#527196" stroke-width="1"/>
+  <path d="M18 34 V104 A30 9.5 0 0 0 78 104 V34 Z" fill="url(#exp25)" stroke="#FDBA8C" stroke-opacity="0.65" stroke-width="1.2"/>
+  <path d="M18 68 A30 9 0 0 0 78 68" stroke="#E2E8F0" stroke-opacity="0.55" stroke-width="2.6"/>
+  <ellipse cx="48" cy="34" rx="30" ry="9.5" fill="#B55634" stroke="#FED7AA" stroke-opacity="0.78" stroke-width="1.2"/>
+  <circle cx="48" cy="21" r="5" fill="#091526" stroke="#FDBA8C" stroke-width="1.2"/>
+  <line x1="48" y1="26" x2="48" y2="32" stroke="#CBD5E1" stroke-width="2"/>
 </svg>`)

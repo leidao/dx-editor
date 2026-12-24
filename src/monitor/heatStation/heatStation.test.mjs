@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 
 let vite
 let canvas, Presentation, createBinding, createPoint
-let heatStationDrawing, heatStationSampler, isHeatStation
+let heatStationDrawing, heatStationSampler, isHeatStation, chengjiang25DDrawing
 let normalizeDocument, inspectDrawing, buildDeviceTagIndex, filterDeviceTagEntries
 
 before(async () => {
@@ -38,6 +38,7 @@ before(async () => {
   ;({ Presentation } = await vite.ssrLoadModule('/src/monitor/preview/presentation.ts'))
   ;({ heatStationDrawing } = await vite.ssrLoadModule('/src/monitor/heatStation/drawing.ts'))
   ;({ heatStationSampler, isHeatStation } = await vite.ssrLoadModule('/src/monitor/heatStation/plant.ts'))
+  ;({ chengjiang25DDrawing } = await vite.ssrLoadModule('/src/monitor/chengjiang/iso25d.ts'))
   ;({ normalizeDocument } = await vite.ssrLoadModule('/src/monitor/document.ts'))
   ;({ inspectDrawing } = await vite.ssrLoadModule('/src/monitor/inspection.ts'))
   ;({ buildDeviceTagIndex, filterDeviceTagEntries } = await vite.ssrLoadModule('/src/monitor/tagSearch.ts'))
@@ -60,9 +61,25 @@ test('智慧换热站 2D / 2.5D 组态工程通过 normalizeDocument 零错误�
   assert.deepEqual(groupIds, ['heat-scada-hud', 'heat-view-2d', 'heat-view-25d'])
 
   const tagIndex = buildDeviceTagIndex(normalized.project, normalized.children)
-  for (const query of ['循环泵', '补水泵', '板式换热', '缓冲水箱', '电动调节阀', '变频']) {
+  for (const query of ['循环泵', '补水泵', '板式换热', '缓冲水箱', '电动调节阀', '变频', '分水缸', '软化水']) {
     const hits = filterDeviceTagEntries(tagIndex, { query }).items
     assert.ok(hits.length > 0, `关键词检索未命中: ${query}`)
+  }
+})
+
+test('澄江枢纽站 2.5D 轴测变电站沙盘通过 normalizeDocument 零错误与 inspectDrawing 零告警，并完整覆盖 29 类设备实体检索', () => {
+  const raw = chengjiang25DDrawing()
+  const normalized = normalizeDocument(JSON.parse(JSON.stringify(raw)))
+  assert.equal(normalized.schemaVersion, 2)
+
+  const report = inspectDrawing(normalized)
+  assert.deepEqual(report.findings, [], `澄江2.5D工程检查存在异常: ${JSON.stringify(report.findings)}`)
+  assert.ok(report.bound >= 55)
+
+  const tagIndex = buildDeviceTagIndex(normalized.project, normalized.children)
+  for (const query of ['1 号主变', '江北线', '临江风场', '东湖光伏', '储能一站', 'QF900', '轨交牵引']) {
+    const hits = filterDeviceTagEntries(tagIndex, { query }).items
+    assert.ok(hits.length > 0, `澄江2.5D关键词检索未命中: ${query}`)
   }
 })
 

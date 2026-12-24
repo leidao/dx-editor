@@ -77,11 +77,28 @@ test('智慧换热站 2D / 2.5D 远程工艺组态：支持编辑器零告警载
   await expect(preview.locator('.dx-run-footer')).toContainText('0 项手动模拟')
   await expect(preview.locator('.dx-run-header .has-alarms')).toBeVisible()
 
-  // 6. 验证运行查看器 (?mode=viewer) 案例卡片与 #heatstation 书签直达
+  // 6. 验证运行查看器 (?mode=viewer) 案例卡片与 #heatstation 书签直达，以及全局默认开启的「视野范围限制」开关与澄江枢纽站 2.5D 轴测切换
   await page.goto('./?mode=viewer')
   const cardBtn = page.getByRole('button', { name: /运行换热站示例/ })
   await expect(cardBtn).toBeVisible()
   await cardBtn.click()
-  await expect(page.getByRole('dialog', { name: '运行预览' })).toBeVisible()
-  await expect(page.getByRole('region', { name: '智慧换热站工况与视角切换' })).toBeVisible()
+  const viewerDialog = page.getByRole('dialog', { name: '运行预览' })
+  await expect(viewerDialog).toBeVisible()
+  await expect(viewerDialog.getByRole('region', { name: '智慧换热站工况与视角切换' })).toBeVisible()
+
+  const boundsBtn = viewerDialog.getByRole('button', { name: '视野范围限制' })
+  await expect(boundsBtn).toHaveAttribute('aria-pressed', 'true')
+  await boundsBtn.click()
+  await expect(boundsBtn).toHaveAttribute('aria-pressed', 'false')
+  await boundsBtn.click()
+  await expect(boundsBtn).toHaveAttribute('aria-pressed', 'true')
+
+  // 返回选图打开澄江枢纽站，一键切至「2.5D 轴测变电站」验证 2.5D 立体变电站同源动态渲染与晚峰过载告警联动
+  await viewerDialog.getByRole('button', { name: '返回选图' }).click()
+  await page.getByRole('button', { name: /运行澄江示例/ }).click()
+  await expect(viewerDialog).toBeVisible()
+  await viewerDialog.getByRole('button', { name: '2.5D 轴测变电站' }).click()
+  await expect(viewerDialog.getByRole('button', { name: '2.5D 轴测变电站' })).toHaveAttribute('aria-pressed', 'true')
+  await viewerDialog.getByRole('button', { name: '晚峰重载' }).click()
+  await expect(viewerDialog.locator('.dx-run-header .has-alarms')).toBeVisible()
 })

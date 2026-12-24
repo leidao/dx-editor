@@ -50,7 +50,7 @@ export default function HeatStudyBar({
           ))}
         </select>
 
-        <div className="dx-study-tabs dx-heat-dim-tabs" role="group" aria-label="2D与2.5D组态视角切换">
+        <div className="dx-dim-tabs" role="group" aria-label="2D与2.5D组态视角切换">
           <button
             type="button"
             aria-pressed={dimension === '2d'}

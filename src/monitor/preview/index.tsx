@@ -1,8 +1,8 @@
 import { occupiedKey } from '@/dxEditor/keybord/focus'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, ExpandOutlined, MinusOutlined,
-  PauseOutlined, PlusOutlined, RightOutlined, LeftOutlined, SearchOutlined
+  ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, ExpandOutlined, LockOutlined,
+  MinusOutlined, PauseOutlined, PlusOutlined, RightOutlined, LeftOutlined, SearchOutlined, UnlockOutlined
 } from '@ant-design/icons'
 import { App as AntApp } from 'antd'
 import { usePanel } from '@/usePanel'
@@ -20,11 +20,13 @@ import type { Drawing } from '../model'
 import { visitObjects } from '../validation'
 import { MonitorRuntime } from '../runtime'
 import { isChengjiang, sampler } from '../chengjiang/plant'
+import { chengjiang25DDrawing } from '../chengjiang/iso25d'
 import StudyBar from '../chengjiang/StudyBar'
 import { heatStationSampler, isHeatStation, type HeatScenarioKey } from '../heatStation/plant'
 import HeatStudyBar, { type HeatViewDimension } from '../heatStation/HeatStudyBar'
 import { alarmState, sourceLabels } from '../rules'
 import { MonitorBoard, type CoLocatedState, type HoverPreviewInfo, type MapLocation } from './board'
+import { getPreviewBoundsLimit, setPreviewBoundsLimit } from './preferences'
 import type { PreviewSelection } from './targets'
 import GridStudyBar from './GridStudyBar'
 import GridOverlay from './GridOverlay'
@@ -55,6 +57,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const { project } = drawing
   const { message } = AntApp.useApp()
   const [study] = useState(() => isChengjiang(project))
+  const [cjDimension, setCjDimension] = useState<'2d' | '25d'>('2d')
   const [heatStation] = useState(() => isHeatStation(project))
   const [heatScenario, setHeatScenario] = useState<HeatScenarioKey>('normal')
   const [heatDimension, setHeatDimension] = useState<HeatViewDimension>('2d')
@@ -84,11 +87,16 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           : undefined
     return new MonitorRuntime(project, {}, initialSampler)
   })
-  const [objectCount] = useState(() => {
+  const activeDrawing = useMemo(
+    () => (study && cjDimension === '25d' ? chengjiang25DDrawing(project) : drawing),
+    [study, cjDimension, project, drawing]
+  )
+
+  const objectCount = useMemo(() => {
     let count = 0
-    visitObjects(drawing.children, () => count++)
+    visitObjects(activeDrawing.children, () => count++)
     return count
-  })
+  }, [activeDrawing])
   const live = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
   const canvas = useRef<HTMLDivElement>(null)
   const board = useRef<MonitorBoard>()
@@ -109,12 +117,21 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const [side, setSide] = usePanel(gridMap ? 99999 : 850)
   const [motion, setMotion] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [rate, setRate] = useState(1)
+  const motionRef = useRef(motion)
+  motionRef.current = motion
+  const rateRef = useRef(rate)
+  rateRef.current = rate
   const [zoom, setZoom] = useState(1)
+  const [boundsLimited, setBoundsLimited] = useState(() => getPreviewBoundsLimit())
+  const boundsLimitedRef = useRef(boundsLimited)
+  boundsLimitedRef.current = boundsLimited
+  const genericTooltipRef = useRef<HTMLDivElement>(null)
+  const lastHoverIdentityRef = useRef('')
   const [key, setKey] = useState(0)
   const [searchOpen, setSearchOpen] = useState(false)
   const searchEntries = useMemo(
-    () => (searchOpen || gridMap ? buildDeviceTagIndex(project, drawing.children) : []),
-    [searchOpen, gridMap, project, drawing.children]
+    () => (searchOpen || gridMap ? buildDeviceTagIndex(project, activeDrawing.children) : []),
+    [searchOpen, gridMap, project, activeDrawing.children]
   )
 
   useEffect(() => {
@@ -260,27 +277,77 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     runtime.override(pointId, nextBool)
   }, [runtime])
 
+  const handleZoomChanged = useCallback((nextZoom: number) => {
+    setZoom(prev => (Math.round(prev * 100) === Math.round(nextZoom * 100) ? prev : nextZoom))
+  }, [])
+
+  const computeTooltipPos = (info: HoverPreviewInfo, tooltipW = 224) => {
+    const rightBound = info.mapRight ?? window.innerWidth
+    const bottomBound = info.mapBottom ?? window.innerHeight
+    const preferLeft = info.clientX + 16 + tooltipW > rightBound - 12
+    const left = preferLeft
+      ? Math.max(12, info.clientX - tooltipW - 14)
+      : Math.max(12, info.clientX + 14)
+    const top = Math.min(bottomBound - 92, Math.max(66, info.clientY - 14))
+    return { left, top }
+  }
+
+  const handleBoardHover = useCallback((info?: HoverPreviewInfo) => {
+    if (!info) {
+      if (lastHoverIdentityRef.current) {
+        lastHoverIdentityRef.current = ''
+        setHoverInfo(undefined)
+      }
+      return
+    }
+    const identity = `${info.entityId}|${info.pointId ?? ''}|${info.objectName}|${info.candidateCount}`
+    if (!gridMap && identity === lastHoverIdentityRef.current && genericTooltipRef.current) {
+      const { left, top } = computeTooltipPos(info)
+      genericTooltipRef.current.style.left = `${left}px`
+      genericTooltipRef.current.style.top = `${top}px`
+      return
+    }
+    lastHoverIdentityRef.current = identity
+    setHoverInfo(info)
+  }, [gridMap])
+
+  const handleToggleBoundsLimit = useCallback(() => {
+    setBoundsLimited(prev => {
+      const next = !prev
+      setPreviewBoundsLimit(next)
+      board.current?.setBoundsLimitEnabled(next)
+      return next
+    })
+  }, [])
+
   useLayoutEffect(() => {
-    const viewport = new MonitorBoard(
-      canvas.current!,
-      drawing,
-      select,
-      setZoom,
-      setLocation,
-      sessionRouting,
-      setHoverInfo,
-      setCoLocated,
-      handleCanvasControlAction
-    )
-    board.current = viewport
     runtime.start()
     if (heatStation) runtime.prewarmHistory(36, 900)
     return () => {
-      viewport.destroy()
-      board.current = undefined
       runtime.stop()
     }
-  }, [runtime, drawing, select, sessionRouting, heatStation, handleCanvasControlAction])
+  }, [runtime, heatStation])
+
+  useLayoutEffect(() => {
+    const viewport = new MonitorBoard(
+      canvas.current!,
+      activeDrawing,
+      select,
+      handleZoomChanged,
+      setLocation,
+      sessionRouting,
+      handleBoardHover,
+      setCoLocated,
+      handleCanvasControlAction,
+      boundsLimitedRef.current
+    )
+    board.current = viewport
+    viewport.update(runtime.getSnapshot(), motionRef.current, rateRef.current)
+    return () => {
+      viewport.destroy()
+      board.current = undefined
+    }
+  }, [activeDrawing, runtime, select, handleZoomChanged, sessionRouting, handleBoardHover, handleCanvasControlAction])
 
   useEffect(() => {
     if (!gridMap || !gridMeta || !board.current) return
@@ -312,7 +379,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     board.current?.setFocusEntities(activeFocusInfo.ids)
   }, [gridMap, activeFocusInfo.ids])
 
-  useEffect(() => { board.current?.update(live, motion, rate) }, [live, motion, rate])
+  useEffect(() => { board.current?.update(live, motion, rate) }, [activeDrawing, live, motion, rate])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const lower = event.key.toLowerCase()
@@ -415,6 +482,11 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     <main className="dx-run-main">
       <div className="dx-run-map" style={{ backgroundColor: mapBackground }}>
         {study && <StudyBar runtime={runtime} points={project.points} live={live}
+          dimension={cjDimension}
+          onDimensionChange={next => {
+            setCjDimension(next)
+            if (next === '25d') runtime.prewarmHistory(28, 1000)
+          }}
           showArea={(ids, panelId) => {
             if (!ids.length && !panelId) board.current?.fit()
             else if (!board.current?.fitArea(node => panelId ? node.uuid === panelId : ids.includes(node.userData.entityId))) {
@@ -493,16 +565,10 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         )}
         <div className="dx-run-canvas" ref={canvas} aria-label="只读单线图" />
         {!gridMap && hoverInfo && genericHoverSummary && (() => {
-          const rightBound = hoverInfo.mapRight ?? window.innerWidth
-          const bottomBound = hoverInfo.mapBottom ?? window.innerHeight
-          const tooltipW = 224
-          const preferLeft = hoverInfo.clientX + 16 + tooltipW > rightBound - 12
-          const left = preferLeft
-            ? Math.max(12, hoverInfo.clientX - tooltipW - 14)
-            : Math.max(12, hoverInfo.clientX + 14)
-          const top = Math.min(bottomBound - 92, Math.max(66, hoverInfo.clientY - 14))
+          const { left, top } = computeTooltipPos(hoverInfo)
           return (
             <div
+              ref={genericTooltipRef}
               className={`dx-grid-tooltip${isDarkMap ? ' is-dark' : ''}`}
               aria-hidden="true"
               style={{ left, top }}
@@ -548,6 +614,17 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
               setGridPreset('all')
               board.current?.fit(gridMap && motion)
             }}><ExpandOutlined /></button>
+            <button
+              type="button"
+              className={`dx-bounds-btn${boundsLimited ? ' is-active' : ''}`}
+              aria-pressed={boundsLimited}
+              aria-label="视野范围限制"
+              title={boundsLimited ? '视野限位已开启（限制最大/最小缩放并防止拖出视口，点击可切换自由漫游）' : '自由漫游已开启（点击恢复缩放与平移边界限制）'}
+              onClick={handleToggleBoundsLimit}
+            >
+              {boundsLimited ? <LockOutlined /> : <UnlockOutlined />}
+              <span className="dx-bounds-label">限位</span>
+            </button>
             <select aria-label="动效播放速度" title="仅调整动效播放速度，采样频率不变" value={rate}
               onChange={e => setRate(Number(e.target.value))}>
               {[0.25, 0.5, 1].map(speed => <option key={speed} value={speed}>{speed}×</option>)}
