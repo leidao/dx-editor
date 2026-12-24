@@ -162,8 +162,8 @@ export class Presentation {
   constructor(readonly node: Object2D, points: Map<string, Point>) {
     this.drawBase = node.drawShape.bind(node)
     this.baseVisible = node.visible
-    // The renderer merges options. Reset absent colors too when a condition switches off.
-    this.baseStyle = { fillStyle: undefined, strokeStyle: undefined, ...node.style }
+    // The renderer merges options. Reset absent colors and alpha explicitly when a condition or focus switches off.
+    this.baseStyle = { fillStyle: undefined, strokeStyle: undefined, globalAlpha: 1, ...node.style }
     const outline = !hasInk(this.baseStyle.fillStyle) && hasInk(this.baseStyle.strokeStyle)
     this.tintKey = node instanceof Line || outline ? 'strokeStyle' : 'fillStyle'
     this.text = node instanceof Text ? node.getText() : ''
@@ -327,8 +327,7 @@ export class Presentation {
     if (this.dimAlpha === next) return
     this.dimAlpha = next
     const baseAlpha = typeof this.baseStyle.globalAlpha === 'number' ? this.baseStyle.globalAlpha : 1
-    const style = { ...this.node.style, globalAlpha: next < 1 ? baseAlpha * next : this.baseStyle.globalAlpha }
-    if (style.globalAlpha === undefined) delete style.globalAlpha
+    const style = { ...this.node.style, globalAlpha: next < 1 ? Number((baseAlpha * next).toFixed(3)) : baseAlpha }
     this.node.style = style
     this.node._style.setOption(style)
   }
