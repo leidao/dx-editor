@@ -104,6 +104,7 @@
 .dx-run-header-end { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .dx-run-main { display: flex; min-height: 0; position: relative; }
 .dx-run-map { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
+.dx-run-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dx-run-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; &:active { cursor: grabbing; } }
 .dx-empty-map { position: absolute; inset: 45% 0 auto; text-align: center; color: var(--muted); pointer-events: none; }
 .dx-map-tools {

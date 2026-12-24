@@ -15,6 +15,7 @@ import {
   type GridNodeMapMeta,
   type GridPresetKey
 } from '@/nodemap/dxDrawingCase'
+import { buildGridNodeMap25DDrawing } from '@/nodemap/iso25d'
 import type { TideRegimeKey } from '@/nodemap/types'
 import type { Drawing } from '../model'
 import { visitObjects } from '../validation'
@@ -67,6 +68,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   )
   const [gridRegime, setGridRegime] = useState<TideRegimeKey>('sp')
   const [gridPreset, setGridPreset] = useState<GridPresetKey>('all')
+  const [gridDimension, setGridDimension] = useState<'2d' | '25d'>('2d')
   const [gridTheme, setGridTheme] = useState<'dark' | 'light'>('light')
   const [show220Lines, setShow220Lines] = useState(true)
   const [full220Flow, setFull220Flow] = useState(false)
@@ -87,9 +89,18 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           : undefined
     return new MonitorRuntime(project, {}, initialSampler)
   })
-  const activeDrawing = useMemo(
-    () => (study && cjDimension === '25d' ? chengjiang25DDrawing(project) : drawing),
-    [study, cjDimension, project, drawing]
+  const grid25DBundle = useMemo(
+    () => (gridMap && gridDimension === '25d' && gridMeta ? buildGridNodeMap25DDrawing(gridMeta.dataset, project) : undefined),
+    [gridMap, gridDimension, gridMeta, project]
+  )
+  const activeDrawing = useMemo(() => {
+    if (gridMap && gridDimension === '25d' && grid25DBundle) return grid25DBundle.drawing
+    if (study && cjDimension === '25d') return chengjiang25DDrawing(project)
+    return drawing
+  }, [gridMap, gridDimension, grid25DBundle, study, cjDimension, project, drawing])
+  const activeGridLabelEntries = useMemo(
+    () => (grid25DBundle ? grid25DBundle.labelLodEntries : gridMeta?.labelLodEntries),
+    [grid25DBundle, gridMeta]
   )
 
   const objectCount = useMemo(() => {
@@ -349,13 +360,16 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     }
   }, [activeDrawing, runtime, select, handleZoomChanged, sessionRouting, handleBoardHover, handleCanvasControlAction])
 
-  useEffect(() => {
-    if (!gridMap || !gridMeta || !board.current) return
-    board.current.configureGridMap({
-      labelEntries: gridMeta.labelLodEntries,
-      sub220EdgeIds: gridMeta.sub220EdgeIds
-    })
-  }, [gridMap, gridMeta])
+  const gridThemeRef = useRef(gridTheme)
+  gridThemeRef.current = gridTheme
+  const show220Ref = useRef(show220Lines)
+  show220Ref.current = show220Lines
+  const full220Ref = useRef(full220Flow)
+  full220Ref.current = full220Flow
+  const showLabelsRef = useRef(showLabels)
+  showLabelsRef.current = showLabels
+  const selectionRef = useRef(selection)
+  selectionRef.current = selection
 
   const activeFocusInfo = useMemo(() => {
     if (!gridMap || !gridMeta) return { ids: null as ReadonlySet<string> | null, label: '', count: 0 }
@@ -373,6 +387,25 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     }
     return { ids: null, label: '', count: 0 }
   }, [gridMap, gridMeta, batchFocus, selection.entityId, project.entities])
+  const activeFocusIdsRef = useRef(activeFocusInfo.ids)
+  activeFocusIdsRef.current = activeFocusInfo.ids
+
+  useEffect(() => {
+    if (!gridMap || !gridMeta || !activeGridLabelEntries || !board.current) return
+    const currentBoard = board.current
+    currentBoard.configureGridMap({
+      labelEntries: activeGridLabelEntries,
+      sub220EdgeIds: gridMeta.sub220EdgeIds
+    })
+    if (gridThemeRef.current !== 'light') currentBoard.setGridTheme(gridThemeRef.current)
+    if (!show220Ref.current) currentBoard.setLayerVisible('layer-220kv-lines', false)
+    if (full220Ref.current) currentBoard.setFull220Flow(true)
+    if (!showLabelsRef.current) currentBoard.setLayerVisible('station-labels', false)
+    if (activeFocusIdsRef.current) currentBoard.setFocusEntities(activeFocusIdsRef.current)
+    if (selectionRef.current.entityId) {
+      currentBoard.syncSelectedEntity(selectionRef.current.entityId, selectionRef.current.pointId)
+    }
+  }, [gridMap, gridMeta, activeDrawing, activeGridLabelEntries])
 
   useEffect(() => {
     if (!gridMap) return
@@ -419,7 +452,11 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     }
   }, [onExit, runtime, searchOpen, gridMap, batchFocus, selection.entityId, clear])
 
-  const mapBackground = gridMap ? (gridTheme === 'light' ? '#EDF2F7' : '#111D2E') : project.background
+  const mapBackground = gridMap
+    ? gridDimension === '25d'
+      ? gridTheme === 'light' ? '#DCE5F0' : '#08101D'
+      : gridTheme === 'light' ? '#EDF2F7' : '#111D2E'
+    : project.background
   const isDarkMap = useMemo(() => {
     const hex = (mapBackground || '').trim().replace(/^#/, '')
     const full = hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex
@@ -513,6 +550,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             meta={gridMeta}
             regime={gridRegime}
             preset={gridPreset}
+            dimension={gridDimension}
             theme={gridTheme}
             show220Lines={show220Lines}
             full220Flow={full220Flow}
@@ -521,6 +559,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             runtime={runtime}
             onRegimeChange={handleRegimeChange}
             onPresetChange={handlePresetChange}
+            onDimensionChange={setGridDimension}
             onToggle220Lines={() => {
               const next = !show220Lines
               setShow220Lines(next)
@@ -544,26 +583,28 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             onLocateEntity={eid => locate(eid, undefined, 0, 'grid')}
           />
         )}
-        {gridMap && (
-          <GridOverlay
-            project={project}
-            meta={gridMeta}
-            regime={gridRegime}
-            live={live}
-            entries={searchEntries}
-            hoverInfo={hoverInfo}
-            coLocated={coLocated}
-            focusLabel={activeFocusInfo.label}
-            focusCount={activeFocusInfo.count}
-            onSelectEntry={locateFromSearch}
-            onBatchHighlight={handleBatchHighlight}
-            onClearFocus={clear}
-            onSelectCoLocated={idx => {
-              if (coLocated) board.current?.selectCandidateAt(idx, coLocated.entities)
-            }}
-          />
-        )}
-        <div className="dx-run-canvas" ref={canvas} aria-label="只读单线图" />
+        <div className="dx-run-stage">
+          {gridMap && (
+            <GridOverlay
+              project={project}
+              meta={gridMeta}
+              regime={gridRegime}
+              live={live}
+              entries={searchEntries}
+              hoverInfo={hoverInfo}
+              coLocated={coLocated}
+              focusLabel={activeFocusInfo.label}
+              focusCount={activeFocusInfo.count}
+              onSelectEntry={locateFromSearch}
+              onBatchHighlight={handleBatchHighlight}
+              onClearFocus={clear}
+              onSelectCoLocated={idx => {
+                if (coLocated) board.current?.selectCandidateAt(idx, coLocated.entities)
+              }}
+            />
+          )}
+          <div className="dx-run-canvas" ref={canvas} aria-label="只读单线图" />
+        </div>
         {!gridMap && hoverInfo && genericHoverSummary && (() => {
           const { left, top } = computeTooltipPos(hoverInfo)
           return (

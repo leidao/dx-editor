@@ -11,6 +11,7 @@ let GridSpatialIndex
 let computeVisibleLabelIds, ALL_PLANTS_LABEL_ZOOM
 let convertGridToDxDrawing
 let buildGridNodeMapDrawing, gridNodeMapSampler, isGridNodeMap
+let buildGridNodeMap25DDrawing
 let normalizeDocument, inspectDrawing, buildDeviceTagIndex, filterDeviceTagEntries
 let rawSynthetic
 
@@ -44,6 +45,7 @@ before(async () => {
   ;({ computeVisibleLabelIds, ALL_PLANTS_LABEL_ZOOM } = await server.ssrLoadModule('/src/nodemap/lod.ts'))
   ;({ convertGridToDxDrawing } = await server.ssrLoadModule('/src/nodemap/toDrawing.ts'))
   ;({ buildGridNodeMapDrawing, gridNodeMapSampler, isGridNodeMap } = await server.ssrLoadModule('/src/nodemap/dxDrawingCase.ts'))
+  ;({ buildGridNodeMap25DDrawing } = await server.ssrLoadModule('/src/nodemap/iso25d.ts'))
   ;({ normalizeDocument } = await server.ssrLoadModule('/src/monitor/document.ts'))
   ;({ inspectDrawing } = await server.ssrLoadModule('/src/monitor/inspection.ts'))
   ;({ buildDeviceTagIndex, filterDeviceTagEntries } = await server.ssrLoadModule('/src/monitor/tagSearch.ts'))
@@ -325,4 +327,35 @@ test('T5: 原生 DX 电网节点地图案例工程（dxDrawingCase）通过 norm
   assert.ok(revEdge, '应存在跨工况潮流反向线路')
   assert.equal(Math.sign(Number(spValues[`${revEdge.id}-flow`])), Math.sign(revEdge.tide.sp))
   assert.equal(Math.sign(Number(wvValues[`${revEdge.id}-flow`])), Math.sign(revEdge.tide.wv))
+})
+
+test('T6: 节点地图 2.5D 立体沙盘（iso25d）通过 normalizeDocument 安全 SVG 校验、0 检查告警、零重复检索条目且图元增量 < 12%', () => {
+  const ds = parseGridDataset(rawSynthetic)
+  const { drawing: drawing2d } = buildGridNodeMapDrawing(ds)
+  const { drawing: drawing25d, labelLodEntries } = buildGridNodeMap25DDrawing(ds, drawing2d.project)
+
+  const normalized = normalizeDocument(drawing25d)
+  assert.equal(normalized.schemaVersion, 2)
+  assert.deepEqual(
+    inspectDrawing(normalized).findings.filter(f => f.level !== 'info'),
+    []
+  )
+
+  // 确认白昼与深色双主题 2.5D 沙盘底板 SVG 同时内嵌并通过 normalizeDocument 安全图片校验
+  const backdrop = drawing25d.children.find(c => c.uuid === 'layer-backdrop')
+  const slabLight = backdrop.children.find(c => c.uuid === 'nm-25d-slab-light')
+  const slabDark = backdrop.children.find(c => c.uuid === 'nm-25d-slab-dark')
+  assert.ok(slabLight && slabDark && slabDark.visible === false)
+
+  // 2.5D 检索索引与 2D 实体集合严格 1:1 对齐，地面落影与架空塔杆绝不污染全局检索
+  const entries2d = buildDeviceTagIndex(drawing2d.project, drawing2d.children)
+  const entries25d = buildDeviceTagIndex(drawing25d.project, drawing25d.children)
+  assert.equal(entries25d.length, entries2d.length)
+  assert.equal(labelLodEntries.length, ds.renderableNodes.filter(n => n.category !== 'externalNode').length)
+
+  // 性能预算断言：三层海拔分层（220kV 贴地零立柱）保证 2.5D 图元总量相对 2D 增量严格 < 12%
+  const countNodes = list => list.reduce((sum, item) => sum + 1 + (Array.isArray(item.children) ? countNodes(item.children) : 0), 0)
+  const total2d = countNodes(drawing2d.children)
+  const total25d = countNodes(drawing25d.children)
+  assert.ok(total25d < total2d * 1.12, `2.5D 图元膨胀超预算: 2D=${total2d}, 2.5D=${total25d}`)
 })

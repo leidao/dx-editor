@@ -91,6 +91,7 @@ export default function GridOverlay({
   const pick = (entry: DeviceTagEntry) => {
     onSelectEntry(entry)
     setOpen(false)
+    inputRef.current?.blur()
   }
 
   const hoverDetails = useMemo(() => {

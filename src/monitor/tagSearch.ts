@@ -115,6 +115,7 @@ function shouldIndexNode(node: IObject, hasEntityId: boolean, hasBindings: boole
   if (safeString(data.widget)) return true
   if (node.tag === 'Img') {
     if (data.junction === true) return hasEntityId
+    if (node.hittable === false && !hasEntityId) return false
     return true
   }
   if (node.tag === 'Line') {

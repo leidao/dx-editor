@@ -8,6 +8,7 @@ type Props = {
   meta: GridNodeMapMeta
   regime: TideRegimeKey
   preset: GridPresetKey
+  dimension: '2d' | '25d'
   theme: 'dark' | 'light'
   show220Lines: boolean
   full220Flow: boolean
@@ -16,6 +17,7 @@ type Props = {
   runtime: MonitorRuntime
   onRegimeChange: (next: TideRegimeKey) => void
   onPresetChange: (preset: GridPresetKey) => void
+  onDimensionChange: (next: '2d' | '25d') => void
   onToggle220Lines: () => void
   onToggleFull220Flow: () => void
   onToggleLabels: () => void
@@ -27,6 +29,7 @@ export default function GridStudyBar({
   meta,
   regime,
   preset,
+  dimension,
   theme,
   show220Lines,
   full220Flow,
@@ -35,6 +38,7 @@ export default function GridStudyBar({
   runtime,
   onRegimeChange,
   onPresetChange,
+  onDimensionChange,
   onToggle220Lines,
   onToggleFull220Flow,
   onToggleLabels,
@@ -137,6 +141,23 @@ export default function GridStudyBar({
             <span>重载断面</span>
           </button>
         )}
+
+        <div className="dx-dim-tabs" role="group" aria-label="切换节点地图 2D 与 2.5D 视图">
+          <button
+            type="button"
+            aria-pressed={dimension === '2d'}
+            onClick={() => onDimensionChange('2d')}
+          >
+            2D 平面拓扑
+          </button>
+          <button
+            type="button"
+            aria-pressed={dimension === '25d'}
+            onClick={() => onDimensionChange('25d')}
+          >
+            2.5D 立体沙盘
+          </button>
+        </div>
       </div>
 
       <div className="dx-study-hint">

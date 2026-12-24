@@ -169,8 +169,8 @@ export default function Viewer() {
               height={164}
             />
             <div>
-              <h2>长洲主网节点地图 <span>6 种工况</span></h2>
-              <p>燃机 / 换流站 / 跨江通道 · 一度拓扑与检索</p>
+              <h2>长洲主网节点地图 <span>6 工况 · 2D / 2.5D</span></h2>
+              <p>燃机 / 换流站 / 架空跨江飞线 · 立体沙盘</p>
               <button type="button" disabled={loading} onClick={() => void openNodeMap()}>
                 运行节点地图示例 <ArrowRightOutlined aria-hidden />
               </button>

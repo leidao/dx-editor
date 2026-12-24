@@ -4,20 +4,27 @@
 
   .dx-study-controls {
     flex-wrap: wrap;
+    gap: 7px;
     row-gap: 6px;
   }
 
+  .dx-study-tabs button,
+  .dx-dim-tabs button {
+    padding: 2px 9px;
+    font-size: 12.5px;
+  }
+
   .dx-grid-preset-select {
-    width: 152px;
+    width: 132px;
   }
 
   .dx-grid-layer-pills {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     button {
-      min-height: 30px;
-      padding: 3px 10px;
+      min-height: 29px;
+      padding: 2px 8px;
       font-size: 12px;
       font-weight: 500;
       border-radius: 7px;
@@ -45,13 +52,13 @@
   }
 }
 
-/* 画布左上角高对比清透实体卡片搜索框（遵循 ui-ux-pro-max 规范：不在地图上叠深色毛玻璃） */
+/* 画布左上角高对比清透实体卡片搜索框（锚定于工况栏下方的画布舞台层，永远不与顶部多行工况栏重叠） */
 .dx-grid-omni {
   position: absolute;
-  top: 90px;
+  top: 14px;
   left: 16px;
   z-index: 25;
-  width: min(368px, calc(100% - 32px));
+  width: min(356px, calc(100% - 32px));
 }
 
 .dx-grid-omni-box {
@@ -249,7 +256,7 @@
 /* 聚焦提示胶囊与同址切换条 */
 .dx-grid-status-pills {
   position: absolute;
-  top: 90px;
+  top: 14px;
   right: 18px;
   z-index: 24;
   display: flex;
@@ -660,13 +667,13 @@
 
 @media (max-width: 720px) {
   .dx-grid-omni {
-    top: 104px;
+    top: 10px;
     width: calc(100% - 24px);
     left: 12px;
   }
   .dx-grid-status-pills {
     top: auto;
-    bottom: 62px;
+    bottom: 12px;
     right: 12px;
   }
 }

@@ -184,6 +184,41 @@ export class MonitorBoard extends Scene {
         this.staticNodesByEntity.set(edgeId, list)
         return
       }
+      if (node.uuid.startsWith('shadow-')) {
+        const raw = node.uuid.slice('shadow-'.length)
+        const edgeId = raw.endsWith('-river') ? raw.slice(0, -'-river'.length) : raw
+        const list = this.staticNodesByEntity.get(edgeId) ?? []
+        const baseAlpha = typeof node.style.globalAlpha === 'number' ? node.style.globalAlpha : 0.14
+        list.push({ node, baseAlpha })
+        this.staticNodesByEntity.set(edgeId, list)
+        return
+      }
+      if (node.uuid.startsWith('river-span-')) {
+        const edgeId = node.uuid.slice('river-span-'.length)
+        const list = this.staticNodesByEntity.get(edgeId) ?? []
+        const baseAlpha = typeof node.style.globalAlpha === 'number' ? node.style.globalAlpha : 0.92
+        list.push({ node, baseAlpha })
+        this.staticNodesByEntity.set(edgeId, list)
+        return
+      }
+      if (node.uuid.startsWith('pylon-')) {
+        const rest = node.uuid.slice('pylon-'.length)
+        const cut = rest.lastIndexOf('-')
+        const edgeId = cut > 0 ? rest.slice(0, cut) : rest
+        const list = this.staticNodesByEntity.get(edgeId) ?? []
+        const baseAlpha = typeof node.style.globalAlpha === 'number' ? node.style.globalAlpha : 0.58
+        list.push({ node, baseAlpha })
+        this.staticNodesByEntity.set(edgeId, list)
+        return
+      }
+      if (node.uuid.startsWith('portal-mast-')) {
+        const nodeId = node.uuid.slice('portal-mast-'.length)
+        const list = this.staticNodesByEntity.get(nodeId) ?? []
+        const baseAlpha = typeof node.style.globalAlpha === 'number' ? node.style.globalAlpha : 0.7
+        list.push({ node, baseAlpha })
+        this.staticNodesByEntity.set(nodeId, list)
+        return
+      }
       const eid = node.userData?.entityId
       if (typeof eid === 'string' && eid && !presentationNodes.has(node)) {
         const list = this.staticNodesByEntity.get(eid) ?? []
@@ -411,8 +446,9 @@ export class MonitorBoard extends Scene {
     if (uhvLayer instanceof Group) {
       for (const child of uhvLayer.children) {
         if (!child.uuid.startsWith('rail-')) continue
-        const parts = child.uuid.split('-')
-        const edgeId = parts[1]
+        const rest = child.uuid.slice('rail-'.length)
+        const parts = rest.split('-')
+        const edgeId = parts.length >= 3 ? parts.slice(0, -2).join('-') : parts[0]
         const focused = !active || Boolean(edgeId && (active.has(edgeId) || edgeId === hoverEid))
         const style = { ...child.style, globalAlpha: focused ? 1 : dimFactor }
         child.style = style
@@ -454,14 +490,47 @@ export class MonitorBoard extends Scene {
   setGridTheme(theme: 'dark' | 'light') {
     this.gridThemeMode = theme
     const isLight = theme === 'light'
+    const haloStroke = isLight ? '#F8FAFC' : '#0D192B'
     const frame = this.getObjectById('nm-bg-frame')
     if (frame instanceof Rect) {
+      const hiddenFrame = frame.style.globalAlpha === 0
       frame.style = {
         ...frame.style,
         fillStyle: isLight ? '#F8FAFC' : '#16253B',
-        strokeStyle: isLight ? '#CBD5E1' : '#2A4365'
+        ...(hiddenFrame ? {} : { strokeStyle: isLight ? '#CBD5E1' : '#2A4365' })
       }
       frame._style.setOption(frame.style)
+    }
+    const slabLight = this.getObjectById('nm-25d-slab-light')
+    const slabDark = this.getObjectById('nm-25d-slab-dark')
+    if (slabLight) slabLight.visible = isLight
+    if (slabDark) slabDark.visible = !isLight
+    const shadowLayer = this.getObjectById('layer-uhv-shadows')
+    if (shadowLayer instanceof Group) {
+      for (const item of shadowLayer.children) {
+        if (!(item instanceof Line)) continue
+        if (item.uuid.startsWith('shadow-')) {
+          const raw = item.uuid.slice('shadow-'.length)
+          const edgeId = raw.endsWith('-river') ? raw.slice(0, -'-river'.length) : raw
+          const nextAlpha = isLight ? 0.15 : 0.44
+          item.style = { ...item.style, strokeStyle: isLight ? '#0F172A' : '#020610', globalAlpha: nextAlpha }
+          item._style.setOption(item.style)
+          const tracked = this.staticNodesByEntity.get(edgeId)?.find(entry => entry.node === item)
+          if (tracked) tracked.baseAlpha = nextAlpha
+        } else if (item.uuid.startsWith('pylon-')) {
+          const rest = item.uuid.slice('pylon-'.length)
+          const cut = rest.lastIndexOf('-')
+          const edgeId = cut > 0 ? rest.slice(0, cut) : rest
+          const nextAlpha = isLight ? 0.58 : 0.52
+          item.style = { ...item.style, strokeStyle: isLight ? '#64748B' : '#7DD3FC', globalAlpha: nextAlpha }
+          item._style.setOption(item.style)
+          const tracked = this.staticNodesByEntity.get(edgeId)?.find(entry => entry.node === item)
+          if (tracked) tracked.baseAlpha = nextAlpha
+        } else if (item.uuid.startsWith('portal-mast-')) {
+          item.style = { ...item.style, strokeStyle: isLight ? '#3B82F6' : '#60A5FA' }
+          item._style.setOption(item.style)
+        }
+      }
     }
     const riverBed = this.getObjectById('nm-river-bed')
     if (riverBed instanceof Line) {
@@ -476,13 +545,21 @@ export class MonitorBoard extends Scene {
     for (const zoneId of ['nm-zone-north', 'nm-zone-south']) {
       const z = this.getObjectById(zoneId)
       if (z instanceof Text) {
-        z.style = { ...z.style, fillStyle: isLight ? '#64748B' : '#7A9CC6' }
+        z.style = {
+          ...z.style,
+          fillStyle: isLight ? '#64748B' : '#8AA9CF',
+          ...(z.style.order === 0 ? { strokeStyle: haloStroke } : {})
+        }
         z._style.setOption(z.style)
       }
     }
     const riverZone = this.getObjectById('nm-zone-river')
     if (riverZone instanceof Text) {
-      riverZone.style = { ...riverZone.style, fillStyle: isLight ? '#1D4ED8' : '#7DD3FC' }
+      riverZone.style = {
+        ...riverZone.style,
+        fillStyle: isLight ? '#1D4ED8' : '#7DD3FC',
+        ...(riverZone.style.order === 0 ? { strokeStyle: haloStroke } : {})
+      }
       riverZone._style.setOption(riverZone.style)
     }
     const layer220 = this.getObjectById('layer-220kv-lines')
@@ -520,7 +597,13 @@ export class MonitorBoard extends Scene {
     if (uhvLayer instanceof Group) {
       for (const item of uhvLayer.children) {
         if (item instanceof Text && item.uuid.startsWith('corridor-title-')) {
-          item.style = { ...item.style, fillStyle: isLight ? '#1E40AF' : '#93C5FD' }
+          item.style = {
+            ...item.style,
+            fillStyle: isLight ? '#1E40AF' : '#93C5FD',
+            ...(item.style.order === 0
+              ? { strokeStyle: haloStroke }
+              : { shadowColor: isLight ? '#FFFFFF' : '#111D2E' })
+          }
           item._style.setOption(item.style)
         }
       }
@@ -539,12 +622,14 @@ export class MonitorBoard extends Scene {
         lbl.style = {
           ...lbl.style,
           fillStyle: color,
-          shadowColor: isLight ? '#FFFFFF' : '#111D2E',
-          shadowBlur: 5
+          ...(lbl.style.order === 0
+            ? { strokeStyle: haloStroke }
+            : { shadowColor: isLight ? '#FFFFFF' : '#111D2E', shadowBlur: 5 })
         }
         lbl._style.setOption(lbl.style)
       }
     }
+    if (this.focusEntities) this.applyFocusAlpha()
     this.render()
   }
 
@@ -826,6 +911,16 @@ export class MonitorBoard extends Scene {
       this.pulseFrame = requestAnimationFrame(step)
     }
     this.pulseFrame = requestAnimationFrame(step)
+  }
+
+  /** 在 2D / 2.5D 视图热切换后恢复当前选中实体的高亮锚点，不打断全局鸟瞰镜头 */
+  syncSelectedEntity(entityId: string, pointId?: string) {
+    if (!entityId) return
+    const { nodes } = this.targets.resolve(entityId, pointId)
+    if (!nodes.length) return
+    this.pointed = nodes[0]
+    if (this.gridMode) this.updateLabelLod()
+    this.render()
   }
 
   clearFocus() {
@@ -1303,6 +1398,20 @@ export class MonitorBoard extends Scene {
             ctx.beginPath()
             ctx.roundRect(pMin.x - 1.8, pMin.y - 1.8, pw + 3.6, ph + 3.6, 7)
             ctx.stroke()
+          } else if (hovered.uuid.startsWith('25d-node-')) {
+            const baseY = pMin.y + ph * 0.8
+            const rx = Math.max(5.5, pw * 0.56)
+            const ry = Math.max(3.4, rx * 0.48)
+            ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.07)' : 'rgba(186, 230, 253, 0.14)'
+            ctx.beginPath()
+            ctx.ellipse(cx, baseY, rx + 3, ry + 1.8, 0, 0, Math.PI * 2)
+            ctx.fill()
+
+            ctx.strokeStyle = isLight ? 'rgba(51, 65, 85, 0.55)' : 'rgba(186, 230, 253, 0.62)'
+            ctx.lineWidth = 1.3
+            ctx.beginPath()
+            ctx.ellipse(cx, baseY, rx + 1, ry + 0.6, 0, 0, Math.PI * 2)
+            ctx.stroke()
           } else {
             const actualR = Math.max(3, Math.max(pw, ph) / 2)
             ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.065)' : 'rgba(226, 232, 240, 0.12)'
@@ -1435,6 +1544,39 @@ export class MonitorBoard extends Scene {
         ctx.roundRect(pos.x - exp, pos.y - exp, pw + exp * 2, ph + exp * 2, 10)
         ctx.stroke()
       }
+    } else if (selected.uuid.startsWith('25d-node-')) {
+      const pos = this.getPageByWorld(targetBounds.minX, targetBounds.minY)
+      const pw = targetBounds.width * zoom
+      const ph = targetBounds.height * zoom
+      const cx = pos.x + pw / 2
+      const baseY = pos.y + ph * 0.8
+      const rx = Math.max(7, pw * 0.56)
+      const ry = Math.max(4.2, rx * 0.48)
+
+      ctx.save()
+      ctx.strokeStyle = isLight ? '#FFFFFF' : '#0F172A'
+      ctx.lineWidth = 2.6
+      ctx.beginPath()
+      ctx.ellipse(cx, baseY, rx + 1.6, ry + 1, 0, 0, Math.PI * 2)
+      ctx.stroke()
+
+      ctx.strokeStyle = slateRing
+      ctx.lineWidth = 1.7
+      ctx.beginPath()
+      ctx.ellipse(cx, baseY, rx + 2.2, ry + 1.35, 0, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.restore()
+
+      if (pulseFade > 0) {
+        const expX = rx + 4 + pulseProgress * 12
+        const expY = ry + 2.2 + pulseProgress * 6.5
+        ctx.globalAlpha = 0.38 * pulseFade
+        ctx.strokeStyle = slateRing
+        ctx.lineWidth = 1.35
+        ctx.beginPath()
+        ctx.ellipse(cx, baseY, expX, expY, 0, 0, Math.PI * 2)
+        ctx.stroke()
+      }
     } else {
       const pos = this.getPageByWorld(targetBounds.minX, targetBounds.minY)
       const pw = targetBounds.width * zoom
@@ -1509,7 +1651,8 @@ export class MonitorBoard extends Scene {
         }
 
         const gap = isPrimary ? 13 : 11
-        const labelY = placeAbove ? sc.y - iconR - gap : sc.y + iconR + gap
+        const halfH = sb ? Math.max(4, (sb.height * zoom) / 2) : iconR
+        const labelY = placeAbove ? sc.y - halfH - gap : sc.y + halfH + gap
         this.drawHaloLabel(
           ctx,
           item.text,
