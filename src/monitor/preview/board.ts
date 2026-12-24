@@ -22,6 +22,8 @@ export type HoverPreviewInfo = {
   clientX: number
   clientY: number
   candidateCount: number
+  mapRight?: number
+  mapBottom?: number
 }
 
 export type CoLocatedState = {
@@ -109,6 +111,7 @@ export class MonitorBoard extends Scene {
     container.addEventListener('pointerdown', this.onDown)
     container.addEventListener('pointermove', this.onMove)
     container.addEventListener('pointerup', this.onUp)
+    container.addEventListener('dblclick', this.onDblClick)
     container.addEventListener('pointerleave', this.onLeave)
     container.addEventListener('pointercancel', this.onCancel)
     container.addEventListener('lostpointercapture', this.onCancel)
@@ -144,6 +147,14 @@ export class MonitorBoard extends Scene {
       if (node === this || node instanceof Group && node.tag === 'Group') return
       if (node.uuid.startsWith('label-')) {
         this.labelNodeByUuid.set(node.uuid, node)
+        return
+      }
+      if (node.uuid.startsWith('corridor-title-')) {
+        const edgeId = node.uuid.slice('corridor-title-'.length)
+        const list = this.staticNodesByEntity.get(edgeId) ?? []
+        list.push({ node, baseAlpha: 1 })
+        this.staticNodesByEntity.set(edgeId, list)
+        return
       }
       const eid = node.userData?.entityId
       if (typeof eid === 'string' && eid && !presentationNodes.has(node)) {
@@ -163,13 +174,26 @@ export class MonitorBoard extends Scene {
   setFocusEntities(entityIds: ReadonlySet<string> | null) {
     this.focusEntities = entityIds && entityIds.size > 0 ? entityIds : null
     if (!this.gridMode) return
+    this.applyFocusAlpha()
+    this.syncFlowSuppression()
+    this.updateLabelLod()
+    this.syncAnimationLoop()
+    this.render()
+  }
+
+  private applyFocusAlpha() {
+    if (!this.gridMode) return
     const active = this.focusEntities
-    const dimFactor = 0.14
+    const hoverEid = this.hoveredEntityId
+    const dimFactor = 0.16
 
     for (const [eid, list] of this.effectsByEntity) {
       const isFocused = !active || active.has(eid)
-      const alpha = isFocused ? 1 : dimFactor
-      const highlight220 = Boolean(active && active.size <= 45 && isFocused && this.sub220EdgeIds.has(eid))
+      const isHovered = Boolean(hoverEid && eid === hoverEid)
+      const alpha = isFocused ? 1 : isHovered ? 0.94 : dimFactor
+      const highlight220 = Boolean(
+        ((active && active.size <= 45 && isFocused) || isHovered) && this.sub220EdgeIds.has(eid)
+      )
       const base220 = this.gridThemeMode === 'light' ? '#CBD5E1' : '#4A6991'
       for (const eff of list) {
         eff.setDimAlpha(alpha)
@@ -180,32 +204,26 @@ export class MonitorBoard extends Scene {
     }
     for (const [eid, list] of this.staticNodesByEntity) {
       const focused = !active || active.has(eid)
+      const isHovered = Boolean(hoverEid && eid === hoverEid)
       for (const item of list) {
-        const nextAlpha = focused ? item.baseAlpha : Number((item.baseAlpha * dimFactor).toFixed(3))
-        // 注意：BasicStyle.setOption 使用 Object.assign，必须显式写入数值 globalAlpha（不可 delete），否则旧降暗透明度会残留
+        const nextAlpha = focused ? item.baseAlpha : isHovered ? Math.max(0.92, item.baseAlpha) : Number((item.baseAlpha * dimFactor).toFixed(3))
         const style = { ...item.node.style, globalAlpha: nextAlpha }
         item.node.style = style
         item.node._style.setOption(style)
       }
     }
-    // 1011 / 1014 走廊两侧平行护线同步降暗与恢复
     const uhvLayer = this.getObjectById('layer-uhv-river-lines')
     if (uhvLayer instanceof Group) {
       for (const child of uhvLayer.children) {
         if (!child.uuid.startsWith('rail-')) continue
         const parts = child.uuid.split('-')
         const edgeId = parts[1]
-        const focused = !active || (edgeId && active.has(edgeId))
+        const focused = !active || Boolean(edgeId && (active.has(edgeId) || edgeId === hoverEid))
         const style = { ...child.style, globalAlpha: focused ? 1 : dimFactor }
         child.style = style
         child._style.setOption(style)
       }
     }
-
-    this.syncFlowSuppression()
-    this.updateLabelLod()
-    this.syncAnimationLoop()
-    this.render()
   }
 
   setFull220Flow(enabled: boolean) {
@@ -354,13 +372,21 @@ export class MonitorBoard extends Scene {
     const focus = this.focusEntities
     const textScale = Math.max(0.88, Math.min(4.6, 0.86 / Math.max(0.08, zoom)))
 
-    // 同步补偿特高压/直流走廊铭牌字号
+    // 同步补偿特高压/直流走廊铭牌字号（当前被选中的线路隐藏原始画布铭牌，改由高亮层绘制避让胶囊标签，绝不横切文字）
     const uhvLayer = this.getObjectById('layer-uhv-river-lines')
     if (uhvLayer instanceof Group) {
-      const corridorScale = Math.max(0.9, Math.min(3.8, 0.82 / Math.max(0.08, zoom)))
+      const corridorScale = Math.max(0.9, Math.min(3.6, 0.8 / Math.max(0.08, zoom)))
       for (const child of uhvLayer.children) {
         if (child.uuid.startsWith('corridor-title-')) {
-          child.visible = zoom >= 0.22 || Boolean(focus && child.userData?.entityId && focus.has(child.userData.entityId))
+          const edgeId = child.uuid.slice('corridor-title-'.length)
+          if (edgeId === selectedEid && this.pointed instanceof Line) {
+            child.visible = false
+            continue
+          }
+          child.visible =
+            (zoom >= 0.22 && (!focus || focus.has(edgeId))) ||
+            edgeId === this.hoveredEntityId ||
+            Boolean(focus && focus.size <= 36 && focus.has(edgeId))
           if (child.visible) child.scale.set(corridorScale, corridorScale)
         }
       }
@@ -391,7 +417,8 @@ export class MonitorBoard extends Scene {
       return true
     }
 
-    // 第一遍：强制显示选中、悬停及当前聚焦集合（但若聚焦集合超过 45 个仍做碰撞裁剪防糊屏）
+    // 第一遍：强制显示选中、悬停及当前聚焦集合（聚焦数 <= 24 时由高亮顶层胶囊接管绘制，避免底层重复叠字）
+    const pillManagedFocus = Boolean(focus && focus.size > 0 && focus.size <= 24 && selectedEid)
     const forceUnconditional = (eid: string) =>
       eid === selectedEid || eid === this.hoveredEntityId || Boolean(focus && focus.size <= 45 && focus.has(eid))
 
@@ -405,7 +432,8 @@ export class MonitorBoard extends Scene {
       const screenFont = item.fontSize * textScale * zoom
       const halfW = Math.max(24, item.text.length * screenFont * 0.56 + 8)
       markAndCheck(sx, sy, halfW, screenFont * 0.65 + 3, true)
-      node.visible = true
+      const delegatedToTopPill = pillManagedFocus && Boolean(focus?.has(item.entityId))
+      node.visible = !delegatedToTopPill
       nextVisible.add(item.uuid)
     }
 
@@ -610,11 +638,17 @@ export class MonitorBoard extends Scene {
 
     if (smooth) {
       const { viewportWidth, viewportHeight } = this.viewPort
+      const padTop = this.gridMode ? 96 : 70
+      const padBottom = this.gridMode ? 88 : 70
+      const padSide = this.gridMode ? 96 : 70
+      const usableW = Math.max(80, viewportWidth - padSide * 2)
+      const usableH = Math.max(80, viewportHeight - padTop - padBottom)
+      const safeCenterY = padTop + usableH / 2
       let desiredZoom: number
       if (match instanceof Line && (bounds.width > 80 || bounds.height > 80)) {
         const fitZ = Math.min(
-          (viewportWidth - 140) / Math.max(60, bounds.width),
-          (viewportHeight - 140) / Math.max(60, bounds.height),
+          usableW / Math.max(60, bounds.width),
+          usableH / Math.max(60, bounds.height),
           1.35
         )
         desiredZoom = Math.max(0.22, Math.min(1.35, fitZ))
@@ -625,7 +659,7 @@ export class MonitorBoard extends Scene {
       this.animateCameraTo(
         desiredZoom,
         bounds.x * desiredZoom - viewportWidth / 2,
-        bounds.y * desiredZoom - viewportHeight / 2,
+        bounds.y * desiredZoom - safeCenterY,
         300
       )
       return 'ready'
@@ -649,9 +683,15 @@ export class MonitorBoard extends Scene {
     this.pinned = true
     this.pointed = match
     const { viewportWidth, viewportHeight } = this.viewPort
+    const padTop = this.gridMode ? 96 : 48
+    const padBottom = this.gridMode ? 88 : 48
+    const padSide = this.gridMode ? 96 : 48
+    const usableW = Math.max(80, viewportWidth - padSide * 2)
+    const usableH = Math.max(80, viewportHeight - padTop - padBottom)
+    const safeCenterY = padTop + usableH / 2
     const fitZoom = Math.min(
-      bounds.width > 0 ? Math.max(1, viewportWidth - 96) / bounds.width : Infinity,
-      bounds.height > 0 ? Math.max(1, viewportHeight - 96) / bounds.height : Infinity,
+      bounds.width > 0 ? usableW / bounds.width : Infinity,
+      bounds.height > 0 ? usableH / bounds.height : Infinity,
       1.6
     )
     const desired = Number.isFinite(fitZoom)
@@ -671,7 +711,7 @@ export class MonitorBoard extends Scene {
       this.animateCameraTo(
         desired,
         bounds.x * desired - viewportWidth / 2,
-        bounds.y * desired - viewportHeight / 2,
+        bounds.y * desired - safeCenterY,
         300
       )
       return 'ready' as const
@@ -742,6 +782,7 @@ export class MonitorBoard extends Scene {
         if (this.gridMode && (nextHoverId !== this.hoveredEntityId || target !== this.hoveredNode)) {
           this.hoveredEntityId = nextHoverId
           this.hoveredNode = target
+          if (this.focusEntities) this.applyFocusAlpha()
           this.syncFlowSuppression()
           this.updateLabelLod()
           this.syncAnimationLoop()
@@ -749,6 +790,7 @@ export class MonitorBoard extends Scene {
         }
         if (this.onHover) {
           if (target && sel?.entityId) {
+            const rect = this.container.getBoundingClientRect()
             this.onHover({
               entityId: sel.entityId,
               pointId: sel.pointId,
@@ -756,7 +798,9 @@ export class MonitorBoard extends Scene {
               kind: kindOf(target),
               clientX: event.clientX,
               clientY: event.clientY,
-              candidateCount: candidates.length
+              candidateCount: candidates.length,
+              mapRight: rect.right,
+              mapBottom: rect.bottom
             })
           } else {
             this.onHover(undefined)
@@ -790,12 +834,25 @@ export class MonitorBoard extends Scene {
       this.hoveredEntityId = ''
       this.hoveredNode = undefined
       if (this.gridMode) {
+        if (this.focusEntities) this.applyFocusAlpha()
         this.syncFlowSuppression()
         this.updateLabelLod()
         this.render()
       }
     }
     this.onHover?.(undefined)
+  }
+
+  private onDblClick = (event: MouseEvent) => {
+    if (!this.gridMode) return
+    const worldPt = this.getWorldByClient(event.clientX, event.clientY)
+    const { target } = this.targets.hitAt(worldPt, this, 0)
+    if (target) return
+    const pagePt = this.getPageByClient(event.clientX, event.clientY)
+    const nextZoom = Math.min(this.controls.maxZoom, this.camera.zoom * 1.8)
+    this.fitToWindow = false
+    this.pinned = false
+    this.animateCameraTo(nextZoom, worldPt.x * nextZoom - pagePt.x, worldPt.y * nextZoom - pagePt.y, 240)
   }
 
   private onUp = (event: PointerEvent) => {
@@ -918,17 +975,59 @@ export class MonitorBoard extends Scene {
     ctx.stroke()
   }
 
+  private drawPillLabel(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    cx: number,
+    cy: number,
+    isLight: boolean,
+    accent?: string,
+    bold = false
+  ) {
+    if (!text) return
+    ctx.save()
+    const fontSize = bold ? 12.5 : 11.5
+    ctx.font = `${bold ? 700 : 600} ${fontSize}px "Inter", "PingFang SC", "Microsoft YaHei", sans-serif`
+    const textW = ctx.measureText(text).width
+    const padX = 6.5
+    const h = bold ? 21 : 19
+    const w = textW + padX * 2
+    const x = Math.round(cx - w / 2)
+    const y = Math.round(cy - h / 2)
+
+    ctx.shadowColor = isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(2, 8, 23, 0.45)'
+    ctx.shadowBlur = 6
+    ctx.shadowOffsetY = 1
+    ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.95)' : 'rgba(19, 34, 56, 0.94)'
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, 5)
+    ctx.fill()
+
+    ctx.shadowColor = 'transparent'
+    ctx.shadowBlur = 0
+    ctx.shadowOffsetY = 0
+    ctx.strokeStyle = accent ?? (isLight ? '#CBD5E1' : '#3B5B85')
+    ctx.lineWidth = accent ? 1.35 : 1
+    ctx.stroke()
+
+    ctx.fillStyle = accent && isLight && bold ? accent : isLight ? '#0F172A' : '#F8FAFC'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(text, cx, cy + 0.5)
+    ctx.restore()
+  }
+
   /**
-   * 节点地图专属贴合几何发光高亮渲染（取代生硬的矩形虚线包围框）：
-   * - 线路：沿折线真实走向绘制多层霓虹发光光晕 + 白边描边 + 强化原色主干 + 首末两端锚点双环光圈 + 置顶流动箭头/粒子；
-   * - 厂站 / 外送胶囊：绘制同心发光圆环或圆角胶囊光晕 + 动态扩散脉冲环；
-   * - 悬停态：鼠标扫过任意细线或厂站时即时绘制轻量琥珀色贴合预高亮。
+   * 精致克制的 GIS 级悬停与选中高亮（无巨型橙圈、无厚重蓝管、无文字横切）：
+   * - 悬停：紧贴实际图元边缘的比例微光圈（小变电站仅 ~9px 直径精致蓝环）或折线柔和光学投影；
+   * - 选中线路：光学弥散阴影 + 1.2px 极细白边 + 鲜明原色芯线 + 小巧 4px 端点针脚 + 自动避让线路走向的悬浮铭牌胶囊；
+   * - 选中厂站：比例紧贴双细环 + 柔和点击涟漪 + 自动避开出线方向的干净微胶囊站名。
    */
   private paintGridHighlight(ctx: CanvasRenderingContext2D) {
     const zoom = this.camera.zoom
     const isLight = this.gridThemeMode === 'light'
 
-    // 1. 悬停预高亮（非当前选中对象）
+    // 1. 悬停微高亮（比例紧贴，克制灵动）
     const hovered = this.hoveredNode
     if (hovered && hovered !== this.pointed && shown(hovered)) {
       ctx.save()
@@ -937,12 +1036,13 @@ export class MonitorBoard extends Scene {
       ctx.lineJoin = 'round'
       if (hovered instanceof Line) {
         const pts = this.getLinePagePoints(hovered)
-        const basePx = Math.max(2, Number(hovered.style.lineWidth ?? 2.4) * zoom)
-        ctx.strokeStyle = isLight ? 'rgba(234, 88, 12, 0.22)' : 'rgba(251, 191, 36, 0.26)'
-        ctx.lineWidth = basePx + 9
-        this.strokePagePolyline(ctx, pts)
-        ctx.strokeStyle = isLight ? '#EA580C' : '#FBBF24'
-        ctx.lineWidth = Math.max(3, basePx + 1.4)
+        const basePx = Math.max(1.8, Number(hovered.style.lineWidth ?? 2.4) * zoom)
+        const rawStroke = typeof hovered.style.strokeStyle === 'string' ? hovered.style.strokeStyle : '#0284C7'
+        const hoverColor = rawStroke === '#CBD5E1' || rawStroke === '#4A6991' ? '#0284C7' : rawStroke
+        ctx.shadowColor = isLight ? 'rgba(2, 132, 199, 0.38)' : 'rgba(56, 189, 248, 0.5)'
+        ctx.shadowBlur = 8
+        ctx.strokeStyle = hoverColor
+        ctx.lineWidth = Math.min(7.5, Math.max(2.6, basePx + 1.3))
         this.strokePagePolyline(ctx, pts)
       } else {
         const hb = visibleBounds(hovered)
@@ -953,25 +1053,31 @@ export class MonitorBoard extends Scene {
           const cx = pMin.x + pw / 2
           const cy = pMin.y + ph / 2
           if (hovered instanceof Box) {
-            ctx.strokeStyle = isLight ? 'rgba(234, 88, 12, 0.28)' : 'rgba(251, 191, 36, 0.32)'
-            ctx.lineWidth = 6
+            ctx.shadowColor = 'rgba(37, 99, 235, 0.25)'
+            ctx.shadowBlur = 7
+            ctx.strokeStyle = '#2563EB'
+            ctx.lineWidth = 1.8
             ctx.beginPath()
-            ctx.roundRect(pMin.x - 3, pMin.y - 3, pw + 6, ph + 6, 8)
-            ctx.stroke()
-            ctx.strokeStyle = isLight ? '#EA580C' : '#FBBF24'
-            ctx.lineWidth = 2
+            ctx.roundRect(pMin.x - 2, pMin.y - 2, pw + 4, ph + 4, 7)
             ctx.stroke()
           } else {
-            const r = Math.max(8, Math.max(pw, ph) / 2)
-            ctx.strokeStyle = isLight ? 'rgba(234, 88, 12, 0.24)' : 'rgba(251, 191, 36, 0.28)'
-            ctx.lineWidth = 6
+            // 按图标在当前缩放下的真实屏幕半径紧贴外扩 2.4px，杜绝在微小圆点外画巨型大圈
+            const actualR = Math.max(3, Math.max(pw, ph) / 2)
+            ctx.fillStyle = isLight ? 'rgba(37, 99, 235, 0.12)' : 'rgba(56, 189, 248, 0.2)'
             ctx.beginPath()
-            ctx.arc(cx, cy, r + 4, 0, Math.PI * 2)
+            ctx.arc(cx, cy, actualR + 4.5, 0, Math.PI * 2)
+            ctx.fill()
+
+            ctx.strokeStyle = '#FFFFFF'
+            ctx.lineWidth = 2.2
+            ctx.beginPath()
+            ctx.arc(cx, cy, actualR + 2, 0, Math.PI * 2)
             ctx.stroke()
-            ctx.strokeStyle = isLight ? '#EA580C' : '#FBBF24'
-            ctx.lineWidth = 2
+
+            ctx.strokeStyle = isLight ? '#2563EB' : '#38BDF8'
+            ctx.lineWidth = 1.65
             ctx.beginPath()
-            ctx.arc(cx, cy, r + 4, 0, Math.PI * 2)
+            ctx.arc(cx, cy, actualR + 2.2, 0, Math.PI * 2)
             ctx.stroke()
           }
         }
@@ -979,18 +1085,18 @@ export class MonitorBoard extends Scene {
       ctx.restore()
     }
 
-    // 2. 选中对象贴合几何高亮 + 一度关联对端站柔和锚定环
+    // 2. 选中态精致高亮
     const selected = this.pointed
     const targetBounds = selected && visibleBounds(selected)
     if (!selected || !targetBounds) return
 
+    const primaryEid = this.targets.selection(selected)?.entityId ?? ''
     const remaining = this.pulseUntil - performance.now()
     const pulseProgress = remaining > 0 ? Math.min(1, Math.max(0, 1 - remaining / 1600)) : -1
     const pulseFade = pulseProgress >= 0 ? 1 - pulseProgress * pulseProgress : 0
 
-    // 为一度关联的对端厂站补一层柔和次级锚点环，拓扑连接关系一目了然
-    if (this.focusEntities && this.focusEntities.size <= 36) {
-      const primaryEid = this.targets.selection(selected)?.entityId
+    // 一度关联对端厂站：轻量 1.5px 细蓝圈锚定
+    if (this.focusEntities && this.focusEntities.size <= 24) {
       ctx.save()
       ctx.setLineDash([])
       for (const eid of this.focusEntities) {
@@ -1007,14 +1113,14 @@ export class MonitorBoard extends Scene {
         const ph = pb.height * zoom
         const cx = pPos.x + pw / 2
         const cy = pPos.y + ph / 2
-        const r = Math.max(6, Math.max(pw, ph) / 2)
-        ctx.strokeStyle = isLight ? 'rgba(2, 132, 199, 0.45)' : 'rgba(56, 189, 248, 0.55)'
-        ctx.lineWidth = 2
+        const r = Math.max(3.5, Math.max(pw, ph) / 2)
+        ctx.strokeStyle = isLight ? 'rgba(37, 99, 235, 0.5)' : 'rgba(56, 189, 248, 0.6)'
+        ctx.lineWidth = 1.5
         ctx.beginPath()
         if (peerNode instanceof Box) {
-          ctx.roundRect(pPos.x - 3, pPos.y - 3, pw + 6, ph + 6, 8)
+          ctx.roundRect(pPos.x - 2, pPos.y - 2, pw + 4, ph + 4, 6)
         } else {
-          ctx.arc(cx, cy, r + 3.5, 0, Math.PI * 2)
+          ctx.arc(cx, cy, r + 2.2, 0, Math.PI * 2)
         }
         ctx.stroke()
       }
@@ -1026,47 +1132,44 @@ export class MonitorBoard extends Scene {
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
 
+    let selectedLinePts: Vector2[] | undefined
+    let selectedLineColor = '#0284C7'
+
     if (selected instanceof Line) {
       const pts = this.getLinePagePoints(selected)
-      const basePx = Math.max(2.4, Number(selected.style.lineWidth ?? 3) * zoom)
-      const baseColor =
-        typeof selected.style.strokeStyle === 'string' && selected.style.strokeStyle !== '#CBD5E1'
-          ? selected.style.strokeStyle
-          : '#0284C7'
+      selectedLinePts = pts
+      const basePx = Math.max(2, Number(selected.style.lineWidth ?? 3) * zoom)
+      const rawStroke = typeof selected.style.strokeStyle === 'string' ? selected.style.strokeStyle : '#0284C7'
+      const baseColor = rawStroke === '#CBD5E1' || rawStroke === '#4A6991' ? '#0284C7' : rawStroke
+      selectedLineColor = baseColor
+      const corePx = Math.min(8.5, Math.max(3.6, basePx + 1.4))
 
-      // 外层柔光光晕
-      ctx.strokeStyle = isLight ? 'rgba(2, 132, 199, 0.22)' : 'rgba(56, 189, 248, 0.28)'
-      ctx.lineWidth = Math.max(15, basePx + 14)
-      this.strokePagePolyline(ctx, pts)
-
-      // 中层高饱和光带
-      ctx.strokeStyle = isLight ? 'rgba(14, 165, 233, 0.45)' : 'rgba(56, 189, 248, 0.5)'
-      ctx.lineWidth = Math.max(9.5, basePx + 7.5)
-      this.strokePagePolyline(ctx, pts)
-
-      // 脉冲扩散光带（点击或搜索飞达时沿整条折线扩散）
+      // 点击瞬态柔和扩散波
       if (pulseFade > 0) {
         ctx.save()
-        ctx.globalAlpha = 0.72 * pulseFade
-        ctx.strokeStyle = '#EA580C'
-        ctx.lineWidth = Math.max(12, basePx + 10 + pulseProgress * 14)
+        ctx.globalAlpha = 0.35 * pulseFade
+        ctx.strokeStyle = baseColor
+        ctx.lineWidth = corePx + 6 + pulseProgress * 10
         this.strokePagePolyline(ctx, pts)
         ctx.restore()
       }
 
-      // 纯白反差隔离描边
+      // 真实光学弥散柔光 + 1.2px 纯白利落描边（彻底告别厚重蓝棒子）
+      ctx.save()
+      ctx.shadowColor = isLight ? 'rgba(15, 23, 42, 0.22)' : 'rgba(56, 189, 248, 0.55)'
+      ctx.shadowBlur = 10
       ctx.strokeStyle = '#FFFFFF'
-      ctx.lineWidth = Math.max(5.8, basePx + 3.6)
+      ctx.lineWidth = corePx + 2.6
       this.strokePagePolyline(ctx, pts)
+      ctx.restore()
 
-      // 鲜明主干芯线
+      // 鲜明原色芯线
       ctx.strokeStyle = baseColor
-      ctx.lineWidth = Math.max(3.8, basePx + 1.6)
+      ctx.lineWidth = corePx
       this.strokePagePolyline(ctx, pts)
 
-      // 若该线路有实时潮流，在发光芯线之上重绘一层高清置顶流动箭头/粒子，不被发光描边遮盖
-      const eid = selected.userData?.entityId
-      const lineEff = eid ? this.effectsByEntity.get(eid)?.find(e => e.node === selected) : undefined
+      // 置顶重绘清晰潮流箭头/粒子
+      const lineEff = primaryEid ? this.effectsByEntity.get(primaryEid)?.find(e => e.node === selected) : undefined
       const rawBindings = (selected.userData?.bindings ?? []) as Binding[]
       const flowRule = rawBindings.find(b => b.effect === 'flow')
       if (lineEff && flowRule && lineEff.animated) {
@@ -1075,59 +1178,66 @@ export class MonitorBoard extends Scene {
         selected.transform(ctx)
         const dir = (lineEff as unknown as { direction?: number }).direction ?? 1
         if (dir !== 0) {
-          const boostRule: Binding = {
-            ...flowRule,
-            activeColor: baseColor === '#0284C7' ? '#FFFFFF' : '#FFFFFF'
-          }
-          paintFlow(ctx, selected, boostRule, this.elapsed / 1000, dir)
+          paintFlow(ctx, selected, { ...flowRule, activeColor: '#FFFFFF' }, this.elapsed / 1000, dir)
         }
         ctx.restore()
       }
 
-      // 首末两端发光连接环
+      // 小巧精致的首末两端实心白芯针脚（r = 4.2px，不压盖变电站与文字）
       if (pts.length >= 2) {
         for (const endPt of [pts[0], pts[pts.length - 1]]) {
-          ctx.fillStyle = isLight ? 'rgba(2, 132, 199, 0.18)' : 'rgba(56, 189, 248, 0.24)'
+          ctx.fillStyle = '#FFFFFF'
+          ctx.strokeStyle = baseColor
+          ctx.lineWidth = 2.1
           ctx.beginPath()
-          ctx.arc(endPt.x, endPt.y, 11, 0, Math.PI * 2)
+          ctx.arc(endPt.x, endPt.y, 4.2, 0, Math.PI * 2)
           ctx.fill()
-          ctx.strokeStyle = '#FFFFFF'
-          ctx.lineWidth = 3.2
-          ctx.beginPath()
-          ctx.arc(endPt.x, endPt.y, 6.5, 0, Math.PI * 2)
           ctx.stroke()
-          ctx.strokeStyle = '#0284C7'
-          ctx.lineWidth = 2.2
-          ctx.beginPath()
-          ctx.arc(endPt.x, endPt.y, 6.5, 0, Math.PI * 2)
-          ctx.stroke()
+        }
+      }
+
+      // 若关联端点包含跨江/外送竖排胶囊 Box（如“至溪坞”），置顶重绘胶囊实体，防止选中红线覆盖胶囊文字
+      if (this.focusEntities && this.focusEntities.size <= 24) {
+        for (const eid of this.focusEntities) {
+          if (eid === primaryEid) continue
+          const portalBox = this.staticNodesByEntity.get(eid)?.find(s => s.node instanceof Box)?.node
+          if (!portalBox || !shown(portalBox)) continue
+          ctx.save()
+          this.camera.transformInvert(ctx)
+          portalBox.draw(ctx)
+          ctx.restore()
+          const pb = visibleBounds(portalBox)
+          if (pb) {
+            const pPos = this.getPageByWorld(pb.minX, pb.minY)
+            ctx.strokeStyle = isLight ? '#2563EB' : '#38BDF8'
+            ctx.lineWidth = 1.6
+            ctx.beginPath()
+            ctx.roundRect(pPos.x - 1.5, pPos.y - 1.5, pb.width * zoom + 3, pb.height * zoom + 3, 7)
+            ctx.stroke()
+          }
         }
       }
     } else if (selected instanceof Box) {
       const pos = this.getPageByWorld(targetBounds.minX, targetBounds.minY)
       const pw = targetBounds.width * zoom
       const ph = targetBounds.height * zoom
-      ctx.fillStyle = isLight ? 'rgba(2, 132, 199, 0.14)' : 'rgba(56, 189, 248, 0.2)'
-      ctx.strokeStyle = isLight ? 'rgba(2, 132, 199, 0.3)' : 'rgba(56, 189, 248, 0.38)'
-      ctx.lineWidth = 7
-      ctx.beginPath()
-      ctx.roundRect(pos.x - 4, pos.y - 4, pw + 8, ph + 8, 10)
-      ctx.fill()
-      ctx.stroke()
-
+      ctx.save()
+      ctx.shadowColor = 'rgba(2, 132, 199, 0.32)'
+      ctx.shadowBlur = 10
       ctx.strokeStyle = '#0284C7'
-      ctx.lineWidth = 2.5
+      ctx.lineWidth = 2.2
       ctx.beginPath()
-      ctx.roundRect(pos.x - 4, pos.y - 4, pw + 8, ph + 8, 10)
+      ctx.roundRect(pos.x - 3, pos.y - 3, pw + 6, ph + 6, 8)
       ctx.stroke()
+      ctx.restore()
 
       if (pulseFade > 0) {
-        const exp = 8 + pulseProgress * 14
-        ctx.globalAlpha = 0.85 * pulseFade
-        ctx.strokeStyle = '#EA580C'
-        ctx.lineWidth = 2.4
+        const exp = 5 + pulseProgress * 12
+        ctx.globalAlpha = 0.7 * pulseFade
+        ctx.strokeStyle = '#0284C7'
+        ctx.lineWidth = 1.8
         ctx.beginPath()
-        ctx.roundRect(pos.x - exp, pos.y - exp, pw + exp * 2, ph + exp * 2, 13)
+        ctx.roundRect(pos.x - exp, pos.y - exp, pw + exp * 2, ph + exp * 2, 11)
         ctx.stroke()
       }
     } else {
@@ -1136,62 +1246,98 @@ export class MonitorBoard extends Scene {
       const ph = targetBounds.height * zoom
       const cx = pos.x + pw / 2
       const cy = pos.y + ph / 2
-      const r = Math.max(9, Math.max(pw, ph) / 2)
+      const actualR = Math.max(4.5, Math.max(pw, ph) / 2)
       const isGas = selected.name.includes('燃')
-      const ringColor = isGas ? '#EA580C' : '#0284C7'
-      const haloFill = isGas
-        ? isLight ? 'rgba(234, 88, 12, 0.18)' : 'rgba(245, 158, 11, 0.26)'
-        : isLight ? 'rgba(2, 132, 199, 0.18)' : 'rgba(56, 189, 248, 0.26)'
+      const ringColor = isGas ? '#D97706' : '#0284C7'
 
-      // 外层柔光底盘
-      ctx.fillStyle = haloFill
-      ctx.beginPath()
-      ctx.arc(cx, cy, r + 12, 0, Math.PI * 2)
-      ctx.fill()
-
-      // 纯白反差内环 + 高亮主锁定环
+      ctx.save()
+      ctx.shadowColor = isGas ? 'rgba(217, 119, 6, 0.36)' : 'rgba(2, 132, 199, 0.36)'
+      ctx.shadowBlur = 10
       ctx.strokeStyle = '#FFFFFF'
-      ctx.lineWidth = 4
+      ctx.lineWidth = 3
       ctx.beginPath()
-      ctx.arc(cx, cy, r + 4.5, 0, Math.PI * 2)
+      ctx.arc(cx, cy, actualR + 2.4, 0, Math.PI * 2)
       ctx.stroke()
 
+      ctx.shadowBlur = 0
       ctx.strokeStyle = ringColor
-      ctx.lineWidth = 2.6
+      ctx.lineWidth = 2
       ctx.beginPath()
-      ctx.arc(cx, cy, r + 5, 0, Math.PI * 2)
+      ctx.arc(cx, cy, actualR + 3, 0, Math.PI * 2)
       ctx.stroke()
+      ctx.restore()
 
-      // 点击瞬间雷达扩散脉冲环
       if (pulseFade > 0) {
-        const expR = r + 8 + pulseProgress * 18
-        ctx.globalAlpha = 0.88 * pulseFade
-        ctx.strokeStyle = isGas ? '#F59E0B' : '#0EA5E9'
-        ctx.lineWidth = 2.5
+        const expR = actualR + 5 + pulseProgress * 15
+        ctx.globalAlpha = 0.75 * pulseFade
+        ctx.strokeStyle = ringColor
+        ctx.lineWidth = 1.8
         ctx.beginPath()
         ctx.arc(cx, cy, expR, 0, Math.PI * 2)
         ctx.stroke()
       }
     }
 
-    // 3. 将当前聚焦集合内的厂站名称置顶重绘（带高反差描边衬底），防止高亮粗线压盖首末两端站名（如“星澜”“长原”）
-    if (this.labelsEnabled && this.focusEntities && this.focusEntities.size <= 36) {
-      ctx.globalAlpha = 1
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.lineJoin = 'round'
+    // 3. 聚焦集合站名与选中线路名采用精致避让微胶囊置顶渲染（绝不横切文字，绝不压盖端点圆圈）
+    if (this.labelsEnabled && this.focusEntities && this.focusEntities.size <= 24) {
       for (const item of this.labelEntries) {
         if (!this.focusEntities.has(item.entityId)) continue
-        const lblNode = this.labelNodeByUuid.get(item.uuid)
-        if (!lblNode || !lblNode.visible) continue
-        const p = this.getPageByWorld(item.x, item.y)
-        const fontPx = Math.min(18, Math.max(12, Math.round(item.fontSize * lblNode.scale.x * zoom)))
-        ctx.font = `700 ${fontPx}px "PingFang SC", "Microsoft YaHei", sans-serif`
-        ctx.strokeStyle = isLight ? 'rgba(255, 255, 255, 0.96)' : 'rgba(17, 29, 46, 0.95)'
-        ctx.lineWidth = 4.2
-        ctx.strokeText(item.text, p.x, p.y)
-        ctx.fillStyle = isLight ? '#0F172A' : '#F8FAFC'
-        ctx.fillText(item.text, p.x, p.y)
+        const statics = this.staticNodesByEntity.get(item.entityId)
+        const stationNode =
+          statics?.find(s => s.node.tag === 'Img')?.node ??
+          this.effectsByEntity.get(item.entityId)?.find(e => e.node.tag === 'Img')?.node
+        const sb = stationNode && visibleBounds(stationNode)
+        const centerWorldX = sb ? sb.x : item.x
+        const centerWorldY = sb ? sb.y : item.y
+        const sc = this.getPageByWorld(centerWorldX, centerWorldY)
+        const iconR = sb ? Math.max(4.5, (Math.max(sb.width, sb.height) * zoom) / 2) : 5
+
+        // 智能避开线路出线方向：若选中线路或多数出线从该站向下引出，则站名胶囊自动置于上方空白处
+        const isPrimary = item.entityId === primaryEid
+        let placeAbove = false
+        if (selectedLinePts && selectedLinePts.length >= 2) {
+          const p0 = selectedLinePts[0]
+          const p1 = selectedLinePts[1]
+          const pLast = selectedLinePts[selectedLinePts.length - 1]
+          const pPrev = selectedLinePts[selectedLinePts.length - 2]
+          if (Math.hypot(sc.x - p0.x, sc.y - p0.y) < 18 && p1.y > p0.y + 6) {
+            placeAbove = true
+          } else if (Math.hypot(sc.x - pLast.x, sc.y - pLast.y) < 18 && pPrev.y > pLast.y + 6) {
+            placeAbove = true
+          }
+        } else if (isPrimary && this.focusEntities) {
+          let belowCount = 0
+          let aboveCount = 0
+          for (const peer of this.labelEntries) {
+            if (peer.entityId === item.entityId || !this.focusEntities.has(peer.entityId)) continue
+            if (peer.y > centerWorldY + 24) belowCount++
+            else if (peer.y < centerWorldY - 24) aboveCount++
+          }
+          if (belowCount > aboveCount) placeAbove = true
+        }
+
+        const gap = isPrimary ? 18 : 14
+        const pillY = placeAbove ? sc.y - iconR - gap : sc.y + iconR + gap
+        this.drawPillLabel(ctx, item.text, sc.x, pillY, isLight, isPrimary ? '#0284C7' : undefined, isPrimary)
+      }
+
+      // 选中线路本身的名称胶囊：沿线段中点法线侧移避让，绝不让红线穿字而过
+      if (selected instanceof Line && selectedLinePts && selectedLinePts.length >= 2 && selected.name) {
+        const midIdx = Math.floor((selectedLinePts.length - 1) / 2)
+        const a = selectedLinePts[midIdx]
+        const b = selectedLinePts[Math.min(selectedLinePts.length - 1, midIdx + 1)]
+        const mx = (a.x + b.x) / 2
+        const my = (a.y + b.y) / 2
+        const dx = b.x - a.x
+        const dy = b.y - a.y
+        const segLen = Math.hypot(dx, dy) || 1
+        // 若线段偏竖直则水平侧移胶囊，若偏水平则向上偏移胶囊
+        const isVertical = Math.abs(dy) > Math.abs(dx) * 1.15
+        const labelX = isVertical ? mx + (mx > this.viewPort.viewportWidth * 0.58 ? -74 : 74) : mx
+        const labelY = isVertical ? my : my - 18
+        if (segLen > 36) {
+          this.drawPillLabel(ctx, selected.name, labelX, labelY, isLight, selectedLineColor, true)
+        }
       }
     }
 
@@ -1277,6 +1423,7 @@ export class MonitorBoard extends Scene {
     this.container.removeEventListener('pointerdown', this.onDown)
     this.container.removeEventListener('pointermove', this.onMove)
     this.container.removeEventListener('pointerup', this.onUp)
+    this.container.removeEventListener('dblclick', this.onDblClick)
     this.container.removeEventListener('pointerleave', this.onLeave)
     this.container.removeEventListener('pointercancel', this.onCancel)
     this.container.removeEventListener('lostpointercapture', this.onCancel)

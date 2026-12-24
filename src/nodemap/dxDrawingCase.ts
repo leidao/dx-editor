@@ -982,29 +982,39 @@ export function buildGridNodeMapDrawing(dataset: GridDataset): { drawing: Drawin
               : edge.category === 'uhv1000'
                 ? '#3730A3'
                 : '#1D4ED8'
+        const midIdx = Math.floor(edge.points.length / 2)
+        const pa = edge.points[Math.max(0, midIdx - 1)]
+        const pb = edge.points[Math.min(edge.points.length - 1, midIdx)]
+        const isVert = Math.abs(pb[1] - pa[1]) > Math.abs(pb[0] - pa[0]) * 1.1
+        const midPx = (pa[0] + pb[0]) / 2
+        const midPy = (pa[1] + pb[1]) / 2
         linesUhvAndRiver.push({
           tag: 'Text',
           uuid: `corridor-title-${edge.id}`,
           name: `${edge.name} · 通道铭牌`,
           index: order++,
-          position: [Number(edge.bounds.midX.toFixed(1)), Number((edge.bounds.midY - 14).toFixed(1))],
+          position: [
+            Number((isVert ? midPx + 18 : midPx).toFixed(1)),
+            Number((isVert ? midPy : midPy - 16).toFixed(1))
+          ],
           offset: [0, 0],
           scale: [1, 1],
           rotate: 0,
           text: edge.name,
           style: {
             fillStyle: calloutColor,
-            fontSize: 15.5,
+            fontSize: 15,
             fontWeight: 700,
             fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
-            textAlign: 'center',
+            textAlign: isVert ? 'left' : 'center',
             textBaseline: 'middle',
             shadowColor: '#FFFFFF',
             shadowBlur: 5
           },
           hoverStyle: { fillStyle: '#C2410C' },
           selectStyle: { fillStyle: '#0284C7' },
-          userData: { entityId: edge.id }
+          hittable: false,
+          userData: {}
         })
       }
     }
@@ -1149,7 +1159,7 @@ export function buildGridNodeMapDrawing(dataset: GridDataset): { drawing: Drawin
       },
       hoverStyle: {},
       selectStyle: {},
-      userData: { entityId: node.id }
+      userData: {}
     }
 
     if (lbl.priority >= 65) {

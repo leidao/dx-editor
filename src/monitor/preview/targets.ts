@@ -253,7 +253,12 @@ export class PreviewTargets {
       return b.paintOrder - a.paintOrder
     })
 
-    const candidates = sorted.map(s => s.target)
+    // 若光标直接命中了厂站节点，剔除仅因端点汇交于该站中心而被顺带扫入的进出线，
+    // 避免悬停任意变电站都误报“同位置共 N 个对象”以及二次点击误跳到进出线上
+    const hasStationHit = sorted.some(s => s.isLine === 0 && (s.exact || s.distPx <= 6.5))
+    const filtered = hasStationHit ? sorted.filter(s => s.isLine === 0) : sorted.slice(0, 1)
+
+    const candidates = filtered.map(s => s.target)
     if (!candidates.length) return { target: undefined, candidates: [] }
     return {
       target: candidates[((cycleIndex % candidates.length) + candidates.length) % candidates.length],

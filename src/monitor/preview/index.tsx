@@ -423,7 +423,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         <div className="dx-run-canvas" ref={canvas} aria-label="只读单线图" />
         {!drawing.children.length && <div className="dx-empty-map">图纸为空，请返回编辑添加图元。</div>}
         <div className="dx-map-tools">
-          {location && targetLabel && <nav className="dx-map-location" aria-label="关联图形">
+          {!gridMap && location && targetLabel && <nav className="dx-map-location" aria-label="关联图形">
             <span>
               <span title={targetLabel.title}>{targetLabel.title}</span>
               {targetLabel.source && <small title={targetLabel.source}>{targetLabel.source}</small>}

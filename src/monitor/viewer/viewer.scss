@@ -137,9 +137,11 @@
     background-size: 14px 14px;
     border-bottom: 1px solid #e2e8f0;
   }
-  &:last-child > img {
-    background-color: #f4f7fb;
-    background-image: radial-gradient(#cbd5e1 .8px, transparent .8px);
+  > img.is-nodemap-cover {
+    padding: 0;
+    object-fit: contain;
+    background-color: #f8fafc;
+    background-image: none;
   }
   > div { padding: 18px 18px 16px; display: flex; flex-direction: column; flex: 1; }
   h2 { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
@@ -182,6 +184,7 @@
   }
   .dx-viewer-example {
     > img { height: 110px; padding: 6px 0 0; }
+    > img.is-nodemap-cover { padding: 0; }
     > div { padding: 14px 18px 10px; }
     button { margin-top: 4px; padding-top: 6px; }
   }
@@ -192,6 +195,7 @@
   .dx-viewer-example {
     display: grid; grid-template-columns: 32% 1fr;
     > img { height: 100%; padding: 2px; border-bottom: 0; border-right: 1px solid #e2e8f0; }
+    > img.is-nodemap-cover { padding: 0; }
     > div { padding: 12px 10px 8px 14px; }
     h2 { gap: 6px; flex-wrap: wrap; }
     h2 span { font-size: 11px; padding: 1px 5px; }

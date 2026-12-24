@@ -145,7 +145,13 @@ export default function Viewer() {
             </div>
           </section>
           <section className="dx-viewer-example">
-            <img alt="跨江特高压交直流、燃机电源与多电压等级节点拓扑图" src={nodemapDiagram} width={320} height={164} />
+            <img
+              className="is-nodemap-cover"
+              alt="跨江特高压交直流、燃机电源与多电压等级完整节点地图"
+              src={nodemapDiagram}
+              width={320}
+              height={164}
+            />
             <div>
               <h2>长洲主网节点地图 <span>6 种工况</span></h2>
               <p>燃机 / 换流站 / 跨江通道 · 一度拓扑与检索</p>

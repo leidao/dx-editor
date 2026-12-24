@@ -321,9 +321,13 @@ export class NodeMapBoard extends Scene {
     }
   }
 
-  /** 供自动化测试或外部直接调用的确定性屏幕/世界坐标拾取接口 */
+  /** 供自动化测试或外部直接调用的确定性屏幕/世界坐标拾取接口（命中厂站节点时自动过滤汇交于该站中心的进出线端点，仅保留真正共址的厂站候选） */
   hitTestWorld(worldX: number, worldY: number): HitCandidate[] {
-    return this.spatial.queryPoint(worldX, worldY, this.camera.zoom, this.visibilityFilter)
+    const raw = this.spatial.queryPoint(worldX, worldY, this.camera.zoom, this.visibilityFilter)
+    if (raw.some(h => h.kind === 'node' && h.distancePx <= 8)) {
+      return raw.filter(h => h.kind === 'node')
+    }
+    return raw.slice(0, 1)
   }
 
   /** 返回当前工况下处于活跃流动状态的粒子线路快照（供 UI 统计与零信任自动化测试核验） */

@@ -163,7 +163,7 @@ export class Presentation {
     this.drawBase = node.drawShape.bind(node)
     this.baseVisible = node.visible
     // The renderer merges options. Reset absent colors and alpha explicitly when a condition or focus switches off.
-    this.baseStyle = { fillStyle: undefined, strokeStyle: undefined, globalAlpha: 1, ...node.style }
+    this.baseStyle = { fillStyle: undefined, strokeStyle: undefined, globalAlpha: undefined, ...node.style }
     const outline = !hasInk(this.baseStyle.fillStyle) && hasInk(this.baseStyle.strokeStyle)
     this.tintKey = node instanceof Line || outline ? 'strokeStyle' : 'fillStyle'
     this.text = node instanceof Text ? node.getText() : ''
@@ -309,9 +309,6 @@ export class Presentation {
     if (this.tint && !isTrend && !isBar && !(node instanceof Img) && node.tag !== 'Group') {
       style[this.tintKey] = this.tint
     }
-    if (this.dimAlpha < 1) {
-      style.globalAlpha = (typeof this.baseStyle.globalAlpha === 'number' ? this.baseStyle.globalAlpha : 1) * this.dimAlpha
-    }
     node.style = style
     node._style.setOption(style)
   }
@@ -326,10 +323,6 @@ export class Presentation {
     const next = Math.max(0.05, Math.min(1, alpha))
     if (this.dimAlpha === next) return
     this.dimAlpha = next
-    const baseAlpha = typeof this.baseStyle.globalAlpha === 'number' ? this.baseStyle.globalAlpha : 1
-    const style = { ...this.node.style, globalAlpha: next < 1 ? Number((baseAlpha * next).toFixed(3)) : baseAlpha }
-    this.node.style = style
-    this.node._style.setOption(style)
   }
 
   setFlowSuppressed(suppressed: boolean) {
@@ -388,7 +381,7 @@ export class Presentation {
   private paint(ctx: CanvasRenderingContext2D) {
     const { node, effects, now } = this
     const { blink, flow, bar, value } = effects
-    if (this.dimAlpha < 1 && node instanceof Img) {
+    if (this.dimAlpha < 1) {
       ctx.globalAlpha *= this.dimAlpha
     }
     if (blink?.active && blink.rule.variant !== 'ripple') {

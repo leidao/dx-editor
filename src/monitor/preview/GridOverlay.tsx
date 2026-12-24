@@ -1,5 +1,5 @@
 import { CloseOutlined, CompassOutlined, FireOutlined, HighlightOutlined, SearchOutlined, SwapOutlined } from '@ant-design/icons'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { GridNodeMapMeta } from '@/nodemap/dxDrawingCase'
 import type { TideRegimeKey } from '@/nodemap/types'
 import type { Project, RuntimeSnapshot } from '../model'
@@ -51,6 +51,19 @@ export default function GridOverlay({
   const [activeIndex, setActiveIndex] = useState(0)
   const composingRef = useRef(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const omniWrapRef = useRef<HTMLDivElement>(null)
+
+  // 点击画布或其他控件时自动收起搜索下拉面板，避免遮挡左上角地图视野
+  useEffect(() => {
+    if (!open) return
+    const onDocDown = (event: PointerEvent) => {
+      if (omniWrapRef.current && !omniWrapRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', onDocDown)
+    return () => document.removeEventListener('pointerdown', onDocDown)
+  }, [open])
 
   const pointById = useMemo(() => new Map(project.points.map(p => [p.id, p])), [project.points])
 
@@ -115,7 +128,7 @@ export default function GridOverlay({
 
   return (
     <>
-      <div className="dx-grid-omni" onKeyDown={e => e.stopPropagation()}>
+      <div className="dx-grid-omni" ref={omniWrapRef} onKeyDown={e => e.stopPropagation()}>
         <div className="dx-grid-omni-box">
           <SearchOutlined className="dx-grid-omni-icon" aria-hidden />
           <input
@@ -301,32 +314,39 @@ export default function GridOverlay({
         </div>
       )}
 
-      {hoverInfo && hoverDetails && (
-        <div
-          className="dx-grid-tooltip"
-          role="tooltip"
-          style={{
-            left: Math.min(window.innerWidth - 280, hoverInfo.clientX + 14),
-            top: Math.max(66, hoverInfo.clientY - 16)
-          }}
-        >
-          <div className="dx-grid-tooltip-head">
-            <strong>{hoverDetails.name}</strong>
-            <span className={hoverDetails.isGas ? 'is-gas' : ''}>{hoverDetails.kind}</span>
+      {hoverInfo && hoverDetails && (() => {
+        const rightBound = hoverInfo.mapRight ?? window.innerWidth
+        const bottomBound = hoverInfo.mapBottom ?? window.innerHeight
+        const tooltipW = 236
+        const preferLeft = hoverInfo.clientX + 16 + tooltipW > rightBound - 12
+        const left = preferLeft
+          ? Math.max(12, hoverInfo.clientX - tooltipW - 14)
+          : Math.max(12, hoverInfo.clientX + 14)
+        const top = Math.min(bottomBound - 96, Math.max(66, hoverInfo.clientY - 14))
+        return (
+          <div
+            className="dx-grid-tooltip"
+            role="tooltip"
+            style={{ left, top }}
+          >
+            <div className="dx-grid-tooltip-head">
+              <strong>{hoverDetails.name}</strong>
+              <span className={hoverDetails.isGas ? 'is-gas' : ''}>{hoverDetails.kind}</span>
+            </div>
+            <div className="dx-grid-tooltip-meta">
+              <span>{[hoverDetails.zone, hoverDetails.voltage].filter(Boolean).join(' · ')}</span>
+              {hoverDetails.reading && <b>{hoverDetails.reading}</b>}
+            </div>
+            {hoverDetails.flowArrow && <div className="dx-grid-tooltip-flow">{hoverDetails.flowArrow}</div>}
+            {hoverDetails.units.length > 0 && (
+              <div className="dx-grid-tooltip-units">机组：{hoverDetails.units.join(' / ')}</div>
+            )}
+            {hoverInfo.candidateCount > 1 && (
+              <div className="dx-grid-tooltip-hint">同址共 {hoverInfo.candidateCount} 座厂站，点击可切换</div>
+            )}
           </div>
-          <div className="dx-grid-tooltip-meta">
-            {[hoverDetails.zone, hoverDetails.voltage].filter(Boolean).join(' · ')}
-            {hoverDetails.reading && <b>{hoverDetails.reading}</b>}
-          </div>
-          {hoverDetails.flowArrow && <div className="dx-grid-tooltip-flow">{hoverDetails.flowArrow}</div>}
-          {hoverDetails.units.length > 0 && (
-            <div className="dx-grid-tooltip-units">机组：{hoverDetails.units.join(' / ')}</div>
-          )}
-          {hoverInfo.candidateCount > 1 && (
-            <div className="dx-grid-tooltip-hint">同位置共 {hoverInfo.candidateCount} 个对象，连续点击可切换</div>
-          )}
-        </div>
-      )}
+        )
+      })()}
     </>
   )
 }
