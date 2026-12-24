@@ -228,6 +228,12 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     if (window.innerWidth < 850 && !gridMap) setSide(false)
   }, [gridMap, motion, study, message, show, setSide])
 
+  const handleGridDimensionChange = useCallback((next: '2d' | '25d') => {
+    setGridDimension(next)
+    // 切入 2.5D 立体沙盘自动启用深色赛博全息主题以呈现最佳光柱与飞线辉光对比；切回 2D 恢复清透白昼制图
+    setGridTheme(next === '25d' ? 'dark' : 'light')
+  }, [])
+
   const handleRegimeChange = useCallback((next: TideRegimeKey) => {
     setGridRegime(next)
     if (gridMeta) {
@@ -395,9 +401,10 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     const currentBoard = board.current
     currentBoard.configureGridMap({
       labelEntries: activeGridLabelEntries,
-      sub220EdgeIds: gridMeta.sub220EdgeIds
+      sub220EdgeIds: gridMeta.sub220EdgeIds,
+      vfx25d: grid25DBundle?.vfx25d
     })
-    if (gridThemeRef.current !== 'light') currentBoard.setGridTheme(gridThemeRef.current)
+    currentBoard.setGridTheme(gridThemeRef.current)
     if (!show220Ref.current) currentBoard.setLayerVisible('layer-220kv-lines', false)
     if (full220Ref.current) currentBoard.setFull220Flow(true)
     if (!showLabelsRef.current) currentBoard.setLayerVisible('station-labels', false)
@@ -405,7 +412,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     if (selectionRef.current.entityId) {
       currentBoard.syncSelectedEntity(selectionRef.current.entityId, selectionRef.current.pointId)
     }
-  }, [gridMap, gridMeta, activeDrawing, activeGridLabelEntries])
+  }, [gridMap, gridMeta, activeDrawing, activeGridLabelEntries, grid25DBundle])
 
   useEffect(() => {
     if (!gridMap) return
@@ -454,7 +461,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
 
   const mapBackground = gridMap
     ? gridDimension === '25d'
-      ? gridTheme === 'light' ? '#DCE5F0' : '#08101D'
+      ? gridTheme === 'light' ? '#CFDCEB' : '#030814'
       : gridTheme === 'light' ? '#EDF2F7' : '#111D2E'
     : project.background
   const isDarkMap = useMemo(() => {
@@ -517,7 +524,10 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       </div>
     </header>
     <main className="dx-run-main">
-      <div className="dx-run-map" style={{ backgroundColor: mapBackground }}>
+      <div
+        className={`dx-run-map${gridMap && gridDimension === '25d' ? ' is-grid-25d' : ''}${gridMap && gridTheme === 'dark' ? ' is-grid-dark' : ''}`}
+        style={{ backgroundColor: mapBackground }}
+      >
         {study && <StudyBar runtime={runtime} points={project.points} live={live}
           dimension={cjDimension}
           onDimensionChange={next => {
@@ -559,7 +569,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             runtime={runtime}
             onRegimeChange={handleRegimeChange}
             onPresetChange={handlePresetChange}
-            onDimensionChange={setGridDimension}
+            onDimensionChange={handleGridDimensionChange}
             onToggle220Lines={() => {
               const next = !show220Lines
               setShow220Lines(next)
@@ -604,6 +614,14 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             />
           )}
           <div className="dx-run-canvas" ref={canvas} aria-label="只读单线图" />
+          {gridMap && gridDimension === '25d' && (
+            <div className="dx-grid-25d-legend" aria-hidden="true">
+              <span className="dx-25d-chip is-flyline"><i />高空光弧飞线 (特高压/直流/跨江)</span>
+              <span className="dx-25d-chip is-gas"><i />29座燃机动态功率光柱</span>
+              <span className="dx-25d-chip is-conv"><i />换流站全息信标</span>
+              <span className="dx-25d-chip is-wind"><i />海上风电旋转集群</span>
+            </div>
+          )}
         </div>
         {!gridMap && hoverInfo && genericHoverSummary && (() => {
           const { left, top } = computeTooltipPos(hoverInfo)

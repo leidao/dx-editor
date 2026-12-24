@@ -665,7 +665,134 @@
   }
 }
 
+/* 2.5D 赛博全息深空星云环境光、玻璃态搜索框与全息海拔图例舱 */
+.dx-run-map.is-grid-25d.is-grid-dark {
+  background-image:
+    radial-gradient(ellipse 68% 58% at 52% 52%, rgba(14, 58, 118, 0.42) 0%, rgba(7, 22, 48, 0.18) 54%, rgba(2, 6, 15, 0.92) 100%);
+
+  .dx-grid-omni-box {
+    background: linear-gradient(180deg, rgba(11, 24, 46, 0.88) 0%, rgba(6, 14, 28, 0.92) 100%);
+    border-color: rgba(56, 189, 248, 0.34);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(165, 243, 252, 0.16);
+    color: #e2e8f0;
+
+    &:focus-within {
+      border-color: #22d3ee;
+      box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.18), 0 14px 32px rgba(0, 0, 0, 0.65);
+    }
+    .dx-grid-omni-icon { color: #22d3ee; }
+    input {
+      color: #f1f5f9;
+      &::placeholder { color: #7c9cbf; }
+    }
+    .dx-grid-omni-clear {
+      color: #94a3b8;
+      &:hover:enabled { background: rgba(56, 189, 248, 0.14); color: #f8fafc; }
+    }
+  }
+
+  .dx-grid-focus-pill,
+  .dx-grid-colocated-pill {
+    background: rgba(8, 19, 38, 0.9);
+    border-color: rgba(56, 189, 248, 0.36);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(165, 243, 252, 0.14);
+    color: #cbd5e1;
+    .anticon { color: #38bdf8; }
+    b { color: #f8fafc; }
+    button {
+      background: rgba(30, 58, 95, 0.65);
+      border-color: rgba(56, 189, 248, 0.35);
+      color: #bae6fd;
+      &:hover:enabled, &[aria-pressed=true] {
+        background: #0284c7;
+        border-color: #38bdf8;
+        color: #ffffff;
+      }
+    }
+  }
+
+  .dx-map-controls {
+    background: rgba(8, 18, 35, 0.9);
+    border-color: rgba(56, 189, 248, 0.28);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(165, 243, 252, 0.12);
+    button, select {
+      background: transparent;
+      color: #cbd5e1;
+      border-color: rgba(56, 189, 248, 0.2);
+      &:hover:enabled {
+        background: rgba(56, 189, 248, 0.14);
+        color: #38bdf8;
+      }
+    }
+    .dx-bounds-btn.is-active {
+      color: #38bdf8;
+      background: rgba(14, 165, 233, 0.18);
+    }
+    output { color: #f1f5f9; }
+  }
+}
+
+.dx-grid-25d-legend {
+  position: absolute;
+  left: 16px;
+  bottom: 14px;
+  z-index: 18;
+  pointer-events: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(7, 16, 32, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(165, 243, 252, 0.14);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+
+  .dx-25d-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    i {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      transform: rotate(45deg);
+    }
+    &.is-flyline i {
+      background: #d946ef;
+      box-shadow: 0 0 8px #d946ef;
+    }
+    &.is-gas i {
+      background: #f59e0b;
+      box-shadow: 0 0 8px #f59e0b;
+    }
+    &.is-conv i {
+      background: #00f0ff;
+      box-shadow: 0 0 8px #00f0ff;
+    }
+    &.is-wind i {
+      background: #2dd4bf;
+      box-shadow: 0 0 8px #2dd4bf;
+    }
+  }
+}
+
+.dx-run-map.is-grid-25d:not(.is-grid-dark) .dx-grid-25d-legend {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #cbd5e1;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.1);
+  color: #334155;
+}
+
 @media (max-width: 720px) {
+  .dx-grid-25d-legend {
+    display: none;
+  }
   .dx-grid-omni {
     top: 10px;
     width: calc(100% - 24px);

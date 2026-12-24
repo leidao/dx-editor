@@ -298,16 +298,17 @@ test('DX Editor「文件 → 打开示例」与「运行预览」及「运行查
   await page.getByRole('button', { name: '亮色' }).click()
   await expect(page.getByRole('button', { name: '深色' })).toBeVisible()
 
-  // 6.5 验证 2.5D 立体沙盘一键切换、亮暗双主题立体底座切换及 2.5D 下全局搜索与一度拓扑联动
+  // 6.5 验证 2.5D 立体沙盘一键切换（自动切入深色赛博全息科技态）、冰钛亮色互切及 2.5D 下全局搜索与一度拓扑联动
   const viewerDialog = page.getByRole('dialog', { name: '运行预览' })
   await viewerDialog.getByRole('button', { name: '2.5D 立体沙盘' }).click()
   await expect(viewerDialog.getByRole('button', { name: '2.5D 立体沙盘' })).toHaveAttribute('aria-pressed', 'true')
-  await expectDrawing(page, '.dx-run-canvas canvas')
-
-  await viewerDialog.getByRole('button', { name: '深色' }).click()
   await expect(viewerDialog.getByRole('button', { name: '亮色' })).toBeVisible()
   await expectDrawing(page, '.dx-run-canvas canvas')
+
   await viewerDialog.getByRole('button', { name: '亮色' }).click()
+  await expect(viewerDialog.getByRole('button', { name: '深色' })).toBeVisible()
+  await expectDrawing(page, '.dx-run-canvas canvas')
+  await viewerDialog.getByRole('button', { name: '深色' }).click()
 
   const viewerOmni = viewerDialog.getByRole('searchbox', { name: /全局搜索/ })
   await viewerOmni.click()
@@ -319,6 +320,7 @@ test('DX Editor「文件 → 打开示例」与「运行预览」及「运行查
 
   await viewerDialog.getByRole('button', { name: '2D 平面拓扑' }).click()
   await expect(viewerDialog.getByRole('button', { name: '2D 平面拓扑' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(viewerDialog.getByRole('button', { name: '深色' })).toBeVisible()
 
   // 7. 验证最大/最小缩放限制与大幅拖拽防出界保护（绝不缩成邮票、绝不无限放大、绝不能把节点地图拖出可视区）
   await page.mouse.move(480, 420)

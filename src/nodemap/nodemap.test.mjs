@@ -341,11 +341,11 @@ test('T6: 节点地图 2.5D 立体沙盘（iso25d）通过 normalizeDocument 安
     []
   )
 
-  // 确认白昼与深色双主题 2.5D 沙盘底板 SVG 同时内嵌并通过 normalizeDocument 安全图片校验
+  // 确认深色赛博全息（默认激活）与冰钛亮色双主题 2.5D 沙盘底板 SVG 同时内嵌并通过安全图片校验
   const backdrop = drawing25d.children.find(c => c.uuid === 'layer-backdrop')
-  const slabLight = backdrop.children.find(c => c.uuid === 'nm-25d-slab-light')
   const slabDark = backdrop.children.find(c => c.uuid === 'nm-25d-slab-dark')
-  assert.ok(slabLight && slabDark && slabDark.visible === false)
+  const slabLight = backdrop.children.find(c => c.uuid === 'nm-25d-slab-light')
+  assert.ok(slabDark && slabLight && slabDark.visible === true && slabLight.visible === false)
 
   // 2.5D 检索索引与 2D 实体集合严格 1:1 对齐，地面落影与架空塔杆绝不污染全局检索
   const entries2d = buildDeviceTagIndex(drawing2d.project, drawing2d.children)
