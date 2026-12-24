@@ -1,9 +1,8 @@
-import { Bounds, Box, Group, Line, Rect, Text, Vector2, Object2D, OrbitControler, OrbitEvent, Scene } from '@/dxCanvas'
+import { Bounds, Box, Group, Line, Rect, Text, type Vector2, Object2D, OrbitControler, OrbitEvent, Scene } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
 import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
 import type { GridLabelLodEntry } from '@/nodemap/dxDrawingCase'
-import type { Binding, Drawing, RuntimeSnapshot } from '../model'
-import { paintFlow } from './flow'
+import type { Drawing, RuntimeSnapshot } from '../model'
 import { applyFrame, Presentation } from './presentation'
 import { drawBadge } from './readout'
 import { kindOf } from '../references'
@@ -63,7 +62,6 @@ export class MonitorBoard extends Scene {
   private labelsEnabled = true
   private full220Flow = false
   private hoveredEntityId = ''
-  private hoveredNode?: Object2D
   private focusEntities: ReadonlySet<string> | null = null
   private sub220EdgeIds: ReadonlySet<string> = new Set()
   private labelEntries: GridLabelLodEntry[] = []
@@ -184,16 +182,12 @@ export class MonitorBoard extends Scene {
   private applyFocusAlpha() {
     if (!this.gridMode) return
     const active = this.focusEntities
-    const hoverEid = this.hoveredEntityId
-    const dimFactor = 0.16
+    const dimFactor = 0.14
 
     for (const [eid, list] of this.effectsByEntity) {
       const isFocused = !active || active.has(eid)
-      const isHovered = Boolean(hoverEid && eid === hoverEid)
-      const alpha = isFocused ? 1 : isHovered ? 0.94 : dimFactor
-      const highlight220 = Boolean(
-        ((active && active.size <= 45 && isFocused) || isHovered) && this.sub220EdgeIds.has(eid)
-      )
+      const alpha = isFocused ? 1 : dimFactor
+      const highlight220 = Boolean(active && active.size <= 45 && isFocused && this.sub220EdgeIds.has(eid))
       const base220 = this.gridThemeMode === 'light' ? '#CBD5E1' : '#4A6991'
       for (const eff of list) {
         eff.setDimAlpha(alpha)
@@ -204,9 +198,8 @@ export class MonitorBoard extends Scene {
     }
     for (const [eid, list] of this.staticNodesByEntity) {
       const focused = !active || active.has(eid)
-      const isHovered = Boolean(hoverEid && eid === hoverEid)
       for (const item of list) {
-        const nextAlpha = focused ? item.baseAlpha : isHovered ? Math.max(0.92, item.baseAlpha) : Number((item.baseAlpha * dimFactor).toFixed(3))
+        const nextAlpha = focused ? item.baseAlpha : Number((item.baseAlpha * dimFactor).toFixed(3))
         const style = { ...item.node.style, globalAlpha: nextAlpha }
         item.node.style = style
         item.node._style.setOption(style)
@@ -218,7 +211,7 @@ export class MonitorBoard extends Scene {
         if (!child.uuid.startsWith('rail-')) continue
         const parts = child.uuid.split('-')
         const edgeId = parts[1]
-        const focused = !active || Boolean(edgeId && (active.has(edgeId) || edgeId === hoverEid))
+        const focused = !active || Boolean(edgeId && active.has(edgeId))
         const style = { ...child.style, globalAlpha: focused ? 1 : dimFactor }
         child.style = style
         child._style.setOption(style)
@@ -372,19 +365,16 @@ export class MonitorBoard extends Scene {
     const focus = this.focusEntities
     const textScale = Math.max(0.88, Math.min(4.6, 0.86 / Math.max(0.08, zoom)))
 
-    // 同步补偿特高压/直流走廊铭牌字号（当前被选中的线路隐藏原始画布铭牌，改由高亮层绘制避让胶囊标签，绝不横切文字）
+    // 同步补偿特高压/直流走廊铭牌字号
     const uhvLayer = this.getObjectById('layer-uhv-river-lines')
     if (uhvLayer instanceof Group) {
-      const corridorScale = Math.max(0.9, Math.min(3.6, 0.8 / Math.max(0.08, zoom)))
+      const corridorScale = Math.max(0.9, Math.min(3.8, 0.82 / Math.max(0.08, zoom)))
       for (const child of uhvLayer.children) {
         if (child.uuid.startsWith('corridor-title-')) {
           const edgeId = child.uuid.slice('corridor-title-'.length)
-          if (edgeId === selectedEid && this.pointed instanceof Line) {
-            child.visible = false
-            continue
-          }
           child.visible =
             (zoom >= 0.22 && (!focus || focus.has(edgeId))) ||
+            edgeId === selectedEid ||
             edgeId === this.hoveredEntityId ||
             Boolean(focus && focus.size <= 36 && focus.has(edgeId))
           if (child.visible) child.scale.set(corridorScale, corridorScale)
@@ -417,8 +407,7 @@ export class MonitorBoard extends Scene {
       return true
     }
 
-    // 第一遍：强制显示选中、悬停及当前聚焦集合（聚焦数 <= 24 时由高亮顶层胶囊接管绘制，避免底层重复叠字）
-    const pillManagedFocus = Boolean(focus && focus.size > 0 && focus.size <= 24 && selectedEid)
+    // 第一遍：强制显示选中、悬停及当前一度拓扑小集合内的全部厂站名
     const forceUnconditional = (eid: string) =>
       eid === selectedEid || eid === this.hoveredEntityId || Boolean(focus && focus.size <= 45 && focus.has(eid))
 
@@ -432,8 +421,7 @@ export class MonitorBoard extends Scene {
       const screenFont = item.fontSize * textScale * zoom
       const halfW = Math.max(24, item.text.length * screenFont * 0.56 + 8)
       markAndCheck(sx, sy, halfW, screenFont * 0.65 + 3, true)
-      const delegatedToTopPill = pillManagedFocus && Boolean(focus?.has(item.entityId))
-      node.visible = !delegatedToTopPill
+      node.visible = true
       nextVisible.add(item.uuid)
     }
 
@@ -766,7 +754,6 @@ export class MonitorBoard extends Scene {
     // Once a second contact arrives, neither release can be a device tap.
     this.controls.pointerup()
     this.moving = true
-    this.hoveredNode = undefined
     this.onHover?.(undefined)
     const { center, distance } = this.touchPair()
     this.pinch = { anchor: this.getWorldByPage(center.x, center.y), distance, zoom: this.camera.zoom }
@@ -779,10 +766,8 @@ export class MonitorBoard extends Scene {
         this.container.style.cursor = target ? 'pointer' : 'grab'
         const sel = target ? this.targets.selection(target) : undefined
         const nextHoverId = sel?.entityId ?? ''
-        if (this.gridMode && (nextHoverId !== this.hoveredEntityId || target !== this.hoveredNode)) {
+        if (this.gridMode && nextHoverId !== this.hoveredEntityId) {
           this.hoveredEntityId = nextHoverId
-          this.hoveredNode = target
-          if (this.focusEntities) this.applyFocusAlpha()
           this.syncFlowSuppression()
           this.updateLabelLod()
           this.syncAnimationLoop()
@@ -815,7 +800,6 @@ export class MonitorBoard extends Scene {
     this.pointers.set(event.pointerId, event)
     this.container.style.cursor = 'grabbing'
     this.moving = true
-    this.hoveredNode = undefined
     this.onHover?.(undefined)
     this.fitToWindow = false
     this.pinned = false
@@ -830,11 +814,9 @@ export class MonitorBoard extends Scene {
   }
 
   private onLeave = () => {
-    if (this.hoveredEntityId || this.hoveredNode) {
+    if (this.hoveredEntityId) {
       this.hoveredEntityId = ''
-      this.hoveredNode = undefined
       if (this.gridMode) {
-        if (this.focusEntities) this.applyFocusAlpha()
         this.syncFlowSuppression()
         this.updateLabelLod()
         this.render()
@@ -957,392 +939,6 @@ export class MonitorBoard extends Scene {
     this.animate = requestAnimationFrame(this.tick)
   }
 
-  private getLinePagePoints(line: Line): Vector2[] {
-    const pts: Vector2[] = []
-    const matrix = line.worldMatrix
-    line.forEachPathPoint((lx, ly) => {
-      const wp = new Vector2(lx, ly).applyMatrix3(matrix)
-      pts.push(this.getPageByWorld(wp.x, wp.y))
-    })
-    return pts
-  }
-
-  private strokePagePolyline(ctx: CanvasRenderingContext2D, pts: Vector2[]) {
-    if (pts.length < 2) return
-    ctx.beginPath()
-    ctx.moveTo(pts[0].x, pts[0].y)
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y)
-    ctx.stroke()
-  }
-
-  private drawPillLabel(
-    ctx: CanvasRenderingContext2D,
-    text: string,
-    cx: number,
-    cy: number,
-    isLight: boolean,
-    accent?: string,
-    bold = false
-  ) {
-    if (!text) return
-    ctx.save()
-    const fontSize = bold ? 12.5 : 11.5
-    ctx.font = `${bold ? 700 : 600} ${fontSize}px "Inter", "PingFang SC", "Microsoft YaHei", sans-serif`
-    const textW = ctx.measureText(text).width
-    const padX = 6.5
-    const h = bold ? 21 : 19
-    const w = textW + padX * 2
-    const x = Math.round(cx - w / 2)
-    const y = Math.round(cy - h / 2)
-
-    ctx.shadowColor = isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(2, 8, 23, 0.45)'
-    ctx.shadowBlur = 6
-    ctx.shadowOffsetY = 1
-    ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.95)' : 'rgba(19, 34, 56, 0.94)'
-    ctx.beginPath()
-    ctx.roundRect(x, y, w, h, 5)
-    ctx.fill()
-
-    ctx.shadowColor = 'transparent'
-    ctx.shadowBlur = 0
-    ctx.shadowOffsetY = 0
-    ctx.strokeStyle = accent ?? (isLight ? '#CBD5E1' : '#3B5B85')
-    ctx.lineWidth = accent ? 1.35 : 1
-    ctx.stroke()
-
-    ctx.fillStyle = accent && isLight && bold ? accent : isLight ? '#0F172A' : '#F8FAFC'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(text, cx, cy + 0.5)
-    ctx.restore()
-  }
-
-  /**
-   * 精致克制的 GIS 级悬停与选中高亮（无巨型橙圈、无厚重蓝管、无文字横切）：
-   * - 悬停：紧贴实际图元边缘的比例微光圈（小变电站仅 ~9px 直径精致蓝环）或折线柔和光学投影；
-   * - 选中线路：光学弥散阴影 + 1.2px 极细白边 + 鲜明原色芯线 + 小巧 4px 端点针脚 + 自动避让线路走向的悬浮铭牌胶囊；
-   * - 选中厂站：比例紧贴双细环 + 柔和点击涟漪 + 自动避开出线方向的干净微胶囊站名。
-   */
-  private paintGridHighlight(ctx: CanvasRenderingContext2D) {
-    const zoom = this.camera.zoom
-    const isLight = this.gridThemeMode === 'light'
-
-    // 1. 悬停微高亮（比例紧贴，克制灵动）
-    const hovered = this.hoveredNode
-    if (hovered && hovered !== this.pointed && shown(hovered)) {
-      ctx.save()
-      ctx.setLineDash([])
-      ctx.lineCap = 'round'
-      ctx.lineJoin = 'round'
-      if (hovered instanceof Line) {
-        const pts = this.getLinePagePoints(hovered)
-        const basePx = Math.max(1.8, Number(hovered.style.lineWidth ?? 2.4) * zoom)
-        const rawStroke = typeof hovered.style.strokeStyle === 'string' ? hovered.style.strokeStyle : '#0284C7'
-        const hoverColor = rawStroke === '#CBD5E1' || rawStroke === '#4A6991' ? '#0284C7' : rawStroke
-        ctx.shadowColor = isLight ? 'rgba(2, 132, 199, 0.38)' : 'rgba(56, 189, 248, 0.5)'
-        ctx.shadowBlur = 8
-        ctx.strokeStyle = hoverColor
-        ctx.lineWidth = Math.min(7.5, Math.max(2.6, basePx + 1.3))
-        this.strokePagePolyline(ctx, pts)
-      } else {
-        const hb = visibleBounds(hovered)
-        if (hb) {
-          const pMin = this.getPageByWorld(hb.minX, hb.minY)
-          const pw = hb.width * zoom
-          const ph = hb.height * zoom
-          const cx = pMin.x + pw / 2
-          const cy = pMin.y + ph / 2
-          if (hovered instanceof Box) {
-            ctx.shadowColor = 'rgba(37, 99, 235, 0.25)'
-            ctx.shadowBlur = 7
-            ctx.strokeStyle = '#2563EB'
-            ctx.lineWidth = 1.8
-            ctx.beginPath()
-            ctx.roundRect(pMin.x - 2, pMin.y - 2, pw + 4, ph + 4, 7)
-            ctx.stroke()
-          } else {
-            // 按图标在当前缩放下的真实屏幕半径紧贴外扩 2.4px，杜绝在微小圆点外画巨型大圈
-            const actualR = Math.max(3, Math.max(pw, ph) / 2)
-            ctx.fillStyle = isLight ? 'rgba(37, 99, 235, 0.12)' : 'rgba(56, 189, 248, 0.2)'
-            ctx.beginPath()
-            ctx.arc(cx, cy, actualR + 4.5, 0, Math.PI * 2)
-            ctx.fill()
-
-            ctx.strokeStyle = '#FFFFFF'
-            ctx.lineWidth = 2.2
-            ctx.beginPath()
-            ctx.arc(cx, cy, actualR + 2, 0, Math.PI * 2)
-            ctx.stroke()
-
-            ctx.strokeStyle = isLight ? '#2563EB' : '#38BDF8'
-            ctx.lineWidth = 1.65
-            ctx.beginPath()
-            ctx.arc(cx, cy, actualR + 2.2, 0, Math.PI * 2)
-            ctx.stroke()
-          }
-        }
-      }
-      ctx.restore()
-    }
-
-    // 2. 选中态精致高亮
-    const selected = this.pointed
-    const targetBounds = selected && visibleBounds(selected)
-    if (!selected || !targetBounds) return
-
-    const primaryEid = this.targets.selection(selected)?.entityId ?? ''
-    const remaining = this.pulseUntil - performance.now()
-    const pulseProgress = remaining > 0 ? Math.min(1, Math.max(0, 1 - remaining / 1600)) : -1
-    const pulseFade = pulseProgress >= 0 ? 1 - pulseProgress * pulseProgress : 0
-
-    // 一度关联对端厂站：轻量 1.5px 细蓝圈锚定
-    if (this.focusEntities && this.focusEntities.size <= 24) {
-      ctx.save()
-      ctx.setLineDash([])
-      for (const eid of this.focusEntities) {
-        if (eid === primaryEid || this.sub220EdgeIds.has(eid)) continue
-        const statics = this.staticNodesByEntity.get(eid)
-        const peerNode =
-          statics?.find(s => s.node.tag === 'Img' || s.node.tag === 'Box')?.node ??
-          this.effectsByEntity.get(eid)?.find(e => e.node.tag === 'Img')?.node
-        if (!peerNode || peerNode === selected || !shown(peerNode)) continue
-        const pb = visibleBounds(peerNode)
-        if (!pb) continue
-        const pPos = this.getPageByWorld(pb.minX, pb.minY)
-        const pw = pb.width * zoom
-        const ph = pb.height * zoom
-        const cx = pPos.x + pw / 2
-        const cy = pPos.y + ph / 2
-        const r = Math.max(3.5, Math.max(pw, ph) / 2)
-        ctx.strokeStyle = isLight ? 'rgba(37, 99, 235, 0.5)' : 'rgba(56, 189, 248, 0.6)'
-        ctx.lineWidth = 1.5
-        ctx.beginPath()
-        if (peerNode instanceof Box) {
-          ctx.roundRect(pPos.x - 2, pPos.y - 2, pw + 4, ph + 4, 6)
-        } else {
-          ctx.arc(cx, cy, r + 2.2, 0, Math.PI * 2)
-        }
-        ctx.stroke()
-      }
-      ctx.restore()
-    }
-
-    ctx.save()
-    ctx.setLineDash([])
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-
-    let selectedLinePts: Vector2[] | undefined
-    let selectedLineColor = '#0284C7'
-
-    if (selected instanceof Line) {
-      const pts = this.getLinePagePoints(selected)
-      selectedLinePts = pts
-      const basePx = Math.max(2, Number(selected.style.lineWidth ?? 3) * zoom)
-      const rawStroke = typeof selected.style.strokeStyle === 'string' ? selected.style.strokeStyle : '#0284C7'
-      const baseColor = rawStroke === '#CBD5E1' || rawStroke === '#4A6991' ? '#0284C7' : rawStroke
-      selectedLineColor = baseColor
-      const corePx = Math.min(8.5, Math.max(3.6, basePx + 1.4))
-
-      // 点击瞬态柔和扩散波
-      if (pulseFade > 0) {
-        ctx.save()
-        ctx.globalAlpha = 0.35 * pulseFade
-        ctx.strokeStyle = baseColor
-        ctx.lineWidth = corePx + 6 + pulseProgress * 10
-        this.strokePagePolyline(ctx, pts)
-        ctx.restore()
-      }
-
-      // 真实光学弥散柔光 + 1.2px 纯白利落描边（彻底告别厚重蓝棒子）
-      ctx.save()
-      ctx.shadowColor = isLight ? 'rgba(15, 23, 42, 0.22)' : 'rgba(56, 189, 248, 0.55)'
-      ctx.shadowBlur = 10
-      ctx.strokeStyle = '#FFFFFF'
-      ctx.lineWidth = corePx + 2.6
-      this.strokePagePolyline(ctx, pts)
-      ctx.restore()
-
-      // 鲜明原色芯线
-      ctx.strokeStyle = baseColor
-      ctx.lineWidth = corePx
-      this.strokePagePolyline(ctx, pts)
-
-      // 置顶重绘清晰潮流箭头/粒子
-      const lineEff = primaryEid ? this.effectsByEntity.get(primaryEid)?.find(e => e.node === selected) : undefined
-      const rawBindings = (selected.userData?.bindings ?? []) as Binding[]
-      const flowRule = rawBindings.find(b => b.effect === 'flow')
-      if (lineEff && flowRule && lineEff.animated) {
-        ctx.save()
-        this.camera.transformInvert(ctx)
-        selected.transform(ctx)
-        const dir = (lineEff as unknown as { direction?: number }).direction ?? 1
-        if (dir !== 0) {
-          paintFlow(ctx, selected, { ...flowRule, activeColor: '#FFFFFF' }, this.elapsed / 1000, dir)
-        }
-        ctx.restore()
-      }
-
-      // 小巧精致的首末两端实心白芯针脚（r = 4.2px，不压盖变电站与文字）
-      if (pts.length >= 2) {
-        for (const endPt of [pts[0], pts[pts.length - 1]]) {
-          ctx.fillStyle = '#FFFFFF'
-          ctx.strokeStyle = baseColor
-          ctx.lineWidth = 2.1
-          ctx.beginPath()
-          ctx.arc(endPt.x, endPt.y, 4.2, 0, Math.PI * 2)
-          ctx.fill()
-          ctx.stroke()
-        }
-      }
-
-      // 若关联端点包含跨江/外送竖排胶囊 Box（如“至溪坞”），置顶重绘胶囊实体，防止选中红线覆盖胶囊文字
-      if (this.focusEntities && this.focusEntities.size <= 24) {
-        for (const eid of this.focusEntities) {
-          if (eid === primaryEid) continue
-          const portalBox = this.staticNodesByEntity.get(eid)?.find(s => s.node instanceof Box)?.node
-          if (!portalBox || !shown(portalBox)) continue
-          ctx.save()
-          this.camera.transformInvert(ctx)
-          portalBox.draw(ctx)
-          ctx.restore()
-          const pb = visibleBounds(portalBox)
-          if (pb) {
-            const pPos = this.getPageByWorld(pb.minX, pb.minY)
-            ctx.strokeStyle = isLight ? '#2563EB' : '#38BDF8'
-            ctx.lineWidth = 1.6
-            ctx.beginPath()
-            ctx.roundRect(pPos.x - 1.5, pPos.y - 1.5, pb.width * zoom + 3, pb.height * zoom + 3, 7)
-            ctx.stroke()
-          }
-        }
-      }
-    } else if (selected instanceof Box) {
-      const pos = this.getPageByWorld(targetBounds.minX, targetBounds.minY)
-      const pw = targetBounds.width * zoom
-      const ph = targetBounds.height * zoom
-      ctx.save()
-      ctx.shadowColor = 'rgba(2, 132, 199, 0.32)'
-      ctx.shadowBlur = 10
-      ctx.strokeStyle = '#0284C7'
-      ctx.lineWidth = 2.2
-      ctx.beginPath()
-      ctx.roundRect(pos.x - 3, pos.y - 3, pw + 6, ph + 6, 8)
-      ctx.stroke()
-      ctx.restore()
-
-      if (pulseFade > 0) {
-        const exp = 5 + pulseProgress * 12
-        ctx.globalAlpha = 0.7 * pulseFade
-        ctx.strokeStyle = '#0284C7'
-        ctx.lineWidth = 1.8
-        ctx.beginPath()
-        ctx.roundRect(pos.x - exp, pos.y - exp, pw + exp * 2, ph + exp * 2, 11)
-        ctx.stroke()
-      }
-    } else {
-      const pos = this.getPageByWorld(targetBounds.minX, targetBounds.minY)
-      const pw = targetBounds.width * zoom
-      const ph = targetBounds.height * zoom
-      const cx = pos.x + pw / 2
-      const cy = pos.y + ph / 2
-      const actualR = Math.max(4.5, Math.max(pw, ph) / 2)
-      const isGas = selected.name.includes('燃')
-      const ringColor = isGas ? '#D97706' : '#0284C7'
-
-      ctx.save()
-      ctx.shadowColor = isGas ? 'rgba(217, 119, 6, 0.36)' : 'rgba(2, 132, 199, 0.36)'
-      ctx.shadowBlur = 10
-      ctx.strokeStyle = '#FFFFFF'
-      ctx.lineWidth = 3
-      ctx.beginPath()
-      ctx.arc(cx, cy, actualR + 2.4, 0, Math.PI * 2)
-      ctx.stroke()
-
-      ctx.shadowBlur = 0
-      ctx.strokeStyle = ringColor
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.arc(cx, cy, actualR + 3, 0, Math.PI * 2)
-      ctx.stroke()
-      ctx.restore()
-
-      if (pulseFade > 0) {
-        const expR = actualR + 5 + pulseProgress * 15
-        ctx.globalAlpha = 0.75 * pulseFade
-        ctx.strokeStyle = ringColor
-        ctx.lineWidth = 1.8
-        ctx.beginPath()
-        ctx.arc(cx, cy, expR, 0, Math.PI * 2)
-        ctx.stroke()
-      }
-    }
-
-    // 3. 聚焦集合站名与选中线路名采用精致避让微胶囊置顶渲染（绝不横切文字，绝不压盖端点圆圈）
-    if (this.labelsEnabled && this.focusEntities && this.focusEntities.size <= 24) {
-      for (const item of this.labelEntries) {
-        if (!this.focusEntities.has(item.entityId)) continue
-        const statics = this.staticNodesByEntity.get(item.entityId)
-        const stationNode =
-          statics?.find(s => s.node.tag === 'Img')?.node ??
-          this.effectsByEntity.get(item.entityId)?.find(e => e.node.tag === 'Img')?.node
-        const sb = stationNode && visibleBounds(stationNode)
-        const centerWorldX = sb ? sb.x : item.x
-        const centerWorldY = sb ? sb.y : item.y
-        const sc = this.getPageByWorld(centerWorldX, centerWorldY)
-        const iconR = sb ? Math.max(4.5, (Math.max(sb.width, sb.height) * zoom) / 2) : 5
-
-        // 智能避开线路出线方向：若选中线路或多数出线从该站向下引出，则站名胶囊自动置于上方空白处
-        const isPrimary = item.entityId === primaryEid
-        let placeAbove = false
-        if (selectedLinePts && selectedLinePts.length >= 2) {
-          const p0 = selectedLinePts[0]
-          const p1 = selectedLinePts[1]
-          const pLast = selectedLinePts[selectedLinePts.length - 1]
-          const pPrev = selectedLinePts[selectedLinePts.length - 2]
-          if (Math.hypot(sc.x - p0.x, sc.y - p0.y) < 18 && p1.y > p0.y + 6) {
-            placeAbove = true
-          } else if (Math.hypot(sc.x - pLast.x, sc.y - pLast.y) < 18 && pPrev.y > pLast.y + 6) {
-            placeAbove = true
-          }
-        } else if (isPrimary && this.focusEntities) {
-          let belowCount = 0
-          let aboveCount = 0
-          for (const peer of this.labelEntries) {
-            if (peer.entityId === item.entityId || !this.focusEntities.has(peer.entityId)) continue
-            if (peer.y > centerWorldY + 24) belowCount++
-            else if (peer.y < centerWorldY - 24) aboveCount++
-          }
-          if (belowCount > aboveCount) placeAbove = true
-        }
-
-        const gap = isPrimary ? 18 : 14
-        const pillY = placeAbove ? sc.y - iconR - gap : sc.y + iconR + gap
-        this.drawPillLabel(ctx, item.text, sc.x, pillY, isLight, isPrimary ? '#0284C7' : undefined, isPrimary)
-      }
-
-      // 选中线路本身的名称胶囊：沿线段中点法线侧移避让，绝不让红线穿字而过
-      if (selected instanceof Line && selectedLinePts && selectedLinePts.length >= 2 && selected.name) {
-        const midIdx = Math.floor((selectedLinePts.length - 1) / 2)
-        const a = selectedLinePts[midIdx]
-        const b = selectedLinePts[Math.min(selectedLinePts.length - 1, midIdx + 1)]
-        const mx = (a.x + b.x) / 2
-        const my = (a.y + b.y) / 2
-        const dx = b.x - a.x
-        const dy = b.y - a.y
-        const segLen = Math.hypot(dx, dy) || 1
-        // 若线段偏竖直则水平侧移胶囊，若偏水平则向上偏移胶囊
-        const isVertical = Math.abs(dy) > Math.abs(dx) * 1.15
-        const labelX = isVertical ? mx + (mx > this.viewPort.viewportWidth * 0.58 ? -74 : 74) : mx
-        const labelY = isVertical ? my : my - 18
-        if (segLen > 36) {
-          this.drawPillLabel(ctx, selected.name, labelX, labelY, isLight, selectedLineColor, true)
-        }
-      }
-    }
-
-    ctx.restore()
-  }
   private advanceClock() {
     if (this.previousTime !== undefined) {
       const now = performance.now()
@@ -1377,20 +973,15 @@ export class MonitorBoard extends Scene {
         x: pos.x, bottom: pos.y, width: node.bounds.width * zoom, height: node.bounds.height * zoom
       }, viewport, badgeColor)
     }
-    if (this.gridMode) {
-      this.paintGridHighlight(ctx)
-      ctx.restore()
-      return
-    }
     const target = this.pointed && visibleBounds(this.pointed)
     if (target) {
       const { minX, minY, width, height } = target
       const pos = this.getPageByWorld(minX, minY)
       const pw = width * this.camera.zoom
       const ph = height * this.camera.zoom
-      ctx.strokeStyle = '#1767DD'
+      ctx.strokeStyle = this.gridMode ? '#0284C7' : '#1767DD'
       ctx.setLineDash([5, 3])
-      ctx.lineWidth = 1.5
+      ctx.lineWidth = this.gridMode ? 2.2 : 1.5
       ctx.strokeRect(pos.x - 7, pos.y - 7, pw + 14, ph + 14)
 
       const remaining = this.pulseUntil - performance.now()
@@ -1400,11 +991,11 @@ export class MonitorBoard extends Scene {
         const expand = 10 + progress * 16
         ctx.save()
         ctx.setLineDash([])
-        ctx.strokeStyle = '#00A896'
+        ctx.strokeStyle = this.gridMode ? '#EA580C' : '#00A896'
         ctx.globalAlpha = 0.88 * fade
         ctx.lineWidth = 2.5
         ctx.strokeRect(pos.x - expand, pos.y - expand, pw + expand * 2, ph + expand * 2)
-        ctx.fillStyle = '#1767DD'
+        ctx.fillStyle = this.gridMode ? '#0284C7' : '#1767DD'
         ctx.globalAlpha = 0.14 * fade
         ctx.fillRect(pos.x - 7, pos.y - 7, pw + 14, ph + 14)
         ctx.restore()
