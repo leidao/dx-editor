@@ -292,3 +292,20 @@ test('内置示例工程（澄江枢纽站、东港配电室）均能无错导�
     assert.match(res.svg, /data-role="wire"/)
   }
 })
+
+test('DX-20261224-01 (Minor #1 回归): 半透明表格 Rect 仅在外层 <g> 输出一次 opacity，内层底框不重复叠加', async () => {
+  const doc = drawing([
+    {
+      uuid: 'alpha-table', tag: 'Rect', position: [10, 20], width: 120, height: 60,
+      style: { fillStyle: '#ffffff', strokeStyle: '#223344', lineWidth: 2, globalAlpha: 0.5 },
+      userData: { table: { header: true, color: '#213654', fontSize: 12, cells: [['A', 'B'], ['1', '2']] } }
+    }
+  ])
+  const { svg } = await exportSvg(doc)
+  assertWellFormedXml(svg)
+  const groupMatch = svg.match(/<g[^>]*data-uuid="alpha-table"[^>]*>[\s\S]*?<\/g><\/g>/)
+  assert.ok(groupMatch, '应输出带表格的外层 <g>')
+  assert.match(groupMatch[0], /^<g[^>]*opacity="0\.5"/)
+  const opacityCount = (groupMatch[0].match(/\bopacity=/g) ?? []).length
+  assert.equal(opacityCount, 1, `半透明表格节点只应出现 1 次 opacity 属性，实际 ${opacityCount} 次`)
+})

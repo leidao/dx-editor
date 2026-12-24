@@ -323,3 +323,33 @@ test('DX-20261224-02: 预检准确区分 0 度悬空连接点与 1 度单端连�
   assert.equal(warn1?.level, 'warning')
   assert.match(warn1?.reason, /单端导线/)
 })
+
+test('DX-20261224-02 (Major #2 回归): 低缩放倍率（50%/25%）下 Shift+点击交点或已有连接点绝不误切分 10~12px 外相邻平行导线', async () => {
+  const { branchTarget, insertJunction } = await junction()
+  for (const [gap, tol] of [[10, 16], [12, 32], [10, 32]]) {
+    // 两条间距 10px/12px 的平行横线被同一条竖线穿过
+    const wTop = new Line({ uuid: 'w-top', points: [[0, 100], [200, 100]], userData: { role: 'wire' } })
+    const wNeighbor = new Line({ uuid: 'w-neighbor', points: [[0, 100 + gap], [200, 100 + gap]], userData: { role: 'wire' } })
+    const wVert = new Line({ uuid: 'w-vert', points: [[100, 0], [100, 220]], userData: { role: 'wire' } })
+    const { editor } = setupInteractiveEditor([wTop, wNeighbor, wVert])
+
+    // 1. Shift+点击 (100, 100) 交点（低缩放大屏幕拾取半径 tol=16/32）：只应切分 wTop 与 wVert，绝不拉入 wNeighbor
+    const target = branchTarget(editor.tree, new Vector2(101, 99), tol, undefined, { connectCrossing: true })
+    assert.ok(Array.isArray(target.splices))
+    assert.deepEqual(
+      target.splices.map(s => s.wire.uuid).sort(),
+      ['w-top', 'w-vert'],
+      `gap=${gap}, tol=${tol} 时不应误拉入相邻平行线 w-neighbor`
+    )
+    const dot = insertJunction(editor, target)
+    // wNeighbor 保持原 2 端点且无任何连接
+    assert.deepEqual(wNeighbor.getPoints(), [[0, 100 + gap], [200, 100 + gap]])
+    assert.equal(wNeighbor.userData.connections, undefined)
+
+    // 2. 再次在已有连接点 (100, 100) 上按住 Shift 点击（tol=16/32）：wTop 与 wVert 已接入，10~12px 外的 wNeighbor 不应被补接误短接
+    const again = branchTarget(editor.tree, new Vector2(100, 100), tol, undefined, { connectCrossing: true })
+    assert.ok('error' in again, `gap=${gap}, tol=${tol} 已有连接点不应拉入 10~12px 外平行线`)
+    assert.ok(dot.userData.junction)
+    editor.history.destroy()
+  }
+})

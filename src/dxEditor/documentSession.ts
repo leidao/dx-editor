@@ -137,9 +137,13 @@ export default class DocumentSession {
             parsed = parseDraft(previous)
           } catch (error) {
             if (error instanceof SyntaxError) {
-              // 损坏的旧草稿无法归档，先原样转存到隔离键，再放行新草稿写入以解除编辑暂存死锁
-              if (localStorage.getItem(CORRUPT_DRAFT_KEY) !== previous) {
-                localStorage.setItem(CORRUPT_DRAFT_KEY, previous)
+              // 损坏的旧草稿无法归档，尽力转存到隔离键；若配额不足或受限绝不阻断新草稿覆盖 DRAFT_KEY 解除死锁
+              try {
+                if (localStorage.getItem(CORRUPT_DRAFT_KEY) !== previous) {
+                  localStorage.setItem(CORRUPT_DRAFT_KEY, previous)
+                }
+              } catch {
+                // 隔离备份失败时忽略，继续用合法新草稿覆盖 DRAFT_KEY
               }
             } else {
               throw error

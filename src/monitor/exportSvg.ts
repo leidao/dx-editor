@@ -324,13 +324,15 @@ function renderRect(node: Rect, rctx: RenderContext): string {
   const w = Math.abs(node.width)
   const h = Math.abs(node.height)
   const transform = nodeTransform(node)
-  const baseRect = (hasFill || hasStroke)
-    ? `<rect${attr('x', fmt(x))}${attr('y', fmt(y))}${attr('width', fmt(w))}${attr('height', fmt(h))}${paintAttrs(style, rctx)}/>`
-    : ''
   if (!table || !node.width || !node.height) {
-    if (!baseRect) return ''
+    if (!hasFill && !hasStroke) return ''
     return `<rect${attr('transform', transform)}${semanticAttrs(node)}${attr('x', fmt(x))}${attr('y', fmt(y))}${attr('width', fmt(w))}${attr('height', fmt(h))}${paintAttrs(style, rctx)}/>`
   }
+  // 外层 <g> 统一承载 globalAlpha，内部底框清除 globalAlpha 避免透明度双倍叠加
+  const frameStyle: StandStyleType = { ...style, globalAlpha: undefined }
+  const baseRect = (hasFill || hasStroke)
+    ? `<rect${attr('x', fmt(x))}${attr('y', fmt(y))}${attr('width', fmt(w))}${attr('height', fmt(h))}${paintAttrs(frameStyle, rctx)}/>`
+    : ''
   const strokeColor = typeof style.strokeStyle === 'string' ? style.strokeStyle : undefined
   const lw = style.lineWidth && style.lineWidth > 0 ? style.lineWidth : 1
   const tableSvg = renderTable(table, node.width, node.height, strokeColor, lw, rctx)

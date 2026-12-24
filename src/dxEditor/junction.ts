@@ -27,6 +27,8 @@ export type BranchTargetOptions = {
 }
 
 const source = toURL('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="#254F82"/></svg>', 'svg')
+/** 已确定精确交点或连接点圆心后，用于判定穿过该点的导线的紧世界几何容差（与相机缩放无关，严防误拉相邻平行通道导线） */
+const CROSSING_POINT_TOLERANCE = 1.5
 
 function nearest(wire: Line, raw: Vector2, tolerance: number) {
   let best: Splice | undefined
@@ -138,7 +140,7 @@ export function branchTarget(
       const existing = tree.getObjectById(port.connection.targetId)
       if (existing instanceof Img && existing.userData?.junction === true) {
         const extraSplices: Splice[] = []
-        const snapTol = Math.max(tolerance, 2)
+        const snapTol = Math.min(tolerance, CROSSING_POINT_TOLERANCE)
         tree.traverseVisible(item => {
           if (!isCameraWire(item, tree)) return
           const links: WireConnections = item.userData?.connections ?? {}
@@ -184,7 +186,7 @@ export function branchTarget(
       return { error: '附近有多条导线且无交点，请先选择要分支的导线，再放置连接点' }
     }
     const crossingSplices: Splice[] = []
-    const tightTol = Math.max(2, tolerance * 0.5)
+    const tightTol = Math.min(tolerance, CROSSING_POINT_TOLERANCE)
     tree.traverseVisible(item => {
       if (!isCameraWire(item, tree)) return
       const hit = nearest(item, crossing, tightTol)

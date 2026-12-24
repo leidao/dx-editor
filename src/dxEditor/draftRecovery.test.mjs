@@ -669,3 +669,36 @@ test('DX-20261224-02 (C1): 启动遇到损坏 DRAFT_KEY 时不销毁原数据，
   assert.equal(session.getDraftState(), 'saved')
   assert.equal(errors.length, 1, '恢复写入后不应再次报暂存失败')
 })
+
+test('DX-20261224-02 (Major #1 回归): 4KB 配额上限内残留 3KB 损坏草稿且无 IndexedDB 时，新编辑仍成功覆盖 DRAFT_KEY 解除死锁', async t => {
+  const CORRUPT = 'dx-editor-corrupt-backup-v1'
+  const { session, edit, unload, storage, values, errors } = setup(t)
+  const QUOTA_BYTES = 4096
+  const totalBytes = (excludeKey) => {
+    let sum = 0
+    for (const [k, v] of values) {
+      if (k !== excludeKey) sum += String(v).length
+    }
+    return sum
+  }
+  storage.setItem = (key, value) => {
+    if (totalBytes(key) + String(value).length > QUOTA_BYTES) {
+      throw new DOMException('quota exceeded', 'QuotaExceededError')
+    }
+    values.set(key, value)
+  }
+
+  // 写入 3KB 损坏草稿（剩余配额仅 ~1KB，不足再存一份 3KB 隔离副本）
+  const broken3k = '{"version":1,"document":"' + 'x'.repeat(3000)
+  values.set(DRAFT, broken3k)
+  await session.restoreDraft(window.confirm)
+  assert.equal(values.get(DRAFT), broken3k)
+
+  // 修改图纸并落盘：隔离键写入触发 QuotaExceededError 被安全降级，但主 DRAFT_KEY 成功覆写解除死锁
+  edit('低配额解除死锁')
+  assert.equal(unload(), true)
+  assert.equal(values.has(CORRUPT), false, '配额不足时隔离键不强行撑爆存储')
+  assert.equal(JSON.parse(values.get(DRAFT)).document.project.name, '低配额解除死锁')
+  assert.equal(session.getDraftState(), 'saved')
+  assert.equal(errors.length, 1, '除启动读取报错外不应触发草稿暂存失败')
+})
