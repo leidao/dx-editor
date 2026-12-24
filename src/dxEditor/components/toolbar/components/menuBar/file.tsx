@@ -135,6 +135,28 @@ const File = () => {
     })
   }
 
+  const downloadSvg = async (mode: 'project' | 'white' | 'transparent' | 'viewport') => {
+    if (!editor) return
+    await runExclusive(async () => {
+      setSpinning(true)
+      try {
+        if (editor.selector.editing) editor.selector.closeInnerEditor()
+        const drawing = editor.getDocument()
+        const viewport = mode === 'viewport' ? {
+          ...editor.tree.viewPort, dpr: editor.tree.dpr,
+          x: editor.camera.position.x, y: editor.camera.position.y, zoom: editor.camera.zoom
+        } : undefined
+        const background = mode === 'viewport' ? 'white' : mode
+        const { exportSvg } = await import('@/monitor/exportSvg')
+        const { svg } = await exportSvg(drawing, { background, viewport, routing: editor.getRoutingConfig() })
+        const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
+        FileSaver.saveAs(blob, filename(drawing.project.name) + '.svg')
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : 'SVG 导出失败')
+      } finally { setSpinning(false) }
+    })
+  }
+
   const readFile = async (file: File) => {
     if (!editor) return
     reading.current?.abort()
@@ -239,6 +261,18 @@ const File = () => {
         { key: 'project', label: '工程底色', onClick: () => downloadPng('project') },
         { key: 'white', label: '白色背景', onClick: () => downloadPng('white') },
         { key: 'transparent', label: '透明背景', onClick: () => downloadPng('transparent') }
+      ]
+    },
+    {
+      key: 'exportViewportSvg', label: <span className="text-12px ml-10px">导出当前视图 SVG</span>, icon: <导出 />,
+      onClick: () => downloadSvg('viewport')
+    },
+    {
+      key: 'exportSvg', label: <span className="text-12px ml-10px">导出全图 SVG</span>, icon: <导出 />,
+      children: [
+        { key: 'svg-project', label: '工程底色', onClick: () => downloadSvg('project') },
+        { key: 'svg-white', label: '白色背景', onClick: () => downloadSvg('white') },
+        { key: 'svg-transparent', label: '透明背景', onClick: () => downloadSvg('transparent') }
       ]
     },
     { type: 'divider' },

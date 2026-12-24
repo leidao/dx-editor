@@ -66,7 +66,7 @@ export function inspectDrawing({ children, project }: Drawing) {
   const refs = new Map<string, string[]>()
   for (const [entityId, targets] of references.entityObjects) refs.set(entityId, targets.map(target => target.uuid))
   const objects = new Map<string, { node: IObject, parents: IObject[] }>()
-  const connected = new Set<string>()
+  const connectionCounts = new Map<string, number>()
   let bound = 0
   let rules = 0
 
@@ -77,7 +77,7 @@ export function inspectDrawing({ children, project }: Drawing) {
       if (node.tag === 'Line' && node.userData?.connections) {
         for (const end of ['start', 'end']) {
           const id = node.userData.connections[end]?.targetId
-          if (id) connected.add(id)
+          if (id) connectionCounts.set(id, (connectionCounts.get(id) ?? 0) + 1)
         }
       }
       if (node.children?.length) index(node.children, [...parents, node])
@@ -110,7 +110,12 @@ export function inspectDrawing({ children, project }: Drawing) {
     if (primary && !bindings.some((rule: Binding) => rule.effect === primary.effect)) {
       issues.push({ level: 'warning', action: 'binding', reason: `${primary.label}尚未绑定「${EFFECTS[primary.effect]}」规则` })
     } else if (tag === 'Img' && node.userData?.junction) {
-      if (!connected.has(uuid)) issues.push({ level: 'warning', action: 'wiring', reason: '连接点未接入导线' })
+      const degree = connectionCounts.get(uuid) ?? 0
+      if (degree === 0) {
+        issues.push({ level: 'warning', action: 'wiring', reason: '连接点未接入导线' })
+      } else if (degree === 1) {
+        issues.push({ level: 'warning', action: 'wiring', reason: '连接点仅接入单端导线，未形成分支或延续' })
+      }
     } else if (tag === 'Img' && !entityId && !bindings.length) {
       issues.push({ level: 'info', reason: '图元未关联实体，可作为静态符号保留' })
     }

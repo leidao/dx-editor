@@ -21,10 +21,17 @@ export default class ToolPlaceJunction extends ToolBase {
 
   private target(event: PointerEvent) {
     const { tree, camera, selector } = this.editor
-    const { clientX, clientY } = event.origin as IPointerEvent
+    const origin = event.origin as IPointerEvent & { shiftKey?: boolean }
+    const { clientX, clientY } = origin
     const chosen = selector.single && selector.list[0]
-    return branchTarget(tree, tree.getWorldByClient(clientX, clientY), 8 / camera.zoom,
-      chosen instanceof Line ? chosen : undefined)
+    const connectCrossing = Boolean(origin.shiftKey || this.editor.shiftKey)
+    return branchTarget(
+      tree,
+      tree.getWorldByClient(clientX, clientY),
+      8 / camera.zoom,
+      chosen instanceof Line ? chosen : undefined,
+      { connectCrossing }
+    )
   }
 
   private move = (event: PointerEvent) => {

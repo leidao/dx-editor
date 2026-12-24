@@ -9,9 +9,10 @@ import { applyPose, translateWorld } from '../transform'
 import { transformedPose, worldPose, type Pose } from '../affine'
 import { assertEditGeometry } from '@/monitor/document'
 import { designChildren, pendingShape, snapshotChildren } from '../design'
-import { Group, type Object2D } from '@/dxCanvas'
+import { Group, Img, type Object2D } from '@/dxCanvas'
 import { EditorView } from "@/dxEditor";
 import { EditorEvent } from "../event";
+import { healDeletedJunctions } from '../junction';
 import { remapWireConnections, syncWireConnections } from '../wireConnections';
 import { renderEditorTree } from '../wireTopology';
 
@@ -47,14 +48,26 @@ export default class Hotkeys {
     const list = this.selectedRoots()
     if (!list.length) return
     this.editor.selector.cancel()
+    const removedJunctions: Img[] = []
+    const collectJunctions = (item: Object2D) => {
+      if (item instanceof Img && item.userData?.junction === true) {
+        removedJunctions.push(item)
+      } else if (item instanceof Group) {
+        for (const child of item.children) collectJunctions(child)
+      }
+    }
     const batches = new Map<Group, Object2D[]>()
     for (const item of list) {
       if (!item.parent) continue
+      collectJunctions(item)
       const batch = batches.get(item.parent)
       if (batch) batch.push(item)
       else batches.set(item.parent, [item])
     }
     for (const [parent, batch] of batches) parent.remove(...batch)
+    if (removedJunctions.length && typeof this.editor.tree?.traverse === 'function') {
+      healDeletedJunctions(this.editor.tree, removedJunctions)
+    }
     if (typeof this.editor.tree?.traverse === 'function') {
       syncWireConnections(this.editor.tree)
     }

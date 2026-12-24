@@ -3,7 +3,7 @@ import {
   type IObject, type Object2D, type StandStyleType
 } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
-import { syncWireConnections } from '../dxEditor/wireConnections'
+import { getLineRole, syncWireConnections } from '../dxEditor/wireConnections'
 import type { PartialRoutingConfig } from '../dxEditor/parallelLanes'
 import { syncWireJumpArcs } from '../dxEditor/wireTopology'
 import { normalizeDocument } from './document'
@@ -20,10 +20,13 @@ type Options = {
   viewport?: Viewport
   routing?: PartialRoutingConfig
 }
-const MARGIN = 16
+export const EXPORT_MARGIN = 16
+const MARGIN = EXPORT_MARGIN
 const MAX_SIDE = 8192
 const MAX_PIXELS = 4096 * 4096
 class PngError extends Error {}
+
+export type ShadowExtent = { min: Vector2, max: Vector2, sx: number, sy: number, blur: number }
 
 type Suggestion = Dimensions & { scale: number }
 
@@ -72,11 +75,22 @@ function viewportFrame({ width, height, dpr, x, y, zoom }: Viewport, scale: numb
   }))
 }
 
-function textBounds(node: Text, ctx: CanvasRenderingContext2D, rect: (x: number, y: number, w: number, h: number) => void) {
+function textBounds(node: Text, ctx: CanvasRenderingContext2D | null, rect: (x: number, y: number, w: number, h: number) => void) {
   const { textAlign, textBaseline, fontSize } = node._style
   const lines = node.getText().split('\n')
   // Text.worldMatrix already includes offset. Mirror Text.drawShape's line origins.
   const origin = textBaseline === 'top' ? 0 : textBaseline === 'bottom' ? lines.length - 1 : (lines.length - 1) / 2
+  if (!ctx?.measureText) {
+    const lineHeight = fontSize || 12
+    lines.forEach((line, i) => {
+      if (!line.trim()) return
+      const width = Array.from(line).reduce((sum, ch) => sum + (ch.charCodeAt(0) > 255 ? lineHeight : lineHeight * 0.6), 0)
+      const left = -alignRatio[textAlign] * width
+      const top = -baselineRatio[textBaseline] * lineHeight
+      rect(-left, (i - origin) * lineHeight + 1 - top, width, lineHeight)
+    })
+    return
+  }
   ctx.save()
   try {
     node._style.setFont(ctx)
@@ -94,12 +108,43 @@ function textBounds(node: Text, ctx: CanvasRenderingContext2D, rect: (x: number,
   } finally { ctx.restore() }
 }
 
-/** Measure unprojected artwork, including rotations and reflections, before allocating a large canvas. */
-export function pngFrame(nodes: Object2D[], ctx: CanvasRenderingContext2D, scale = 2) {
-  if (!Number.isFinite(scale) || scale <= 0) throw new PngError('导出倍率应为正数')
+/** 统计离屏场景中所有被有效导线端点引用的连接点/端口目标 ID，供 PNG/SVG 统一过滤 0 度孤立连接点。 */
+export function collectConnectedJunctionIds(root: Group): Set<string> {
+  const connected = new Set<string>()
+  root.traverse(item => {
+    if (!(item instanceof Line) || getLineRole(item) !== 'wire') return
+    const links = item.userData?.connections
+    if (!links || typeof links !== 'object') return
+    for (const side of ['start', 'end'] as const) {
+      const id = links[side]?.targetId
+      if (typeof id === 'string' && id) connected.add(id)
+    }
+  })
+  return connected
+}
+
+/** 隐藏离屏导出树中 0 度（未接入任何导线）的孤立连接点，避免导出图纸出现假连接黑点。 */
+export function hideOrphanJunctions(root: Group): Img[] {
+  const connected = collectConnectedJunctionIds(root)
+  const hidden: Img[] = []
+  root.traverse(item => {
+    if (item instanceof Img && item.userData?.junction === true && item.visible && !connected.has(item.uuid)) {
+      item.visible = false
+      hidden.push(item)
+    }
+  })
+  return hidden
+}
+
+/** 计算全图可见图元的真实墨迹边界与阴影扩展（供 PNG 和 SVG 导出共享，不施加像素上限）。 */
+export function measureInkBounds(
+  nodes: Object2D[],
+  ctx: CanvasRenderingContext2D | null,
+  maxProbePixels = MAX_PIXELS
+): { drawing: Bounds, shadows: ShadowExtent[] } {
   const drawing = new Bounds()
-  const shadows: { min: Vector2, max: Vector2, sx: number, sy: number, blur: number }[] = []
-  const probeBudget = { pixels: MAX_PIXELS }
+  const shadows: ShadowExtent[] = []
+  const probeBudget = { pixels: maxProbePixels }
 
   function include(node: Object2D, inheritedShadow?: StandStyleType) {
     const style: StandStyleType = node.style
@@ -147,7 +192,7 @@ export function pngFrame(nodes: Object2D[], ctx: CanvasRenderingContext2D, scale
       radius = 0
     } else if (node instanceof Text) {
       textBounds(node, ctx, rect)
-      if (strokeWidth && ink.minX !== Infinity) measureTextStroke(node, ink, strokeWidth, probeBudget)
+      if (strokeWidth && ink.minX !== Infinity && ctx) measureTextStroke(node, ink, strokeWidth, probeBudget)
       radius = 0
     }
     if (ink.minX === Infinity) return
@@ -164,6 +209,13 @@ export function pngFrame(nodes: Object2D[], ctx: CanvasRenderingContext2D, scale
   }
 
   for (const node of nodes) include(node)
+  return { drawing, shadows }
+}
+
+/** Measure unprojected artwork, including rotations and reflections, before allocating a large canvas. */
+export function pngFrame(nodes: Object2D[], ctx: CanvasRenderingContext2D, scale = 2) {
+  if (!Number.isFinite(scale) || scale <= 0) throw new PngError('导出倍率应为正数')
+  const { drawing, shadows } = measureInkBounds(nodes, ctx)
   if (drawing.minX === Infinity) throw new PngError('图纸为空，没有可见图形可导出')
   const atScale = (factor: number) => {
     let { minX, minY, maxX, maxY } = drawing
@@ -180,7 +232,14 @@ export function pngFrame(nodes: Object2D[], ctx: CanvasRenderingContext2D, scale
 }
 
 // Detached nodes use dxCanvas drawing and sorting, without a Scene, observers or animation frames.
-function makeNodes(items: IObject[], images: Map<string, HTMLImageElement>, inLabel = false, parentVisible = true): Object2D[] {
+export function buildExportNodes(
+  items: IObject[],
+  images?: Map<string, HTMLImageElement>,
+  inLabel = false,
+  parentVisible = true,
+  checkFonts = true,
+  srcByImg?: Map<Img, string>
+): Object2D[] {
   const nodes: Object2D[] = []
   for (const item of items) {
     // Box layout includes its hidden children, though they contribute no ink of their own.
@@ -188,20 +247,22 @@ function makeNodes(items: IObject[], images: Map<string, HTMLImageElement>, inLa
     if (!visible && !inLabel) continue
     const { children, src, ...attrs } = item
     if (item.tag === 'Group' || item.tag === 'Box') {
-      const nested = makeNodes(children, images, inLabel || item.tag === 'Box', visible)
+      const nested = buildExportNodes(children, images, inLabel || item.tag === 'Box', visible, checkFonts, srcByImg)
       if (!nested.length) continue
       const group = item.tag === 'Box' ? new Box(attrs) : new Group(attrs)
       group.add(...nested)
       nodes.push(group)
     } else if (item.tag === 'Img') {
       const url = item.style?.src || src
-      const image = images.get(url) ?? new Image()
-      if (visible) images.set(url, image)
+      const image = images ? (images.get(url) ?? new Image()) : new Image()
+      if (images && visible) images.set(url, image)
       // Do not assign src until the size check has passed and handlers are installed.
-      nodes.push(new Img({ ...attrs, image }))
+      const imgNode = new Img({ ...attrs, image })
+      if (srcByImg && typeof url === 'string' && url) srcByImg.set(imgNode, url)
+      nodes.push(imgNode)
     } else {
       const node = Creator.get(item.tag).one(attrs)
-      if (node instanceof Text && document.fonts?.check) {
+      if (checkFonts && node instanceof Text && typeof document !== 'undefined' && document.fonts?.check) {
         const { fontStyle, fontWeight, fontSize, fontFamily } = node._style
         // check() never initiates a web-font request.
         if (!document.fonts.check(`${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`, node.getText())) {
@@ -242,12 +303,25 @@ export async function exportPng(drawing: Drawing, options: Options = {}): Promis
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new PngError('无法创建 PNG 导出画布')
     if (document.fonts) await withDeadline(document.fonts.ready, '字体加载超时，请稍后重试')
-    nodes = makeNodes(children, images)
-    // 导出 PNG 前同步显式连线、平行通道分离与非同网跨线跳弧，保证离屏导出与画布视觉一致
+    const srcByImg = new Map<Img, string>()
+    nodes = buildExportNodes(children, images, false, true, true, srcByImg)
+    // 导出 PNG 前同步显式连线、平行通道分离与非同网跨线跳弧，并隐藏 0 度孤立连接点
     const staging = new Group()
     staging.add(...nodes)
     syncWireConnections(staging)
     syncWireJumpArcs(staging, options.routing ?? project.routing)
+    hideOrphanJunctions(staging)
+    // 若仅剩被隐藏的孤立连接点引用某张图片，不再触发无效图片解码
+    const neededSrcs = new Set<string>()
+    staging.traverseVisible(node => {
+      if (node instanceof Img) {
+        const url = srcByImg.get(node) || node.style.src || node.src
+        if (url) neededSrcs.add(url)
+      }
+    })
+    for (const src of Array.from(images.keys())) {
+      if (!neededSrcs.has(src)) images.delete(src)
+    }
     staging.clear()
     const frame = viewport ? viewportFrame(viewport, scale) : pngFrame(nodes, ctx, scale)
     await withDeadline(Promise.all(Array.from(images, ([src, image]) => loadImage(src, image))), '内嵌图片加载超时')

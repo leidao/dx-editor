@@ -46,7 +46,7 @@ const toolHints: Record<string, string> = {
   drawEllipse: '拖动绘制椭圆　Esc 取消',
   addPic: '单击画布放置图元　Esc 取消',
   placeBay: '单击画布放置间隔　馈线和主变可吸附母线　Esc 取消',
-  placeJunction: '单击导线插入连接点　交叉处先选线　空白处可独立放置',
+  placeJunction: '单击导线插入连接点　按住 Shift 单击交点可一步连通交叉导线　空白处可独立放置',
   pasteGraph: '单击画布放置副本　Esc 取消'
 }
 

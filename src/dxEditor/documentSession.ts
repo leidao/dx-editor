@@ -8,6 +8,7 @@ import _ from 'lodash'
 
 const DRAFT_KEY = 'dx-editor-draft-v1'
 const RECOVERY_KEY = 'dx-editor-recovery-v1'
+const CORRUPT_DRAFT_KEY = 'dx-editor-corrupt-backup-v1'
 const MAX_DOWNLOAD_RECOVERIES = 3
 
 type Draft = { version: 1; document: unknown }
@@ -131,7 +132,20 @@ export default class DocumentSession {
       if (previous !== raw) {
         // Never overwrite another session's draft or one that failed to move to the archive.
         if (previous !== null && previous !== this.ownedDraft) {
-          this.archive(parseDraft(previous).document, 'deferred')
+          let parsed: Draft | undefined
+          try {
+            parsed = parseDraft(previous)
+          } catch (error) {
+            if (error instanceof SyntaxError) {
+              // 损坏的旧草稿无法归档，先原样转存到隔离键，再放行新草稿写入以解除编辑暂存死锁
+              if (localStorage.getItem(CORRUPT_DRAFT_KEY) !== previous) {
+                localStorage.setItem(CORRUPT_DRAFT_KEY, previous)
+              }
+            } else {
+              throw error
+            }
+          }
+          if (parsed) this.archive(parsed.document, 'deferred')
         }
         localStorage.setItem(DRAFT_KEY, raw)
       }

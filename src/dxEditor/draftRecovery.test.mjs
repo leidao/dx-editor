@@ -648,3 +648,24 @@ test('an indexed backup revised during discard confirmation is rechecked after l
   editor.history.undo()
   assert.equal(editor.project.name, '备份版本')
 })
+
+test('DX-20261224-02 (C1): 启动遇到损坏 DRAFT_KEY 时不销毁原数据，产生新编辑后转存隔离键并恢复正常自动暂存', async t => {
+  const CORRUPT = 'dx-editor-corrupt-backup-v1'
+  const { session, edit, unload, values, errors } = setup(t)
+  const brokenRaw = '{"version":1,"document":BROKEN_JSON'
+  values.set(DRAFT, brokenRaw)
+
+  // 1. 启动仅读取不编辑：保留 DRAFT_KEY 原值
+  await session.restoreDraft(window.confirm)
+  assert.equal(values.get(DRAFT), brokenRaw)
+  assert.equal(values.has(CORRUPT), false)
+  assert.equal(errors.length, 1)
+
+  // 2. 用户开始新编辑并落盘：原坏数据转存至隔离键，新草稿写入成功且状态转为 saved（解除死锁）
+  edit('损坏后恢复暂存')
+  assert.equal(unload(), true)
+  assert.equal(values.get(CORRUPT), brokenRaw, '原始损坏草稿应备份至独立隔离键')
+  assert.equal(JSON.parse(values.get(DRAFT)).document.project.name, '损坏后恢复暂存')
+  assert.equal(session.getDraftState(), 'saved')
+  assert.equal(errors.length, 1, '恢复写入后不应再次报暂存失败')
+})
