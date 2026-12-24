@@ -218,6 +218,18 @@ const File = () => {
             setSpinning(false)
           }
         }) },
+        { key: 'heatStation', label: '长洲智慧换热站 · 2D / 2.5D 工艺组态', onClick: () => void runExclusive(async () => {
+          if (!editor || !await editor.documentSession.confirmDiscard()) return
+          setSpinning(true)
+          try {
+            const { heatStationDrawing } = await import('@/monitor/heatStation/drawing')
+            editor.importJson(heatStationDrawing())
+          } catch (error) {
+            message.error('无法打开智慧换热站示例。' + (error as Error).message)
+          } finally {
+            setSpinning(false)
+          }
+        }) },
         { key: 'station', label: '东港配电室 · 实时监控', onClick: () => void runExclusive(async () => {
           if (editor && await editor.documentSession.confirmDiscard()) editor.importJson(stationExample())
         }) },

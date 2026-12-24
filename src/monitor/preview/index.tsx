@@ -21,6 +21,8 @@ import { visitObjects } from '../validation'
 import { MonitorRuntime } from '../runtime'
 import { isChengjiang, sampler } from '../chengjiang/plant'
 import StudyBar from '../chengjiang/StudyBar'
+import { heatStationSampler, isHeatStation, type HeatScenarioKey } from '../heatStation/plant'
+import HeatStudyBar, { type HeatViewDimension } from '../heatStation/HeatStudyBar'
 import { alarmState, sourceLabels } from '../rules'
 import { MonitorBoard, type CoLocatedState, type HoverPreviewInfo, type MapLocation } from './board'
 import type { PreviewSelection } from './targets'
@@ -52,6 +54,9 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const { project } = drawing
   const { message } = AntApp.useApp()
   const [study] = useState(() => isChengjiang(project))
+  const [heatStation] = useState(() => isHeatStation(project))
+  const [heatScenario, setHeatScenario] = useState<HeatScenarioKey>('normal')
+  const [heatDimension, setHeatDimension] = useState<HeatViewDimension>('2d')
   const [gridMap] = useState(() => isGridNodeMap(project))
   const [gridMeta, setGridMeta] = useState<GridNodeMapMeta | undefined>(() =>
     isGridNodeMap(project) ? getCachedGridNodeMapMeta() : undefined
@@ -71,9 +76,11 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const [runtime] = useState(() => {
     const initialSampler = study
       ? sampler('split')
-      : isGridNodeMap(project) && getCachedGridNodeMapMeta()
-        ? gridNodeMapSampler('sp', getCachedGridNodeMapMeta())
-        : undefined
+      : heatStation
+        ? heatStationSampler('normal')
+        : isGridNodeMap(project) && getCachedGridNodeMapMeta()
+          ? gridNodeMapSampler('sp', getCachedGridNodeMapMeta())
+          : undefined
     return new MonitorRuntime(project, {}, initialSampler)
   })
   const [objectCount] = useState(() => {
@@ -234,6 +241,23 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     board.current?.fitArea(node => Boolean(node.userData?.entityId && idSet.has(node.userData.entityId)), motion)
   }, [motion])
 
+  const handleHeatScenarioChange = useCallback((next: HeatScenarioKey) => {
+    setHeatScenario(next)
+    runtime.setSimulation(heatStationSampler(next), true)
+  }, [runtime])
+
+  const handleHeatDimensionChange = useCallback((next: HeatViewDimension) => {
+    setHeatDimension(next)
+    board.current?.setLayerVisible('heat-view-2d', next === '2d')
+    board.current?.setLayerVisible('heat-view-25d', next === '25d')
+  }, [])
+
+  const handleCanvasControlAction = useCallback((pointId: string, mode: 'on' | 'off' | 'toggle') => {
+    const currentVal = runtime.getSnapshot().samples[pointId]?.value
+    const nextBool = mode === 'on' ? true : mode === 'off' ? false : !currentVal
+    runtime.override(pointId, nextBool)
+  }, [runtime])
+
   useLayoutEffect(() => {
     const viewport = new MonitorBoard(
       canvas.current!,
@@ -243,7 +267,8 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       setLocation,
       sessionRouting,
       gridMap ? setHoverInfo : undefined,
-      gridMap ? setCoLocated : undefined
+      gridMap ? setCoLocated : undefined,
+      handleCanvasControlAction
     )
     board.current = viewport
     runtime.start()
@@ -252,7 +277,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       board.current = undefined
       runtime.stop()
     }
-  }, [runtime, drawing, select, sessionRouting, gridMap])
+  }, [runtime, drawing, select, sessionRouting, gridMap, handleCanvasControlAction])
 
   useEffect(() => {
     if (!gridMap || !gridMeta || !board.current) return
@@ -365,6 +390,16 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             const point = project.points.find(p => p.id === id)
             if (point) locate(point.entityId, point.id, 0, follow ? 'follow' : 'study')
           }} />}
+        {heatStation && (
+          <HeatStudyBar
+            scenario={heatScenario}
+            dimension={heatDimension}
+            hasOverrides={Object.keys(live.overrides).length > 0}
+            onScenarioChange={handleHeatScenarioChange}
+            onDimensionChange={handleHeatDimensionChange}
+            onResetOverrides={() => runtime.setSimulation(heatStationSampler(heatScenario), true)}
+          />
+        )}
         {gridMap && gridMeta && (
           <GridStudyBar
             meta={gridMeta}

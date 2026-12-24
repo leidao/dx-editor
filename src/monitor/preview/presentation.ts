@@ -80,8 +80,180 @@ function switchDisplay(ctx: CanvasRenderingContext2D, object: Img, signal: Evalu
   ctx.restore()
 }
 
-function progress(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, tint?: string) {
+function tankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, now: number, tint?: string) {
   const { width, height } = node
+  ctx.save()
+  ctx.fillStyle = bar.rule.inactiveColor
+  ctx.fillRect(0, 0, width, height)
+
+  const ratio = bar.active ? barRatio(bar.point, bar.sample?.value ?? null) : 0
+  if (ratio > 0) {
+    const color = tint || bar.rule.activeColor
+    const liquidH = Math.max(2, height * ratio)
+    const baseSurfaceY = height - liquidH
+    const amp = Math.min(4.2, Math.max(1.2, height * 0.022, liquidH * 0.22))
+    const steps = 14
+
+    // 后层交错相位柔波，营造透明视窗液体厚度感
+    ctx.save()
+    ctx.globalAlpha *= 0.45
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.moveTo(0, height)
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps
+      const x = t * width
+      const wy = baseSurfaceY + Math.sin(now * 2.1 + t * Math.PI * 2.2 + 1.5) * amp * 0.9
+      ctx.lineTo(x, Math.max(0, Math.min(height, wy)))
+    }
+    ctx.lineTo(width, height)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+
+    // 前层主液柱（支持真实 Canvas 渐变，同时兼容 Node 单测轻量上下文）
+    ctx.save()
+    if (typeof ctx.createLinearGradient === 'function') {
+      const grad = ctx.createLinearGradient(0, baseSurfaceY, 0, height)
+      grad.addColorStop(0, color)
+      grad.addColorStop(1, '#0369A1')
+      ctx.fillStyle = grad
+    } else {
+      ctx.fillStyle = color
+    }
+    ctx.globalAlpha *= 0.86
+    ctx.beginPath()
+    ctx.moveTo(0, height)
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps
+      const x = t * width
+      const wy = baseSurfaceY + Math.sin(now * 2.8 + t * Math.PI * 2) * amp
+      ctx.lineTo(x, Math.max(0, Math.min(height, wy)))
+    }
+    ctx.lineTo(width, height)
+    ctx.closePath()
+    ctx.fill()
+
+    // 液面高光波脊线
+    ctx.strokeStyle = '#BAE6FD'
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps
+      const x = t * width
+      const wy = Math.max(1, Math.min(height - 1, baseSurfaceY + Math.sin(now * 2.8 + t * Math.PI * 2) * amp))
+      if (i === 0) ctx.moveTo(x, wy)
+      else ctx.lineTo(x, wy)
+    }
+    ctx.stroke()
+
+    // 液柱内部上浮微气泡
+    if (liquidH > 18) {
+      ctx.fillStyle = '#E0F2FE'
+      ctx.globalAlpha *= 0.55
+      for (let b = 0; b < 4; b++) {
+        const progress = ((now * (0.28 + b * 0.07) + b * 0.27) % 1)
+        const bx = width * (0.2 + b * 0.2) + Math.sin(now * 2 + b) * 3
+        const by = height - 4 - progress * Math.max(6, liquidH - 8)
+        const br = 1.4 + (b % 2) * 0.8
+        ctx.beginPath()
+        ctx.arc(bx, by, br, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+    ctx.restore()
+  }
+
+  // 视窗刻度线与左侧玻璃高光条
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.1)'
+  ctx.fillRect(Math.round(width * 0.08), 2, Math.max(3, Math.round(width * 0.1)), Math.max(1, height - 4))
+  ctx.strokeStyle = 'rgba(186, 230, 253, 0.35)'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  for (const tick of [0.25, 0.5, 0.75]) {
+    const ty = Math.round(height * tick)
+    ctx.moveTo(width - 8, ty)
+    ctx.lineTo(width - 1, ty)
+  }
+  ctx.stroke()
+  ctx.restore()
+}
+
+function isoTankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, now: number, tint?: string) {
+  const { width, height } = node
+  const rx = width / 2
+  const ry = Math.min(18, Math.max(5, width * 0.22))
+  const topCapY = ry + 1
+  const bottomCapY = Math.max(topCapY + 6, height - ry - 1)
+  const usableH = bottomCapY - topCapY
+
+  ctx.save()
+  // 背部空腔底座椭圆
+  ctx.fillStyle = bar.rule.inactiveColor
+  ctx.beginPath()
+  ctx.moveTo(0, topCapY)
+  ctx.lineTo(0, bottomCapY)
+  ctx.ellipse(rx, bottomCapY, rx, ry, 0, Math.PI, 0, true)
+  ctx.lineTo(width, topCapY)
+  ctx.ellipse(rx, topCapY, rx, ry, 0, 0, Math.PI * 2)
+  ctx.fill()
+
+  const ratio = bar.active ? barRatio(bar.point, bar.sample?.value ?? null) : 0
+  if (ratio > 0) {
+    const color = tint || bar.rule.activeColor
+    const slosh = Math.sin(now * 2.4) * Math.min(2.2, usableH * 0.025)
+    const surfY = Math.max(topCapY, Math.min(bottomCapY - 2, bottomCapY - usableH * ratio + slosh))
+
+    // 2.5D 圆柱液柱主体
+    ctx.save()
+    if (typeof ctx.createLinearGradient === 'function') {
+      const grad = ctx.createLinearGradient(0, surfY, width, bottomCapY)
+      grad.addColorStop(0, '#0284C7')
+      grad.addColorStop(0.38, color)
+      grad.addColorStop(1, '#075985')
+      ctx.fillStyle = grad
+    } else {
+      ctx.fillStyle = color
+    }
+    ctx.globalAlpha *= 0.86
+    ctx.beginPath()
+    ctx.moveTo(0, surfY)
+    ctx.lineTo(0, bottomCapY)
+    ctx.ellipse(rx, bottomCapY, rx, ry, 0, Math.PI, 0, true)
+    ctx.lineTo(width, surfY)
+    ctx.closePath()
+    ctx.fill()
+
+    // 顶部椭圆液面与动态同心涟漪
+    ctx.fillStyle = '#38BDF8'
+    ctx.globalAlpha *= 0.96
+    ctx.beginPath()
+    ctx.ellipse(rx, surfY, rx, ry, 0, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.strokeStyle = '#BAE6FD'
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+
+    const rippleCycle = (now * 0.65) % 1
+    ctx.globalAlpha *= (1 - rippleCycle) * 0.75
+    ctx.strokeStyle = '#E0F2FE'
+    ctx.lineWidth = 1.1
+    ctx.beginPath()
+    ctx.ellipse(rx, surfY, rx * (0.22 + rippleCycle * 0.62), ry * (0.22 + rippleCycle * 0.62), 0, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  // 圆柱玻璃前壁反光高光条
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)'
+  ctx.fillRect(Math.round(width * 0.16), Math.round(topCapY + 4), Math.max(3, Math.round(width * 0.09)), Math.max(4, Math.round(usableH - 6)))
+  ctx.restore()
+}
+
+function progress(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, now: number, tint?: string) {
+  const { width, height } = node
+  const widget = node.userData.widget
   if (bar.quality !== 'good') {
     ctx.fillStyle = '#E2EAF3'
     ctx.fillRect(0, 0, width, height)
@@ -102,6 +274,14 @@ function progress(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, tin
       }
       ctx.stroke()
     }
+    return
+  }
+  if (widget === 'tank') {
+    tankLevel(ctx, node, bar, now, tint)
+    return
+  }
+  if (widget === 'tankIso') {
+    isoTankLevel(ctx, node, bar, now, tint)
     return
   }
   ctx.fillStyle = bar.rule.inactiveColor
@@ -314,9 +494,13 @@ export class Presentation {
   }
 
   private syncAnimatedFlag() {
-    const { flow, blink, rotate } = this.effects
+    const { flow, blink, rotate, bar } = this.effects
     const flowRunning = Boolean(flow?.active && !this.flowSuppressed)
-    this.animated = this.node.visible && Boolean(flowRunning || blink?.active || (rotate?.active && this.origin))
+    const widget = this.node.userData.widget
+    const tankRippling = Boolean(
+      bar?.active && bar.quality === 'good' && (widget === 'tank' || widget === 'tankIso')
+    )
+    this.animated = this.node.visible && Boolean(flowRunning || blink?.active || (rotate?.active && this.origin) || tankRippling)
   }
 
   setDimAlpha(alpha: number) {
@@ -393,7 +577,7 @@ export class Presentation {
     }
     if (node instanceof Img && this.tint) this.image(ctx, node, this.tint)
     else if (node instanceof Rect && bar) {
-      progress(ctx, node, bar, this.tint)
+      progress(ctx, node, bar, now, this.tint)
     } else this.drawBase(ctx)
     if (flow?.active && !this.flowSuppressed && node instanceof Line) paintFlow(ctx, node, flow.rule, now, this.direction)
     if (value && node instanceof Rect && node.userData.widget === 'trend') {

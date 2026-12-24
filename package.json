@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --test src/dxEditor/*.test.mjs src/dxEditor/history/*.test.mjs src/monitor/*.test.mjs src/monitor/bays/*.test.mjs src/nodemap/*.test.mjs scripts/*.test.mjs",
+    "test": "node --test src/dxEditor/*.test.mjs src/dxEditor/history/*.test.mjs src/monitor/*.test.mjs src/monitor/bays/*.test.mjs src/monitor/heatStation/*.test.mjs src/nodemap/*.test.mjs scripts/*.test.mjs",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
     "test:soak": "node scripts/soak-preview.mjs",

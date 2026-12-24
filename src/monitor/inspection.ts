@@ -6,7 +6,8 @@ import { SOURCE_METHOD } from './rules'
 
 const primaryEffects: Record<string, { label: string, effect: Binding['effect'] }> = {
   readout: { label: '数值框', effect: 'value' }, trend: { label: '趋势图', effect: 'value' },
-  bar: { label: '进度条', effect: 'bar' }, lamp: { label: '指示灯', effect: 'color' },
+  bar: { label: '进度条', effect: 'bar' }, tank: { label: '液位罐', effect: 'bar' },
+  tankIso: { label: '立体液位罐', effect: 'bar' }, lamp: { label: '指示灯', effect: 'color' },
   tie: { label: '母联', effect: 'color' }, breaker: { label: '断路器', effect: 'color' }
 }
 

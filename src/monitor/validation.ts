@@ -266,7 +266,9 @@ function visitObjectsWithPath(
 }
 
 const widgetTags: Record<string, string> = {
-  readout: 'Text', trend: 'Rect', bar: 'Rect', lamp: 'Ellipse', breaker: 'Img', tie: 'Img'
+  readout: 'Text', trend: 'Rect', bar: 'Rect', tank: 'Rect', tankIso: 'Rect',
+  actionOn: 'Box', actionOff: 'Box', actionToggle: 'Box',
+  lamp: 'Ellipse', breaker: 'Img', tie: 'Img'
 }
 
 export function validateBindings(

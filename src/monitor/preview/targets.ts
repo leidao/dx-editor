@@ -181,7 +181,8 @@ export class PreviewTargets {
       }
 
       const sel = this.selections.get(target)
-      const entityKey = sel?.entityId || target.uuid
+      const isActionWidget = typeof target.userData?.widget === 'string' && target.userData.widget.startsWith('action')
+      const entityKey = isActionWidget ? target.uuid : (sel?.entityId || target.uuid)
       const isLine = shape instanceof Line ? 1 : 0
       const lineWidth = shape instanceof Line ? Number(shape.style.lineWidth ?? 2) : 0
 

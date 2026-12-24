@@ -81,7 +81,8 @@ export class MonitorBoard extends Scene {
     private setLocation: (location?: MapLocation) => void,
     routing?: PartialRoutingConfig,
     private onHover?: (info?: HoverPreviewInfo) => void,
-    private onCoLocated?: (state?: CoLocatedState) => void
+    private onCoLocated?: (state?: CoLocatedState) => void,
+    private onControlAction?: (pointId: string, mode: 'on' | 'off' | 'toggle') => void
   ) {
     super({ container })
     this.controls = new OrbitControler(this, { minZoom: 0.04, maxZoom: 16, zoomSpeed: 3 })
@@ -985,6 +986,16 @@ export class MonitorBoard extends Scene {
       this.setLocation(undefined)
 
       if (this.pointed) {
+        const w = this.pointed.userData?.widget
+        if (this.onControlAction && (w === 'actionOn' || w === 'actionOff' || w === 'actionToggle')) {
+          const actionRule = ((this.pointed.userData?.bindings ?? []) as Binding[]).find(b => Boolean(b.pointId))
+          if (actionRule) {
+            this.onControlAction(
+              actionRule.pointId,
+              w === 'actionOn' ? 'on' : w === 'actionOff' ? 'off' : 'toggle'
+            )
+          }
+        }
         const sel = this.targets.selection(this.pointed)!
         this.selectEntity(sel)
         if (this.onCoLocated) {

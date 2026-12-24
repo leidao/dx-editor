@@ -34,8 +34,8 @@
     }
   }
   > main {
-    max-width: 1340px;
-    margin: clamp(38px, 10vh, 128px) auto 0;
+    max-width: 1240px;
+    margin: clamp(24px, 5vh, 64px) auto 0;
     padding: 0 32px 36px;
     h1, h2, p { margin: 0; }
     h1 { font-size: 28px; font-weight: 750; line-height: 1.35; letter-spacing: -0.02em; color: #0f172a; text-wrap: balance; }
@@ -86,9 +86,9 @@
 }
 .dx-viewer-choices {
   display: grid;
-  grid-template-columns: 1.05fr repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
-  margin-top: 26px;
+  margin-top: 22px;
   section {
     background: #ffffff;
     border-radius: 14px;
@@ -143,6 +143,12 @@
     background-color: #f8fafc;
     background-image: none;
   }
+  > img.is-scada-cover {
+    padding: 0;
+    object-fit: cover;
+    background-color: #071326;
+    background-image: none;
+  }
   > div { padding: 18px 18px 16px; display: flex; flex-direction: column; flex: 1; }
   h2 { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   h2 span {
@@ -184,7 +190,7 @@
   }
   .dx-viewer-example {
     > img { height: 110px; padding: 6px 0 0; }
-    > img.is-nodemap-cover { padding: 0; }
+    > img.is-nodemap-cover, > img.is-scada-cover { padding: 0; }
     > div { padding: 14px 18px 10px; }
     button { margin-top: 4px; padding-top: 6px; }
   }
@@ -195,7 +201,7 @@
   .dx-viewer-example {
     display: grid; grid-template-columns: 32% 1fr;
     > img { height: 100%; padding: 2px; border-bottom: 0; border-right: 1px solid #e2e8f0; }
-    > img.is-nodemap-cover { padding: 0; }
+    > img.is-nodemap-cover, > img.is-scada-cover { padding: 0; }
     > div { padding: 12px 10px 8px 14px; }
     h2 { gap: 6px; flex-wrap: wrap; }
     h2 span { font-size: 11px; padding: 1px 5px; }

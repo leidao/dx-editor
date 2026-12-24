@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 164" fill="none">
+  <rect width="320" height="164" fill="#071326"/>
+  <!-- 顶栏与标题 -->
+  <rect x="8" y="6" width="304" height="16" rx="2" fill="#0C213D" stroke="#1E4976" stroke-width="0.9"/>
+  <rect x="108" y="4" width="104" height="18" rx="2" fill="#102C52" stroke="#38BDF8" stroke-width="1.1"/>
+  <line x1="128" y1="13" x2="192" y2="13" stroke="#FB7185" stroke-width="3" stroke-linecap="round"/>
+  <!-- 左侧趋势曲线与能耗条看板 -->
+  <rect x="8" y="27" width="70" height="44" rx="2" fill="#0B1D36" stroke="#1D4B7A" stroke-width="0.9"/>
+  <polyline points="14,61 25,52 36,57 48,44 60,48 72,39" stroke="#22D3EE" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="8" y="75" width="70" height="41" rx="2" fill="#0B1D36" stroke="#1D4B7A" stroke-width="0.9"/>
+  <rect x="14" y="84" width="44" height="4" rx="2" fill="#22D3EE"/>
+  <rect x="14" y="94" width="52" height="4" rx="2" fill="#38BDF8"/>
+  <rect x="14" y="104" width="36" height="4" rx="2" fill="#FB7185"/>
+  <rect x="8" y="120" width="70" height="38" rx="2" fill="#0B1D36" stroke="#1D4B7A" stroke-width="0.9"/>
+  <polyline points="14,149 26,141 38,145 50,134 62,138 72,131" stroke="#FB7185" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- 顶部 4 台水泵控制卡与故障告警牌 -->
+  <g fill="#0D2342" stroke="#24507D" stroke-width="0.9">
+    <rect x="84" y="27" width="44" height="22" rx="2"/>
+    <rect x="132" y="27" width="44" height="22" rx="2"/>
+    <rect x="180" y="27" width="44" height="22" rx="2"/>
+    <rect x="228" y="27" width="44" height="22" rx="2"/>
+  </g>
+  <g fill="#0284C7">
+    <rect x="90" y="39" width="14" height="6" rx="1.5"/>
+    <rect x="186" y="39" width="14" height="6" rx="1.5"/>
+    <rect x="234" y="39" width="14" height="6" rx="1.5"/>
+  </g>
+  <rect x="156" y="39" width="14" height="6" rx="1.5" fill="#E11D48"/>
+  <rect x="276" y="27" width="36" height="22" rx="2" fill="#4C1D3D" stroke="#FB7185" stroke-width="1"/>
+  <!-- 双线板式换热器与一二次发光管网 -->
+  <g stroke="#0D3B66" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M88 64 H304"/><path d="M88 84 H304"/>
+    <path d="M126 64 V98 H304"/><path d="M118 84 V118 H304"/>
+    <path d="M92 134 H172 V146"/><path d="M204 146 H274 V84"/>
+  </g>
+  <g stroke="#22D3EE" stroke-width="2" stroke-dasharray="4 3" stroke-linecap="round">
+    <path d="M88 64 H304"/><path d="M88 84 H304"/>
+    <path d="M126 64 V98 H304"/><path d="M118 84 V118 H304"/>
+    <path d="M92 134 H172"/><path d="M204 146 H274 V84"/>
+  </g>
+  <!-- 1线与2线板式换热器主机 -->
+  <rect x="158" y="56" width="22" height="34" rx="2" fill="#155E75" stroke="#67E8F9" stroke-width="1.2"/>
+  <line x1="165" y1="59" x2="165" y2="87" stroke="#A5F3FC" stroke-width="1"/>
+  <line x1="172" y1="59" x2="172" y2="87" stroke="#A5F3FC" stroke-width="1"/>
+  <rect x="158" y="92" width="22" height="34" rx="2" fill="#155E75" stroke="#67E8F9" stroke-width="1.2"/>
+  <line x1="165" y1="95" x2="165" y2="123" stroke="#A5F3FC" stroke-width="1"/>
+  <line x1="172" y1="95" x2="172" y2="123" stroke="#A5F3FC" stroke-width="1"/>
+  <!-- 旋转水泵节点 -->
+  <g fill="#0B2545" stroke="#67E8F9" stroke-width="1.3">
+    <circle cx="232" cy="84" r="7.5"/>
+    <circle cx="232" cy="118" r="7.5"/>
+    <circle cx="244" cy="146" r="6.8"/>
+  </g>
+  <g fill="#22D3EE">
+    <circle cx="232" cy="84" r="2.8"/>
+    <circle cx="232" cy="118" r="2.8"/>
+    <circle cx="244" cy="146" r="2.5"/>
+  </g>
+  <!-- 掘金同款透明视窗动态波浪液位罐 + 集水池 -->
+  <rect x="172" y="130" width="32" height="27" rx="3" fill="#091D36" stroke="#67E8F9" stroke-width="1.3"/>
+  <path d="M173 142 Q181 139 188 142 T203 142 V156 H173 Z" fill="#22D3EE" fill-opacity="0.85"/>
+  <rect x="280" y="138" width="30" height="19" rx="2" fill="#091D36" stroke="#38BDF8" stroke-width="1.1"/>
+  <rect x="281" y="147" width="28" height="9" fill="#0EA5E9" fill-opacity="0.8"/>
+</svg>

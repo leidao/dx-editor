@@ -9,6 +9,7 @@ import stationDiagram from './station.svg'
 import renewableDiagram from './renewable.svg'
 import chengjiangDiagram from './chengjiang.svg'
 import nodemapDiagram from './nodemap.svg'
+import heatstationDiagram from './heatstation.svg'
 import './viewer.scss'
 
 export default function Viewer() {
@@ -51,15 +52,30 @@ export default function Viewer() {
     }
   }
 
+  async function openHeatStation() {
+    setError(null)
+    setLoading(true)
+    try {
+      const { heatStationDrawing } = await import('../heatStation/drawing')
+      setDrawing(heatStationDrawing())
+    } catch (cause) {
+      const detail = extractImportDiagnostics(cause)
+      setError({ ...detail, summary: '无法打开智慧换热站示例，' + detail.summary })
+    } finally {
+      setLoading(false)
+    }
+  }
+
   // A single bookmark for the built-in, local-only case. Never read a URL
   // or an arbitrary project name from the fragment.
   useEffect(() => {
     if (window.location.hash === '#chengjiang') void openExample(true)
     else if (window.location.hash === '#nodemap') void openNodeMap()
+    else if (window.location.hash === '#heatstation') void openHeatStation()
   }, [])
 
   function back() {
-    if (window.location.hash === '#chengjiang' || window.location.hash === '#nodemap') {
+    if (window.location.hash === '#chengjiang' || window.location.hash === '#nodemap' || window.location.hash === '#heatstation') {
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
     }
     setDrawing(undefined)
@@ -157,6 +173,22 @@ export default function Viewer() {
               <p>燃机 / 换流站 / 跨江通道 · 一度拓扑与检索</p>
               <button type="button" disabled={loading} onClick={() => void openNodeMap()}>
                 运行节点地图示例 <ArrowRightOutlined aria-hidden />
+              </button>
+            </div>
+          </section>
+          <section className="dx-viewer-example">
+            <img
+              className="is-scada-cover"
+              alt="双线板式换热器、四泵直点控制与透明视窗动态波浪液位组态大屏"
+              src={heatstationDiagram}
+              width={320}
+              height={164}
+            />
+            <div>
+              <h2>长洲智慧换热站 <span>2D / 2.5D</span></h2>
+              <p>泵阀画布直控 · 旋转叶轮 · 波浪液位与趋势</p>
+              <button type="button" disabled={loading} onClick={() => void openHeatStation()}>
+                运行换热站示例 <ArrowRightOutlined aria-hidden />
               </button>
             </div>
           </section>
