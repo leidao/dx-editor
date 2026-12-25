@@ -47,11 +47,17 @@
   &:hover { color: var(--primary); }
 }
 .dx-actions {
-  margin-left: auto; gap: 8px;
+  margin-left: auto; flex: none; gap: 8px;
   .ant-btn {
     font-size: 13px; font-weight: 500; padding-inline: 13px; height: 34px; border-radius: 7px;
     border-color: var(--line-strong); color: var(--ink-secondary);
     &:not(.ant-btn-primary):hover { border-color: #93c5fd; color: var(--primary); background: #f8fafc; }
+  }
+  a.dx-github-btn {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+    .dx-star-icon { color: #f59e0b; font-size: 12px; margin-left: 3px; }
   }
 }
 .dx-actions .ant-btn-primary {
@@ -182,7 +188,7 @@
 }
 @media (max-width: 990px) {
   .dx-header { gap: 10px; }
-  .dx-menu { overflow-x: auto; scrollbar-width: none; }
+  .dx-menu { min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .dx-project-title { font-size: 13px; }
   .dx-actions .ant-btn:not(.ant-btn-primary) > span:not(.ant-btn-icon) { display: none; }
   .dx-tools-edit { display: none; }
@@ -217,7 +223,10 @@
   .dx-toolbar { padding-inline: 6px; }
   .dx-tool-cluster:not(.dx-tools-drawing) { padding-right: 3px; &::before { margin-right: 3px; } }
   .dx-tool-zoom::after { display: none; }
-  .dx-actions { gap: 4px; }
+  .dx-actions {
+    gap: 4px;
+    .ant-btn:not(.ant-btn-primary) { padding-inline: 7px; }
+  }
   .dx-workbench { grid-template-rows: 50px 82px minmax(0,1fr) 27px; }
 }
 @media (max-width: 345px) {

@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useS
 import { Button, App as AntApp, Tooltip } from 'antd'
 import {
   AppstoreOutlined, CheckCircleOutlined, ControlOutlined, DatabaseOutlined,
-  ExclamationCircleOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
-  PlayCircleFilled, SaveOutlined
+  ExclamationCircleOutlined, GithubOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
+  PlayCircleFilled, SaveOutlined, StarFilled
 } from '@ant-design/icons'
 import { OrbitEvent, Rect } from '@/dxCanvas'
 import TableDialog, { type TableRequest } from '@/dxEditor/components/TableDialog'
@@ -19,7 +19,7 @@ import MenuBar from '@/dxEditor/components/toolbar/components/menuBar'
 import ToolBar from '@/dxEditor/components/toolbar'
 import { inspectDrawing, type Inspection } from '@/monitor/inspection'
 import { normalizeDocument } from '@/monitor/document'
-import type { Binding, Drawing } from '@/monitor/model'
+import { GITHUB_REPO_URL, type Binding, type Drawing } from '@/monitor/model'
 import { insertWidget } from '@/monitor/widgets'
 import DataManager, { type ManagerTab } from '@/monitor/manager'
 import BayDialog from '@/monitor/bays/BayDialog'
@@ -277,6 +277,18 @@ export default function App() {
           <span>{project?.name}</span>{dirty && <i aria-label="未保存" title="有未保存的修改" />}
         </button>
         <div className="dx-actions">
+          <Tooltip title="前往 GitHub 查看源码并点 Star">
+            <Button
+              className="dx-github-btn"
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="前往 GitHub 仓库点 Star"
+              icon={<GithubOutlined />}
+            >
+              Star <StarFilled className="dx-star-icon" aria-hidden />
+            </Button>
+          </Tooltip>
           <Button aria-label="数据管理" icon={<DatabaseOutlined />} onClick={() => manage('entities')}>数据管理</Button>
           <Button aria-label="保存工程" icon={<SaveOutlined />}
             onClick={() => editor?.dispatchEvent(EditorEvent.SAVE, new EditorEvent('save'))}>保存</Button>

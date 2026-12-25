@@ -4,6 +4,7 @@ export const SCHEMA_VERSION = 2
 export const DEFAULT_BACKGROUND = '#F6F9FD'
 export const MAX_FILE_BYTES = 16 * 1024 * 1024
 export const MAX_DRAWING_NUMBER = 1_000_000_000
+export const GITHUB_REPO_URL = 'https://github.com/leidao/dx-editor'
 
 export type Scalar = number | boolean | string
 export type RoutingSettings = {

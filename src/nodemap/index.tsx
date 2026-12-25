@@ -11,17 +11,20 @@ import {
   FolderOpenOutlined,
   FullscreenExitOutlined,
   FullscreenOutlined,
+  GithubOutlined,
   GoldOutlined,
   MinusOutlined,
   OrderedListOutlined,
   PauseOutlined,
   PlusOutlined,
   SearchOutlined,
+  StarFilled,
   SwapOutlined
 } from '@ant-design/icons'
 import { App as AntApp } from 'antd'
 import FileSaver from 'file-saver'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { GITHUB_REPO_URL } from '@/monitor/model'
 import { loadGridDatasetFromFile, loadInitialGridDataset } from './dataLoader'
 import { buildSyntheticGridPayload } from './demoData'
 import { NodeMapBoard, type HoverSnapshot } from './NodeMapBoard'
@@ -662,6 +665,20 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
             <OrderedListOutlined />
             <span>全网榜单</span>
           </button>
+
+          <span className="dx-nm-sep" />
+          <a
+            className="dx-nm-github"
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="前往 GitHub 仓库点 Star"
+            title="前往 GitHub 查看源码并点 Star"
+          >
+            <GithubOutlined aria-hidden />
+            <StarFilled className="dx-nm-star" aria-hidden />
+            <span>Star</span>
+          </a>
 
           <div ref={moreWrapRef} className="dx-nm-more-wrap">
             <button type="button" aria-label="更多操作" title="导出与工具" onClick={() => setMoreOpen(v => !v)}>

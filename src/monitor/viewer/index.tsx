@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertOutlined, ArrowRightOutlined, FileAddOutlined, SafetyOutlined } from '@ant-design/icons'
+import { AlertOutlined, ArrowRightOutlined, FileAddOutlined, GithubOutlined, SafetyOutlined, StarFilled } from '@ant-design/icons'
 import { extractImportDiagnostics, readDrawingFile, type ImportProblemDetail } from '../openFile'
 import { ImportDiagnosticsList } from '../ImportErrorPanel'
 import { stationExample } from '../example'
-import type { Drawing } from '../model'
+import { GITHUB_REPO_URL, type Drawing } from '../model'
 import Preview from '../preview'
 import stationDiagram from './station.svg'
 import renewableDiagram from './renewable.svg'
@@ -111,7 +111,19 @@ export default function Viewer() {
       <header>
         <img src={import.meta.env.BASE_URL + 'dx.svg'} alt="" width="32" height="32" />
         <strong>DX 运行查看器</strong>
-        <span>只读模式</span>
+        <span className="dx-viewer-badge">只读模式</span>
+        <a
+          className="dx-viewer-github"
+          href={GITHUB_REPO_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="前往 GitHub 仓库点 Star"
+          title="前往 GitHub 查看源码并点 Star"
+        >
+          <GithubOutlined aria-hidden />
+          <span className="dx-viewer-github-label">GitHub</span>
+          <span className="dx-viewer-github-star"><StarFilled aria-hidden />Star</span>
+        </a>
       </header>
       <main>
         <h1>选择运行工程</h1>

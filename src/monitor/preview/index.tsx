@@ -1,8 +1,8 @@
 import { occupiedKey } from '@/dxEditor/keybord/focus'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, ExpandOutlined, LockOutlined,
-  MinusOutlined, PauseOutlined, PlusOutlined, RightOutlined, LeftOutlined, SearchOutlined, UnlockOutlined
+  ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, ExpandOutlined, GithubOutlined, LockOutlined,
+  MinusOutlined, PauseOutlined, PlusOutlined, RightOutlined, LeftOutlined, SearchOutlined, StarFilled, UnlockOutlined
 } from '@ant-design/icons'
 import { App as AntApp } from 'antd'
 import { usePanel } from '@/usePanel'
@@ -17,7 +17,7 @@ import {
 } from '@/nodemap/dxDrawingCase'
 import { buildGridNodeMap25DDrawing } from '@/nodemap/iso25d'
 import type { TideRegimeKey } from '@/nodemap/types'
-import type { Drawing } from '../model'
+import { GITHUB_REPO_URL, type Drawing } from '../model'
 import { visitObjects } from '../validation'
 import { MonitorRuntime } from '../runtime'
 import { isChengjiang, sampler } from '../chengjiang/plant'
@@ -520,6 +520,18 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           <BellOutlined />{alarms.length} 告警
         </button>
         <RecordExport project={project} runtime={runtime} />
+        <a
+          className="dx-run-github"
+          href={GITHUB_REPO_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="前往 GitHub 仓库点 Star"
+          title="前往 GitHub 查看源码并点 Star"
+        >
+          <GithubOutlined aria-hidden />
+          <StarFilled className="dx-star-icon" aria-hidden />
+          <span>Star</span>
+        </a>
         <Clock />
       </div>
     </header>

@@ -455,7 +455,8 @@
   backdrop-filter: blur(14px);
   box-shadow: var(--nm-shadow);
 
-  button {
+  button,
+  a.dx-nm-github {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -468,7 +469,13 @@
     background: transparent;
     color: var(--nm-text);
     font: 600 12.5px/1 inherit;
+    text-decoration: none;
     cursor: pointer;
+
+    .dx-nm-star {
+      color: #f59e0b;
+      font-size: 11.5px;
+    }
 
     &:hover,
     &.is-active {
@@ -1012,5 +1019,12 @@
     bottom: 66px;
     width: auto;
     max-height: 48vh;
+  }
+}
+
+@media (max-width: 640px) {
+  .dx-nm-tool-cluster a.dx-nm-github > span:not(.anticon),
+  .dx-nm-tool-cluster a.dx-nm-github .dx-nm-star {
+    display: none;
   }
 }
