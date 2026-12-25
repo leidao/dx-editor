@@ -47,7 +47,6 @@ function isDarkHex(color?: string): boolean {
  * history, storage or editing controls. */
 export class MonitorBoard extends Scene {
   private controls: OrbitControler
-  private fitGraph: Pick<Object2D, 'bounds'>[]
   private area?: Pick<Object2D, 'bounds'>[]
   private effects: Presentation[] = []
   private targets: PreviewTargets
@@ -121,11 +120,10 @@ export class MonitorBoard extends Scene {
     this.installSvgRasterCache()
     this.effects = Presentation.install(this, points, routing ?? drawing.project.routing)
     this.targets = new PreviewTargets(this, drawing)
-    this.fitGraph = [...this.children, { bounds: Presentation.rotationBounds(this.effects) }]
     this.refreshContentBounds()
     const reframe = () => {
       this.syncGridCameraLimits()
-      if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.fitGraph, this.fitPadding, 2.5)
+      if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.activeFitGraph, this.fitPadding, 2.5)
       else if (this.pinned && this.pointed) {
         const bounds = visibleBounds(this.pointed)
         if (bounds) this.centerOn(bounds)
@@ -238,7 +236,7 @@ export class MonitorBoard extends Scene {
 
     this.refreshContentBounds()
     this.syncGridCameraLimits()
-    if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.fitGraph, this.fitPadding, 2.5)
+    if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.activeFitGraph, this.fitPadding, 2.5)
     if (this.boundsLimitEnabled) this.clampGridCamera()
 
     this.syncFlowSuppression()
@@ -304,12 +302,26 @@ export class MonitorBoard extends Scene {
     })
   }
 
+  /** 动态提取当前可见图层与可见旋转动效扫掠范围，彻底排除 visible===false 的隐藏图层拉偏全图视野 */
+  private get activeFitGraph(): Pick<Object2D, 'bounds'>[] {
+    const items: Pick<Object2D, 'bounds'>[] = []
+    for (const child of this.children) {
+      const b = visibleBounds(child)
+      if (b) items.push({ bounds: b })
+    }
+    const visibleEffects = this.effects.filter(eff => shown(eff.node))
+    if (visibleEffects.length) {
+      items.push({ bounds: Presentation.rotationBounds(visibleEffects) })
+    }
+    return items
+  }
+
   /** 自动提取当前预览图纸的有效世界包围盒，供全局缩放倍率上下限与防拖出视口限位使用 */
   private refreshContentBounds() {
-    const bgFrame =
-      this.getObjectById('nm-bg-frame') ??
-      this.getObjectById('scada-stage-bg') ??
-      this.getObjectById('cj-25d-stage-bg')
+    const candidates = ['nm-bg-frame', 'scada-stage-bg', 'cj-25d-stage-bg']
+    const bgFrame = candidates
+      .map(id => this.getObjectById(id))
+      .find(node => Boolean(node && shown(node)))
     if (bgFrame && Number.isFinite(bgFrame.bounds.minX) && Number.isFinite(bgFrame.bounds.maxX)) {
       this.gridWorldBounds = {
         minX: bgFrame.bounds.minX,
@@ -320,7 +332,7 @@ export class MonitorBoard extends Scene {
       return
     }
     const box = new Bounds()
-    for (const item of this.fitGraph) box.include(item.bounds)
+    for (const item of this.activeFitGraph) box.include(item.bounds)
     if (Number.isFinite(box.minX) && Number.isFinite(box.maxX)) {
       this.gridWorldBounds = { minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY }
     }
@@ -827,11 +839,12 @@ export class MonitorBoard extends Scene {
     this.area = undefined
     this.fitToWindow = true
     this.clearFocus()
+    const fitTargets = this.activeFitGraph
     if (smooth) {
-      this.flyBoundsList(this.fitGraph)
+      this.flyBoundsList(fitTargets)
       return
     }
-    this.controls.zoomGraph(this.fitGraph, this.fitPadding, 2.5)
+    this.controls.zoomGraph(fitTargets, this.fitPadding, 2.5)
     if (this.gridMode) this.updateLabelLod()
     this.render()
   }

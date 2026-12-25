@@ -89,11 +89,12 @@ const Layer: React.FC<Props> = ({ editor: editorProp, focus, onLocate, onClear }
   const change = (obj: Object2D, attr: 'visible' | 'locked' | 'hittable') => {
     if (!editor) return
     obj[attr] = !obj[attr]
-    if (!obj.visible || obj.locked) {
+    if (!obj.visible || obj.locked || !obj.hittable) {
       const selection = editor.selector.list
       const remaining = selection.filter(canSelect)
       if (remaining.length !== selection.length) editor.selector.select(...remaining)
     }
+    editor.pruneHiddenOverlays?.()
     editor.render()
     editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: obj }))
   }

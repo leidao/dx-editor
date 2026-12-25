@@ -1,5 +1,6 @@
 import { Bounds, Rect, Vector2 } from "@/dxCanvas";
 import { EditorView } from "..";
+import { getEditingTextUuid, visibleBounds } from "../visibility";
 
 export class SelectArea {
   fillArea = new Rect({
@@ -27,9 +28,11 @@ export class SelectArea {
     this.strokeArea.setRect(x, y)
     this.bounds.min = this.editor.sky.getWorldByPage(this.fillArea.bounds.minX,this.fillArea.bounds.minY)
     this.bounds.max= this.editor.sky.getWorldByPage(this.fillArea.bounds.maxX,this.fillArea.bounds.maxY)
+    const editingUuid = getEditingTextUuid(this.editor)
     const oldList = this.editor.selector.leafList.clone()
     this.editor.tree.children.forEach(item => {
-      const flag = this.bounds.hit(item.bounds)
+      const itemBounds = visibleBounds(item, this.editor.tree, editingUuid)
+      const flag = Boolean(itemBounds && this.bounds.hit(itemBounds))
       if (flag) {
         this.editor.selector.addItem(item)
       } else {

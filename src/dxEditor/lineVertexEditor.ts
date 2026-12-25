@@ -1,10 +1,11 @@
-import { Line, OrbitEvent, Vector2 } from '@/dxCanvas'
+import { Line, OrbitEvent, Vector2, type Object2D } from '@/dxCanvas'
 import { MAX_CURVE_KNOTS } from '@/dxCanvas/objects/drawingPath'
 import { WireSnapMarker } from './selector/selectionLayer'
 import { DragEvent, EditorEvent, PointerEvent } from './event'
 import type { EditorView } from './index'
 import globalConfig from './config'
 import { getClosestTimesVal } from './utils'
+import { isVisibleInTree } from './visibility'
 import {
   findWirePort,
   getLineRole,
@@ -38,8 +39,14 @@ export default class LineVertexEditor {
   }
 
   get selectedLine(): Line | null {
-    const { selector } = this.editor
-    return selector.hittable !== false && selector.single && selector.element instanceof Line ? selector.element : null
+    const { selector, tree } = this.editor
+    if (selector.hittable === false || !selector.single || !(selector.element instanceof Line)) return null
+    const line = selector.element
+    if (!isVisibleInTree(line, tree)) return null
+    for (let cur: Object2D | undefined = line; cur && cur !== tree; cur = cur.parent) {
+      if (cur.locked || !cur.hittable) return null
+    }
+    return line
   }
 
   private onSelectionChange = () => {
@@ -248,6 +255,10 @@ export default class LineVertexEditor {
 
   private onDrag = (event: DragEvent) => {
     if (!this.pending) return
+    if (!isVisibleInTree(this.pending.line, this.editor.tree)) {
+      this.cancel()
+      return
+    }
     const origin = event.origin as globalThis.PointerEvent
     const rawWorld = this.editor.tree.getWorldByClient(origin.clientX, origin.clientY)
     const { line, index } = this.pending

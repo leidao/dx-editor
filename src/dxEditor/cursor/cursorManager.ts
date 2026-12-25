@@ -19,6 +19,8 @@ export type ICursor =
   | 'grab'
   | 'grabbing'
   | 'move'
+  | 'ew-resize'
+  | 'ns-resize'
   | 'nesw-resize'
   | 'nwse-resize'
   | 'pointer'

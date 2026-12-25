@@ -13,8 +13,9 @@ import globalConfig from './config'
 import { getClosestTimesVal } from './utils'
 import { createSymbol } from './symbol'
 import { designChildren, hasRoom, pendingShape, snapshotChildren } from './design'
-import { OrbitEvent, OrbitControler, Camera, Scene, IObject, Group, Text, Object2D } from '@/dxCanvas'
+import { OrbitEvent, OrbitControler, Camera, Scene, IObject, Group, Text, Object2D, type FitPadding } from '@/dxCanvas'
 import { Ruler, Grid, Guideline } from './objects'
+import { getEditingTextUuid, isVisibleInTree, visibleBounds } from './visibility'
 import { EventDispatcher, IPointerEvent } from '@/dxCanvas/event'
 import Selector from './selector'
 import { LocateHighlightLayer } from './selector/locateHighlightLayer'
@@ -637,10 +638,108 @@ export class EditorView extends EventDispatcher {
     this.locateHighlight?.highlight(target, durationMs)
   }
 
-  focusObject(target: Object2D, options?: { select?: boolean; highlight?: boolean }) {
+  /**
+   * 清理已变为隐藏/锁定/禁选状态的选区、悬停预览、缩放手势与脉冲定位高亮，
+   * 确保隐藏图元或其父级组合后 sky 覆盖层零幽灵残留。
+   */
+  pruneHiddenOverlays() {
+    const editingUuid = getEditingTextUuid(this)
+    if (this.selector?.hoverTarget && !isVisibleInTree(this.selector.hoverTarget, this.tree, editingUuid)) {
+      this.selector.hoverTarget = null
+    }
+    const activeLocate = this.locateHighlight?.activeTarget
+    if (activeLocate && (!activeLocate.parent || !isVisibleInTree(activeLocate, this.tree, editingUuid))) {
+      this.locateHighlight.clear()
+    }
+    if (this.resizing && !isVisibleInTree(this.resizing.gesture.shape, this.tree, editingUuid)) {
+      this.cancelResize()
+    }
+    const currentSelection = this.selector?.list ?? []
+    if (currentSelection.length) {
+      const visibleSelection = currentSelection.filter(item => {
+        if (!isVisibleInTree(item, this.tree, editingUuid)) return false
+        for (let cur: Object2D | undefined = item; cur && cur !== this.tree; cur = cur.parent) {
+          if (cur.locked || !cur.hittable) return false
+        }
+        return true
+      })
+      if (visibleSelection.length !== currentSelection.length) {
+        this.selector.select(...visibleSelection)
+      }
+    }
+    this.sky?.render()
+  }
+
+  /**
+   * 计算扣除 20px 标尺（最小安全净距保底 20+28=48px）与窄屏悬浮侧栏（<=990px 右栏 284px、<=820px 左栏 213px）
+   * 遮挡后的四边非对称 FitView 内边距。
+   */
+  getViewportFitPadding(
+    base = 48,
+    overrides?: { leftOverlay?: number; rightOverlay?: number }
+  ): Exclude<FitPadding, number> {
+    const safeBase = Number.isFinite(base) ? Math.max(0, base) : 48
+    const rulerThickness = 20
+    const rulerMinClearance = 28
+    const rulerVisible = Boolean(this.ruler?.visible)
+
+    let measuredLeft = 0
+    let measuredRight = 0
+    const dom = this.domElement
+    const workArea = dom && typeof dom.closest === 'function' ? dom.closest('.dx-work-area') : null
+    if (workArea && typeof dom.getBoundingClientRect === 'function' && typeof getComputedStyle === 'function') {
+      const stageRect = dom.getBoundingClientRect()
+      const leftSide = workArea.querySelector<HTMLElement>('.dx-library-side')
+      if (leftSide && !leftSide.hidden) {
+        const style = getComputedStyle(leftSide)
+        if (style.display !== 'none' && style.position === 'absolute') {
+          const rect = typeof leftSide.getBoundingClientRect === 'function' ? leftSide.getBoundingClientRect() : null
+          measuredLeft = rect && rect.width > 0
+            ? Math.max(0, rect.right - stageRect.left)
+            : Math.max(0, leftSide.offsetWidth || 0)
+        }
+      }
+      const rightSide = workArea.querySelector<HTMLElement>('.dx-property-side')
+      if (rightSide && !rightSide.hidden) {
+        const style = getComputedStyle(rightSide)
+        if (style.display !== 'none' && style.position === 'absolute') {
+          const rect = typeof rightSide.getBoundingClientRect === 'function' ? rightSide.getBoundingClientRect() : null
+          measuredRight = rect && rect.width > 0
+            ? Math.max(0, stageRect.right - rect.left)
+            : Math.max(0, rightSide.offsetWidth || 0)
+        }
+      }
+    }
+
+    const leftOverlay = Math.max(0, overrides?.leftOverlay ?? measuredLeft)
+    const rightOverlay = Math.max(0, overrides?.rightOverlay ?? measuredRight)
+    const minWithRuler = Math.max(safeBase, rulerThickness + rulerMinClearance)
+
+    const top = rulerVisible ? minWithRuler : safeBase
+    const left = leftOverlay > 0
+      ? Math.max(rulerVisible ? rulerThickness : 0, leftOverlay) + safeBase
+      : rulerVisible
+        ? minWithRuler
+        : safeBase
+    const right = rightOverlay > 0 ? rightOverlay + safeBase : safeBase
+    const bottom = safeBase
+
+    return { top, right, bottom, left }
+  }
+
+  focusObject(
+    target: Object2D,
+    options?: {
+      select?: boolean
+      highlight?: boolean
+      paddingOverrides?: { leftOverlay?: number; rightOverlay?: number }
+    }
+  ) {
     if (options?.select !== false) this.selector.select(target)
     this.fitToWindow = false
-    this.orbitControler.zoomGraph([target], 48, 1.6)
+    const b = visibleBounds(target, this.tree, getEditingTextUuid(this))
+    const fitTargets = b ? [{ bounds: b }] : [target]
+    this.orbitControler.zoomGraph(fitTargets, this.getViewportFitPadding(48, options?.paddingOverrides), 1.6)
     this.render()
     if (options?.highlight !== false) this.locateHighlight?.highlight(target)
   }

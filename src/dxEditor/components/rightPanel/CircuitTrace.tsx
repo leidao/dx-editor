@@ -54,7 +54,8 @@ function Result({ trace, editor }: { trace: CircuitTrace, editor: EditorView }) 
   const fit = () => {
     const nodes = new Set<Object2D>([...trace.wires,...trace.busbars,...trace.ports.map(pin=>pin.target)])
     editor.fitToWindow = false
-    editor.orbitControler.zoomGraph([...nodes].filter(node => traceSurface(node,tree) === 'world'),44,1.8)
+    const padding = editor.getViewportFitPadding?.(44) ?? 44
+    editor.orbitControler.zoomGraph([...nodes].filter(node => traceSurface(node,tree) === 'world'),padding,1.8)
     editor.render()
   }
 

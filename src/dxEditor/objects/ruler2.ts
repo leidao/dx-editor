@@ -8,8 +8,9 @@
 import globalConfig from '../config'
 import { getClosestTimesVal, getStepByZoom } from '../utils';
 import { EditorView } from '..';
-import { degToRad, Group, Line, OrbitEvent, Rect, Text } from '@/dxCanvas';
+import { Bounds, degToRad, Group, Line, OrbitEvent, Rect, Text } from '@/dxCanvas';
 import { EditorEvent } from '../event';
+import { collectVisibleBoundsNodes, getEditingTextUuid } from '../visibility';
 
 export class Ruler {
   name = '标尺'
@@ -181,10 +182,14 @@ export class Ruler {
   }
   /** 选中图形的遮罩 */
   drawMask() {
-    const target = this.editor.selector.element
-    if (!target) return
+    const list = this.editor.selector.list
+    if (!list.length) return
+    const visibleNodes = collectVisibleBoundsNodes(list, this.editor.tree, getEditingTextUuid(this.editor))
+    if (!visibleNodes.length) return
+    const span = new Bounds()
+    for (const item of visibleNodes) span.include(item.bounds)
     // A single span on each ruler describes the whole selection.
-    const { minX, minY, width, height } = target.bounds
+    const { minX, minY, width, height } = span
     const { x, y } = this.editor.sky.getPageByWorld(minX, minY)
     const size = this.editor.sky.getPageLenByWorld(width, height)
     if (![x, y, size.x, size.y].every(Number.isFinite)) return

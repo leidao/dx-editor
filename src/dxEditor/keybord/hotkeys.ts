@@ -9,10 +9,11 @@ import { applyPose, translateWorld } from '../transform'
 import { transformedPose, worldPose, type Pose } from '../affine'
 import { assertEditGeometry } from '@/monitor/document'
 import { designChildren, pendingShape, snapshotChildren } from '../design'
-import { Group, Img, type Object2D } from '@/dxCanvas'
+import { Bounds, Group, Img, type Object2D } from '@/dxCanvas'
 import { EditorView } from "@/dxEditor";
 import { EditorEvent } from "../event";
 import { healDeletedJunctions } from '../junction';
+import { collectVisibleBoundsNodes, getEditingTextUuid, isVisibleInTree, visibleBounds } from '../visibility';
 import { remapWireConnections, syncWireConnections } from '../wireConnections';
 import { renderEditorTree } from '../wireTopology';
 
@@ -24,13 +25,18 @@ export default class Hotkeys {
     if (this.editor.selector.editing) this.editor.selector.closeInnerEditor()
   }
 
+  private visibleSelection() {
+    const editingUuid = getEditingTextUuid(this.editor)
+    return this.editor.selector.list.filter(item => isVisibleInTree(item, this.editor.tree, editingUuid))
+  }
+
   /** Keep painter order regardless of selection order. A selected group already
    * contains its descendants, so visiting it completes the whole branch. */
   private selectedRoots() {
     this.finishText()
     const preview = pendingShape(this.editor)
-    const list = this.editor.selector.list.filter(item => item !== preview)
-    if (list.length < 2) return list
+    const list = this.visibleSelection().filter(item => item !== preview)
+    if (list.length < 2 || typeof this.editor.tree?.children?.length !== 'number') return list
     const selected = new Set(list)
     const roots: Object2D[] = []
     const collect = (group: Group) => {
@@ -128,11 +134,13 @@ export default class Hotkeys {
   }
   /** 适应画布 */
   showAll = () => {
-    // 画布中没有图形则不做任何操作
-    const list = this.editor.tree.children
-    if (list.length > 0) {
+    const editingUuid = getEditingTextUuid(this.editor)
+    const raw = designChildren(this.editor) ?? []
+    const visibleList = collectVisibleBoundsNodes(raw, this.editor.tree, editingUuid)
+    if (visibleList.length > 0) {
       this.editor.fitToWindow = true
-      this.editor.orbitControler.zoomGraph(list, 48, 2)
+      const padding = this.editor.getViewportFitPadding?.() ?? 48
+      this.editor.orbitControler.zoomGraph(visibleList, padding, 2)
     }
     this.editor.selector.hoverTarget = null
     this.editor.tree.render()
@@ -140,10 +148,15 @@ export default class Hotkeys {
   /** 适应选中图形 */
   showSelectGraph = () => {
     // 没有选中图形则自适应画布，画布中没有图形则不做任何操作
-    const list = this.editor.selector.list
-    if (list.length === 0) return this.showAll()
+    const rawList = this.editor.selector.list
+    if (rawList.length === 0) return this.showAll()
+    const editingUuid = getEditingTextUuid(this.editor)
+    const visibleList = collectVisibleBoundsNodes(rawList, this.editor.tree, editingUuid)
     this.editor.fitToWindow = false
-    this.editor.orbitControler.zoomGraph(list, 48, 2)
+    if (visibleList.length > 0) {
+      const padding = this.editor.getViewportFitPadding?.() ?? 48
+      this.editor.orbitControler.zoomGraph(visibleList, padding, 2)
+    }
     this.editor.selector.hoverTarget = null
     this.editor.tree.render()
   }
@@ -163,7 +176,7 @@ export default class Hotkeys {
   /** 旋转 */
   private transformEach(change: { rotate: number } | { flip: 'x' | 'y' }) {
     this.finishText()
-    const list = this.editor.selector.list
+    const list = this.visibleSelection()
     if (!list.length) return
     let poses: Pose[]
     try {
@@ -192,11 +205,16 @@ export default class Hotkeys {
     this.editor.ruler.visible = !this.editor.ruler.visible
   }
   private align(axis: 'x' | 'y', anchor: 'minX' | 'maxX' | 'x' | 'minY' | 'maxY' | 'y') {
-    const list = this.editor.selector.list
-    if (list.length < 2) return
-    const target = this.editor.selector.element.bounds[anchor]
-    for (const item of list) {
-      const distance = target - item.bounds[anchor]
+    const editingUuid = getEditingTextUuid(this.editor)
+    const entries = this.visibleSelection()
+      .map(item => ({ item, bounds: visibleBounds(item, this.editor.tree, editingUuid) }))
+      .filter((entry): entry is { item: Object2D; bounds: Bounds } => Boolean(entry.bounds))
+    if (entries.length < 2) return
+    const union = new Bounds()
+    for (const entry of entries) union.include(entry.bounds)
+    const target = union[anchor]
+    for (const { item, bounds } of entries) {
+      const distance = target - bounds[anchor]
       translateWorld(item, axis === 'x' ? distance : 0, axis === 'y' ? distance : 0)
     }
     this.commit()
@@ -210,20 +228,25 @@ export default class Hotkeys {
   horizontalCenter = () => this.align('y', 'y')
 
   private distribute(axis: 'x' | 'y') {
-    const list = this.editor.selector.list.filter(item => Number.isFinite(item.bounds[axis]))
-    if (list.length < 3) return
+    const editingUuid = getEditingTextUuid(this.editor)
+    const entries = this.visibleSelection()
+      .map(item => ({ item, bounds: visibleBounds(item, this.editor.tree, editingUuid) }))
+      .filter((entry): entry is { item: Object2D; bounds: Bounds } =>
+        Boolean(entry.bounds && Number.isFinite(entry.bounds[axis]))
+      )
+    if (entries.length < 3) return
     const size = axis === 'x' ? 'width' : 'height'
     const start = axis === 'x' ? 'minX' : 'minY'
     const end = axis === 'x' ? 'maxX' : 'maxY'
-    const sorted = list.slice().sort((a, b) => a.bounds[axis] - b.bounds[axis])
-    const used = sorted.reduce((sum, item) => sum + item.bounds[size], 0)
+    const sorted = entries.slice().sort((a, b) => a.bounds[axis] - b.bounds[axis])
+    const used = sorted.reduce((sum, entry) => sum + entry.bounds[size], 0)
     const origin = sorted[0].bounds[start]
     const gap = (sorted[sorted.length - 1].bounds[end] - origin - used) / (sorted.length - 1)
     let edge = origin
-    for (const item of sorted.slice(0, -1)) {
-      const delta = edge - item.bounds[start]
+    for (const { item, bounds } of sorted.slice(0, -1)) {
+      const delta = edge - bounds[start]
       translateWorld(item, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
-      edge += item.bounds[size] + gap
+      edge += bounds[size] + gap
     }
     this.commit()
   }

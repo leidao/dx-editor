@@ -27,6 +27,13 @@ type Option = {
   maxZoom?: number
 }
 
+export type FitPadding = number | {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
 const bounds = new Bounds()
 
 /* 相机轨道控制 */
@@ -114,7 +121,7 @@ export class OrbitControler extends EventDispatcher {
     const scale = Math.pow(0.95, zoomSpeed)
     this.zoom(scale, origin, event)
   }
-  zoomGraph(graph: Pick<Object2D, 'bounds'>[], padding = 0, fitLimit = this.maxZoom) {
+  zoomGraph(graph: Pick<Object2D, 'bounds'>[], padding: FitPadding = 0, fitLimit = this.maxZoom) {
     if (graph.length === 0) return
     const { camera, scene } = this
     // 计算图形的包围盒
@@ -127,10 +134,46 @@ export class OrbitControler extends EventDispatcher {
     const { viewportWidth, viewportHeight } = scene.viewPort
 
     // 计算缩放比例，保持纵横比
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return
+    if (!Number.isFinite(x) || !Number.isFinite(y) || viewportWidth <= 0 || viewportHeight <= 0) return
+
+    const isObjectPadding = typeof padding !== 'number'
+    let top = 0
+    let right = 0
+    let bottom = 0
+    let left = 0
+    if (typeof padding === 'number') {
+      const sym = Number.isFinite(padding) ? Math.max(0, padding) : 0
+      top = right = bottom = left = sym
+    } else {
+      top = Number.isFinite(padding.top) ? Math.max(0, padding.top) : 0
+      right = Number.isFinite(padding.right) ? Math.max(0, padding.right) : 0
+      bottom = Number.isFinite(padding.bottom) ? Math.max(0, padding.bottom) : 0
+      left = Number.isFinite(padding.left) ? Math.max(0, padding.left) : 0
+    }
+
+    // 极窄视口安全保底夹紧：防止四边遮挡累加后可用宽高 <= 0、除以零、产生负值或中心飞出画布
+    const minW = isObjectPadding ? Math.min(80, Math.max(1, viewportWidth * 0.4)) : 1
+    const minH = isObjectPadding ? Math.min(80, Math.max(1, viewportHeight * 0.4)) : 1
+    const maxPadW = Math.max(0, viewportWidth - minW)
+    const sumW = left + right
+    if (sumW > maxPadW && sumW > 0) {
+      const scaleW = maxPadW / sumW
+      left *= scaleW
+      right *= scaleW
+    }
+    const maxPadH = Math.max(0, viewportHeight - minH)
+    const sumH = top + bottom
+    if (sumH > maxPadH && sumH > 0) {
+      const scaleH = maxPadH / sumH
+      top *= scaleH
+      bottom *= scaleH
+    }
+
+    const usableW = Math.max(minW, viewportWidth - left - right)
+    const usableH = Math.max(minH, viewportHeight - top - bottom)
     const fitZoom = Math.min(
-      width > 0 ? Math.max(1, viewportWidth - padding * 2) / width : Infinity,
-      height > 0 ? Math.max(1, viewportHeight - padding * 2) / height : Infinity,
+      width > 0 ? usableW / width : Infinity,
+      height > 0 ? usableH / height : Infinity,
       fitLimit
     )
     const zoom = Math.max(
@@ -140,7 +183,7 @@ export class OrbitControler extends EventDispatcher {
     if (!Number.isFinite(zoom) || zoom <= 0) return
 
     const P1 = new Vector2(x, y).multiplyScalar(zoom)
-    const P2 = new Vector2(viewportWidth / 2, viewportHeight / 2)
+    const P2 = new Vector2(left + usableW / 2, top + usableH / 2)
     camera.zoom = zoom
     camera.position.copy(P1.sub(P2))
 

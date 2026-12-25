@@ -127,6 +127,7 @@ export default function App() {
   const [layerFocus, setLayerFocus] = useState<LayerFocus>()
   const [left, setLeft] = usePanel(880, 820)
   const [right, setRight] = usePanel(1060, 990)
+  const panelsRef = useRef({ left, right })
   const [panel, resetPanel] = useReducer(
     (value: PanelRequest & { version: number }, next: PanelRequest) =>
       ({ version: value.version + 1, ...next }),
@@ -174,6 +175,13 @@ export default function App() {
     editor?.setSuspended(blocked)
     if (workspace.current) workspace.current.inert = !!preview
   }, [editor, blocked, preview])
+  useLayoutEffect(() => {
+    const changed = panelsRef.current.left !== left || panelsRef.current.right !== right
+    panelsRef.current = { left, right }
+    if (changed && editor?.fitToWindow && editor.tree.children.length) {
+      editor.keybord.hotkeys.showAll()
+    }
+  }, [editor, left, right])
   useEffect(() => {
     if (editor) document.title = editor.project.name + ' · DX 电力组态'
   }, [editor, revision])
@@ -199,7 +207,17 @@ export default function App() {
       resetPanel({ canvas: false })
       setRight(true)
     } else {
-      editor.focusObject(target)
+      const nextRight = Boolean(destination) || right
+      const nextLeft = window.innerWidth < 880 ? false : left
+      const paddingOverrides = {
+        leftOverlay: nextLeft && window.innerWidth <= 820 ? undefined : 0,
+        rightOverlay: nextRight && window.innerWidth <= 990
+          ? (inspector.current && !inspector.current.hidden && inspector.current.offsetWidth > 0
+              ? inspector.current.offsetWidth
+              : 284)
+          : 0
+      }
+      editor.focusObject(target, { paddingOverrides })
       if (destination) {
         const rules: Binding[] = target.userData.bindings ?? []
         const effect = destination.effect ?? rules.find(rule => rule.pointId === destination.pointId ||

@@ -1,5 +1,6 @@
 import { Object2D } from '@/dxCanvas'
 import type { EditorView } from '..'
+import { getEditingTextUuid, isVisibleInTree, visibleBounds } from '../visibility'
 
 const DEFAULT_DURATION_MS = 1600
 
@@ -36,6 +37,13 @@ export class LocateHighlightLayer extends Object2D {
 
   highlight(target: Object2D, durationMs = DEFAULT_DURATION_MS) {
     this.stopSchedule()
+    const editingUuid = getEditingTextUuid(this.editor)
+    if (!target || !isVisibleInTree(target, this.editor.tree, editingUuid)) {
+      const hadTarget = Boolean(this.target)
+      this.target = undefined
+      if (hadTarget) this.editor.sky?.render()
+      return
+    }
     this.target = target
     this.startedAt = nowMs()
     this.durationMs = Math.max(200, durationMs)
@@ -74,6 +82,12 @@ export class LocateHighlightLayer extends Object2D {
     this.rafId = undefined
     this.timeoutId = undefined
     if (!this.target) return
+    const editingUuid = getEditingTextUuid(this.editor)
+    if (!isVisibleInTree(this.target, this.editor.tree, editingUuid)) {
+      this.target = undefined
+      this.editor.sky?.render()
+      return
+    }
     const elapsed = nowMs() - this.startedAt
     if (elapsed >= this.durationMs) {
       this.target = undefined
@@ -86,8 +100,16 @@ export class LocateHighlightLayer extends Object2D {
 
   drawShape(ctx: CanvasRenderingContext2D) {
     const target = this.target
-    if (!target || !target.parent || !target.visible) return
-    const { minX, minY, maxX, maxY } = target.bounds
+    if (!target) return
+    const editingUuid = getEditingTextUuid(this.editor)
+    if (!target.parent || !isVisibleInTree(target, this.editor.tree, editingUuid)) {
+      this.stopSchedule()
+      this.target = undefined
+      return
+    }
+    const bounds = visibleBounds(target, this.editor.tree, editingUuid)
+    if (!bounds) return
+    const { minX, minY, maxX, maxY } = bounds
     if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
       return
     }

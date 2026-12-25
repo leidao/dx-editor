@@ -20,6 +20,7 @@ import ImgEditOuter from "./editOuter/imgEditOuter"
 import TextEditInner from "./editInner/textEditInner"
 import { SelectArea } from "./selectArea"
 import BoxEditInner from "./editInner/boxEditInner"
+import { isVisibleInTree } from "../visibility"
 
 
 Object2D.setEditOuter = function (toolName: string): void {
@@ -455,6 +456,14 @@ export default class Selector {
   private nudge?: { code: string, keys: string, group: symbol }
   onKeyDown = (event: KeyEvent) => {
     if (this.dragging || this.editing || !this.hittable || this.list.length === 0) return
+    const movableList = this.list.filter(item => {
+      if (!isVisibleInTree(item, this.editor.tree)) return false
+      for (let cur: Object2D | undefined = item; cur && cur !== this.editor.tree; cur = cur.parent) {
+        if (cur.locked || !cur.hittable) return false
+      }
+      return true
+    })
+    if (movableList.length === 0) return
     const origin = event.origin as KeyboardEvent
     if (origin.ctrlKey || origin.metaKey || origin.altKey) return
     const target = origin.target as HTMLElement | null
@@ -462,7 +471,7 @@ export default class Selector {
     const { code } = origin
     if (!['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(code)) return
     origin.preventDefault()
-    const keys = JSON.stringify(this.leafList.keys)
+    const keys = JSON.stringify(movableList.map(item => item.uuid))
     if (!origin.repeat || this.nudge?.code !== code || this.nudge.keys !== keys) {
       this.nudge = { code, keys, group: Symbol() }
     }
@@ -484,16 +493,16 @@ export default class Selector {
       default:
         break;
     }
-    this.list.forEach(element => {
+    movableList.forEach(element => {
       const tag = element.editOuter as string
       const editTool = this.editToolList[tag] = this.editToolList[tag] || EditToolCreator.get(tag, this.editor)
       editTool?.onDrag && editTool.onDrag({ ...event, target: element })
     })
-    this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: this.list }))
+    this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: movableList }))
     if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
     else this.editor.render()
     this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', {
-      target: this.list, historyGroup: this.nudge.group, historyLabel: '移动'
+      target: movableList, historyGroup: this.nudge.group, historyLabel: '移动'
     }))
   }
 
