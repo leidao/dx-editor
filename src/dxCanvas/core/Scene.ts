@@ -89,6 +89,15 @@ class Scene extends Group {
       this.drawFrame()
     })
   }
+  /** 取消尚未触发的排队渲染并在当前帧立即同步重绘（专供已在 rAF 回调内的动效/交互循环使用，防二次入队漏帧与双绘） */
+  flushRender = () => {
+    if (this.disposed) return
+    if (this.frame != null) {
+      cancelAnimationFrame(this.frame)
+      this.frame = null
+    }
+    this.drawFrame()
+  }
   drawFrame() {
       if (this.disposed) return
       // Changing either bitmap dimension clears it. Resize and paint in the same frame.

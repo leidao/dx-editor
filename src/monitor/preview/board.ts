@@ -32,6 +32,9 @@ export type CoLocatedState = {
   activeIndex: number
 }
 
+// 30fps 目标节拍留出 VSync 抖动与帧内耗时余量，确保 60Hz（每 2 帧）/ 120Hz（每 4 帧）稳定命中 30fps 不掉至 20fps
+const MOTION_FRAME_INTERVAL_MS = 30
+
 function isDarkHex(color?: string): boolean {
   if (typeof color !== 'string') return false
   const hex = color.trim().replace(/^#/, '')
@@ -58,7 +61,7 @@ export class MonitorBoard extends Scene {
   private flyFrame?: number
   private pulseUntil = 0
   private pulseFrame?: number
-  private lastFrame = 0
+  private lastFrame = -Infinity
   private elapsed = 0
   private rate = 1
   private previousTime?: number
@@ -826,7 +829,7 @@ export class MonitorBoard extends Scene {
       this.clampGridCamera()
       this.zoomChanged(this.camera.zoom)
       if (this.gridMode) this.updateLabelLod()
-      this.drawFrame()
+      this.flushRender()
       if (raw < 1) {
         this.flyFrame = requestAnimationFrame(step)
       }
@@ -929,10 +932,12 @@ export class MonitorBoard extends Scene {
       this.pulseFrame = undefined
       if (!this.pointed || performance.now() >= this.pulseUntil) {
         this.pulseUntil = 0
-        this.render()
+        this.flushRender()
         return
       }
-      this.render()
+      if (performance.now() - this.lastFrame >= 8) {
+        this.flushRender()
+      }
       this.pulseFrame = requestAnimationFrame(step)
     }
     this.pulseFrame = requestAnimationFrame(step)
@@ -1142,7 +1147,7 @@ export class MonitorBoard extends Scene {
         this.updateLabelLod()
         this.syncAnimationLoop()
       }
-      this.render()
+      this.flushRender()
     }
     if (this.onHover) {
       if (target && sel?.entityId) {
@@ -1312,6 +1317,10 @@ export class MonitorBoard extends Scene {
       this.previousTime ??= performance.now()
       if (this.animate === undefined) this.animate = requestAnimationFrame(this.tick)
     } else {
+      if (this.animate !== undefined) {
+        cancelAnimationFrame(this.animate)
+        this.animate = undefined
+      }
       this.previousTime = undefined
     }
   }
@@ -1330,8 +1339,9 @@ export class MonitorBoard extends Scene {
   private tick = (now: number) => {
     this.animate = undefined
     if (!this.playing || !this.hasMotion || document.hidden) return
-    if (now - this.lastFrame >= 1000 / 30) {
-      this.render()
+    if (now - this.lastFrame >= MOTION_FRAME_INTERVAL_MS) {
+      this.flushRender()
+      this.lastFrame = Math.min(this.lastFrame, now)
     }
     this.animate = requestAnimationFrame(this.tick)
   }
