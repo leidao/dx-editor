@@ -99,6 +99,13 @@ const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(
 const pair = (value: unknown) => Array.isArray(value) && value.length === 2 && finite(value[0]) && finite(value[1])
 const validId = (id: unknown) => typeof id === 'string' && !!id.trim() && id.length <= 128 &&
   id !== 'prototype' && !Object.hasOwn(Object.prototype, id)
+const hasControlChars = (text: string) => {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
+}
 
 function collectProject(input: unknown, collector: DiagnosticCollector, basePath = 'project'): Project | null {
   validateProject(input, collector, basePath)
@@ -357,10 +364,13 @@ function checkMetadata(item: IObject, path: string, collector: DiagnosticCollect
   const keys = ['entityId', 'bindings', 'widget']
   if (item.tag === 'Line') keys.push('role', 'pathKind', 'connections', '_points', '_movePoints')
   if (item.tag === 'Rect') keys.push('table')
-  if (item.tag === 'Img') keys.push('ellipseData', 'portSize', 'junction')
+  if (item.tag === 'Img') keys.push('ellipseData', 'portSize', 'junction', 'symbolId')
   const userDataPath = joinPath(path, 'userData')
   const data = item.userData
   if (!checkFields(data, keys, '图形附加数据', userDataPath, collector) && !isPlainRecord(data)) return
+  if ('symbolId' in data && !validId(data.symbolId)) {
+    collector.add(joinPath(userDataPath, 'symbolId'), 'INVALID_SYMBOL_ID', '自定义图元 ID 无效')
+  }
   if ('widget' in data && typeof data.widget !== 'string') {
     collector.add(joinPath(userDataPath, 'widget'), 'INVALID_WIDGET', '监控组件类型无效')
   }
@@ -389,13 +399,23 @@ function checkMetadata(item: IObject, path: string, collector: DiagnosticCollect
       collector.add(arrPath, 'INVALID_POINTS_ARRAY', '图形端口或顶点应为数组')
       continue
     }
+    const allowedKeys = key === 'ellipseData' ? ['x', 'y', 'name', 'dir'] : ['x', 'y']
     for (let i = 0; i < data[key].length; i++) {
       if (collector.full) break
       const pointPath = joinPath(arrPath, i)
       const point = data[key][i]
-      if (checkFields(point, ['x', 'y'], '图形端口或顶点', pointPath, collector)) {
+      if (checkFields(point, allowedKeys, '图形端口或顶点', pointPath, collector)) {
         if (!finite(point.x) || !finite(point.y)) {
           collector.add(joinPath(pointPath, !finite(point.x) ? 'x' : 'y'), 'INVALID_POINT_COORD', '图形端口或顶点坐标无效')
+        }
+        if (key === 'ellipseData') {
+          if ('name' in point && point.name !== undefined &&
+            (typeof point.name !== 'string' || point.name.length > 32 || hasControlChars(point.name))) {
+            collector.add(joinPath(pointPath, 'name'), 'INVALID_PORT_NAME', '图形端口名称无效')
+          }
+          if ('dir' in point && point.dir !== undefined && !['up', 'right', 'down', 'left'].includes(point.dir)) {
+            collector.add(joinPath(pointPath, 'dir'), 'INVALID_PORT_DIR', '图形端口出线方向无效')
+          }
         }
       }
     }

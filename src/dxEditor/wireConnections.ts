@@ -1,6 +1,7 @@
 import { Group, Img, Line, Object2D, Vector2 } from '@/dxCanvas'
 
 export type LineRole = 'wire' | 'busbar' | 'drawing'
+export type PortDir = 'up' | 'right' | 'down' | 'left'
 
 export type PortConnection = { targetId: string; portIndex: number }
 export type BusbarConnection = { targetId: string; segmentIndex: number; ratio: number }
@@ -62,6 +63,51 @@ export function isSameConnection(a?: WireConnection, b?: WireConnection): boolea
     return a.segmentIndex === b.segmentIndex && Math.abs(a.ratio - b.ratio) < 1e-6
   }
   return false
+}
+
+const PORT_DIR_VECTORS: Record<PortDir, readonly [number, number]> = {
+  up: [0, -1],
+  right: [1, 0],
+  down: [0, 1],
+  left: [-1, 0]
+}
+
+const PORT_DIR_ANGLES: Record<PortDir, number> = {
+  right: 0,
+  down: 90,
+  left: 180,
+  up: 270
+}
+
+export function isPortDir(value: unknown): value is PortDir {
+  return value === 'up' || value === 'right' || value === 'down' || value === 'left'
+}
+
+export function portDirToAngle(dir: PortDir): number {
+  return PORT_DIR_ANGLES[dir]
+}
+
+/** 计算端口在当前世界变换（含旋转、镜像与嵌套父组）下量化后的屏幕正交出线方向 */
+export function getPortWorldDirection(target: Img, portIndex: number): PortDir | undefined {
+  const ports = target.userData?.ellipseData
+  const dir = Array.isArray(ports) ? ports[portIndex]?.dir : undefined
+  if (!isPortDir(dir)) return undefined
+  const [dx, dy] = PORT_DIR_VECTORS[dir]
+  const [a, b, , c, d] = target.worldMatrix.elements
+  const sx = target.size.x < 0 ? -1 : 1
+  const sy = target.size.y < 0 ? -1 : 1
+  const wx = a * (dx * sx) + c * (dy * sy)
+  const wy = b * (dx * sx) + d * (dy * sy)
+  if (!Number.isFinite(wx) || !Number.isFinite(wy) || (Math.abs(wx) < 1e-12 && Math.abs(wy) < 1e-12)) {
+    return undefined
+  }
+  return Math.abs(wx) >= Math.abs(wy) ? (wx >= 0 ? 'right' : 'left') : (wy >= 0 ? 'down' : 'up')
+}
+
+/** 计算端口在当前世界变换下的屏幕正交出线角度（right=0, down=90, left=180, up=270） */
+export function getPortWorldAngle(target: Img, portIndex: number): number | undefined {
+  const dir = getPortWorldDirection(target, portIndex)
+  return dir ? PORT_DIR_ANGLES[dir] : undefined
 }
 
 export function getPortWorldPoint(target: Img, portIndex: number): Vector2 | null {

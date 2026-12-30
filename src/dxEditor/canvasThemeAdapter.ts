@@ -517,36 +517,41 @@ export function rewriteSvgForTheme(svg: string, profile: CanvasThemeProfile): st
   const strokeRole: CanvasColorRole = hasGradient ? 'border' : 'svgStroke'
 
   let rewritten = protectedSvg.replace(
-    /\b(stroke|fill|stop-color)\s*=\s*(["'])([^"']+)\2/gi,
-    (full, attr: string, quote: string, rawVal: string, offset: number) => {
-      const val = rawVal.trim()
-      if (!val || val === 'none' || val === 'transparent' || val.startsWith('url(')) return full
-      // 跳过已设透明的端口锚点圆 (fillOpacity="0" / fill-opacity="0")
-      const nearby = protectedSvg.slice(Math.max(0, offset - 90), Math.min(protectedSvg.length, offset + full.length + 90))
-      if (/fill-?opacity\s*=\s*["']0(?:\.0+)?["']/i.test(nearby) && attr.toLowerCase() === 'fill') {
-        return full
-      }
-      const lower = attr.toLowerCase()
-      const role: CanvasColorRole = lower === 'stroke' ? strokeRole : fillRole
-      const next = mapCanvasColor(val, profile, role)
-      return next === val ? full : `${attr}=${quote}${next}${quote}`
-    }
-  )
-
-  rewritten = rewritten.replace(
-    /\bstyle\s*=\s*(["'])([^"']+)\1/gi,
-    (full, quote: string, cssText: string) => {
-      const nextCss = cssText.replace(
-        /\b(stroke|fill|stop-color)\s*:\s*([^;]+)/gi,
-        (decl, prop: string, rawVal: string) => {
+    /<[a-zA-Z][\w:-]*\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    tag => {
+      const elemFillRole: CanvasColorRole = /\bdata-fill-role\s*=\s*["']surface["']/i.test(tag) ? 'surface' : fillRole
+      const transparentAnchor = /\bfill-?opacity\s*=\s*["']0(?:\.0+)?["']/i.test(tag)
+      let nextTag = tag.replace(
+        /\b(stroke|fill|stop-color)\s*=\s*(["'])([^"']+)\2/gi,
+        (full, attr: string, quote: string, rawVal: string) => {
           const val = rawVal.trim()
-          if (!val || val === 'none' || val === 'transparent' || val.startsWith('url(')) return decl
-          const role: CanvasColorRole = prop.toLowerCase() === 'stroke' ? strokeRole : fillRole
+          if (!val || val === 'none' || val === 'transparent' || val.startsWith('url(')) return full
+          const lower = attr.toLowerCase()
+          if (transparentAnchor && lower === 'fill') return full
+          const role: CanvasColorRole = lower === 'stroke' ? strokeRole : elemFillRole
           const next = mapCanvasColor(val, profile, role)
-          return next === val ? decl : `${prop}:${next}`
+          return next === val ? full : `${attr}=${quote}${next}${quote}`
         }
       )
-      return nextCss === cssText ? full : `style=${quote}${nextCss}${quote}`
+      nextTag = nextTag.replace(
+        /\bstyle\s*=\s*(["'])([^"']+)\1/gi,
+        (full, quote: string, cssText: string) => {
+          const nextCss = cssText.replace(
+            /\b(stroke|fill|stop-color)\s*:\s*([^;]+)/gi,
+            (decl, prop: string, rawVal: string) => {
+              const val = rawVal.trim()
+              if (!val || val === 'none' || val === 'transparent' || val.startsWith('url(')) return decl
+              const lower = prop.toLowerCase()
+              if (transparentAnchor && lower === 'fill') return decl
+              const role: CanvasColorRole = lower === 'stroke' ? strokeRole : elemFillRole
+              const next = mapCanvasColor(val, profile, role)
+              return next === val ? decl : `${prop}:${next}`
+            }
+          )
+          return nextCss === cssText ? full : `style=${quote}${nextCss}${quote}`
+        }
+      )
+      return nextTag
     }
   )
 
