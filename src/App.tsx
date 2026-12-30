@@ -14,6 +14,7 @@ import { EditorView } from '@/dxEditor'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
 import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
+import { getCanvasFollowTheme, resolveCanvasBackground, subscribeCanvasFollowTheme } from '@/dxEditor/canvasThemeAdapter'
 import type { RoutingConfig } from '@/dxEditor/parallelLanes'
 import { canResize } from '@/dxEditor/selector/resize'
 import { blockedLayer, type LayerFocus, type Locate } from '@/dxEditor/layerAccess'
@@ -75,15 +76,17 @@ function StatusBar({
   inspection: Inspection
   onCheck: () => void
 }) {
-  const cursor = useRef<HTMLOutputElement>(null)
+  const cursorX = useRef<HTMLElement>(null)
+  const cursorY = useRef<HTMLElement>(null)
   const session = editor.documentSession
   const state = useSyncExternalStore(session.subscribe, session.getDraftState)
   useEffect(() => {
     let pointer: { x: number; y: number } | undefined
     const refresh = () => {
-      if (!cursor.current) return
+      if (!cursorX.current || !cursorY.current) return
       const point = pointer && editor.tree.getWorldByClient(pointer.x, pointer.y)
-      cursor.current.value = point ? 'X ' + Math.round(point.x) + '   Y ' + Math.round(point.y) : 'X —   Y —'
+      cursorX.current.textContent = point ? String(Math.round(point.x)) : '—'
+      cursorY.current.textContent = point ? String(Math.round(point.y)) : '—'
     }
     const update = (event: PointerEvent) => {
       pointer = { x: event.clientX, y: event.clientY }
@@ -148,7 +151,10 @@ function StatusBar({
           </span>
         )}
         <span className="dx-capsule-sep" aria-hidden="true" />
-        <output ref={cursor}>X —   Y —</output>
+        <output className="dx-status-coords">
+          X <em className="dx-coord-slot" ref={cursorX}>—</em>{' '}
+          Y <em className="dx-coord-slot" ref={cursorY}>—</em>
+        </output>
       </div>
       <span className={'dx-status-hint' + (drawing ? ' drawing' : '')}>{hint}</span>
     </footer>
@@ -615,6 +621,9 @@ export default function App() {
   }
 
   const project = editor?.project
+  const theme = useSyncExternalStore(subscribeWorkbenchTheme, getWorkbenchTheme)
+  const followCanvasTheme = useSyncExternalStore(subscribeCanvasFollowTheme, getCanvasFollowTheme)
+  const stageBackground = resolveCanvasBackground(project?.background, theme, followCanvasTheme)
   const finishLabel = () => {
     if (editor?.selector.editing) editor.selector.closeInnerEditor()
   }
@@ -723,7 +732,7 @@ export default function App() {
               id="dx_container"
               aria-label="编辑画布"
               ref={container}
-              style={{ backgroundColor: project?.background }}
+              style={{ backgroundColor: stageBackground }}
               onPointerDownCapture={event => {
                 // The canvas changes selection on pointerdown, before native blur on mousedown.
                 const field = event.currentTarget.ownerDocument.activeElement

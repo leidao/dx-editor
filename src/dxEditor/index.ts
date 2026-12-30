@@ -45,6 +45,8 @@ import {
 import type { PartialRoutingConfig } from './parallelLanes'
 import DocumentSession from './documentSession'
 import LineVertexEditor from './lineVertexEditor'
+import { installSceneThemeAdapter, resolveCanvasThemeProfile, subscribeCanvasFollowTheme } from './canvasThemeAdapter'
+import { subscribeWorkbenchTheme } from './theme'
 
 type Option = {
   container: HTMLDivElement
@@ -67,6 +69,9 @@ export class EditorView extends EventDispatcher {
   /** 内容层 */
   tree!: Scene
   private renderTreeRaw?: () => void
+  private detachTreeTheme?: () => void
+  private unsubscribeTheme?: () => void
+  private unsubscribeFollowTheme?: () => void
   /** 变化层 */
   sky!: Scene
   /** 控制器 */
@@ -112,6 +117,7 @@ export class EditorView extends EventDispatcher {
     this.camera = new Camera()
     this.ground = new Scene({ container: this.domElement, camera: this.camera })
     this.tree = new Scene({ container: this.domElement, camera: this.camera })
+    this.detachTreeTheme = installSceneThemeAdapter(this.tree, () => resolveCanvasThemeProfile(this.project?.background))
     // 统一收口所有直接调用 tree.render() 的内容编辑路径，自动同步跨线跳弧；
     // 镜头平移/缩放走 renderLayers() -> renderTreeRaw()，避免冗余重算。
     const rawTreeRender = this.tree.render
@@ -832,7 +838,9 @@ export class EditorView extends EventDispatcher {
       this.renderLayers()
     })
 
-   
+    const refreshThemeLayers = () => this.renderLayers()
+    this.unsubscribeTheme = subscribeWorkbenchTheme(refreshThemeLayers)
+    this.unsubscribeFollowTheme = subscribeCanvasFollowTheme(refreshThemeLayers)
   }
 
   destroy() {
@@ -860,6 +868,12 @@ export class EditorView extends EventDispatcher {
     this.pasteData?.destroy()
     this.selectionLayer?.destroy()
     this.locateHighlight?.destroy()
+    this.unsubscribeTheme?.()
+    this.unsubscribeTheme = undefined
+    this.unsubscribeFollowTheme?.()
+    this.unsubscribeFollowTheme = undefined
+    this.detachTreeTheme?.()
+    this.detachTreeTheme = undefined
     this.ground.destroy()
     this.tree.destroy()
     this.sky.destroy()

@@ -669,6 +669,7 @@
   width: var(--dx-rail-w);
   height: 100%;
   flex: none;
+  box-sizing: border-box;
   background: var(--dx-rail-bg);
   border-right: 1px solid var(--dx-rail-border);
   display: flex;
@@ -823,15 +824,18 @@
   bottom: 10px;
   pointer-events: none;
   z-index: 21;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
+  box-sizing: border-box;
 }
 
 .dx-floating-dock {
   pointer-events: auto;
-  margin-inline: auto;
+  grid-column: 2;
+  justify-self: center;
+  box-sizing: border-box;
   max-width: 100%;
   min-width: 0;
   height: 36px;
@@ -1024,6 +1028,7 @@
   grid-column: 3;
   justify-self: end;
   flex-shrink: 0;
+  box-sizing: border-box;
   height: 30px;
   padding: 0 4px;
   border-radius: var(--dx-radius-lg);
@@ -1083,6 +1088,7 @@
 
   .dx-status-capsule {
     pointer-events: auto;
+    box-sizing: border-box;
     height: 30px;
     padding: 0 10px;
     border-radius: var(--dx-radius-lg);
@@ -1153,12 +1159,22 @@
   }
 
   output {
-    min-width: 72px;
-    white-space: pre;
+    display: inline-block;
+    width: 16.5ch;
+    white-space: nowrap;
     color: var(--dx-text);
     font-family: var(--dx-font-mono);
     font-size: var(--dx-font-sm);
     font-variant-numeric: tabular-nums;
+  }
+
+  .dx-coord-slot {
+    display: inline-block;
+    width: 5.5ch;
+    text-align: right;
+    font-style: normal;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .dx-status-hint {
@@ -1192,29 +1208,37 @@
 
 /* 基于画布舞台实时净宽的容器查询自适应：保证任何侧栏组合下三浮岛 0 碰撞 */
 @container stage (max-width: 1040px) {
+  .dx-stage-hud {
+    grid-template-columns: minmax(0, 1.15fr) auto minmax(0, 0.85fr);
+  }
+
   .dx-status .dx-status-selection,
   .dx-floating-dock .dx-dock-kbd {
     display: none;
   }
 
   .dx-status .dx-status-capsule {
-    padding: 0 7px;
+    padding: 0 8px;
     gap: 5px;
   }
 
   .dx-status output {
-    min-width: 64px;
+    width: 13.5ch;
+  }
+
+  .dx-status .dx-coord-slot {
+    width: 4.2ch;
   }
 }
 
-@container stage (max-width: 850px) {
+@container stage (max-width: 960px) {
   .dx-floating-dock .dx-tool-caption {
     display: none;
   }
 
   .dx-floating-dock .dx-tool-cluster .ant-btn {
     padding: 0;
-    width: 28px;
+    width: 26px;
   }
 }
 

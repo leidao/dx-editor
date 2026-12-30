@@ -4,6 +4,7 @@ import {
   ApiOutlined, AppstoreOutlined, CheckCircleFilled, DatabaseOutlined, ExclamationCircleFilled, RightOutlined
 } from '@ant-design/icons'
 import type { EditorView } from '@/dxEditor'
+import { setCanvasFollowTheme } from '@/dxEditor/canvasThemeAdapter'
 import type { Inspection } from '@/monitor/inspection'
 import type { ManagerTab } from '@/monitor/manager'
 import { DEFAULT_BACKGROUND, type Project } from '@/monitor/model'
@@ -67,7 +68,10 @@ export default function ProjectSettings({ editor, inspection, onManage, onCheck 
       <div className="dx-prop-row">画布底色
         <ColorPicker key={project.background} showText disabledAlpha defaultValue={project.background}
           presets={[{ label: '常用底色', colors: [DEFAULT_BACKGROUND, '#FFFFFF', '#EFF5FB', '#10253F', '#0F141B'] }]}
-          onChangeComplete={color => update({ background: color.toHexString().toUpperCase() })} />
+          onChangeComplete={color => {
+            setCanvasFollowTheme(false)
+            update({ background: color.toHexString().toUpperCase() })
+          }} />
       </div>
     </section>
     <section className="dx-property-section">

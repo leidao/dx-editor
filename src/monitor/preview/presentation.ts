@@ -1,4 +1,5 @@
 import { Bounds, boundsInParent, Box, Group, Img, Line, Matrix3, Object2D, Rect, type StandStyleType, Text, Vector2 } from '@/dxCanvas'
+import { getContextColorMapper } from '@/dxEditor/canvasThemeAdapter'
 import { syncWireConnections } from '@/dxEditor/wireConnections'
 import { syncWireJumpArcs, type ParallelLaneOptions } from '@/dxEditor/wireTopology'
 import { alignMovingEnds, attachMovingEnds, type MovingEnd } from './wires'
@@ -674,8 +675,9 @@ export class Presentation {
       return
     }
     if (!node.loaded) return
+    const effectiveColor = getContextColorMapper(ctx)?.(color, 'stroke') ?? color
     const { size, offset } = node
-    if (!this.tile || this.tile.color !== color) {
+    if (!this.tile || this.tile.color !== effectiveColor) {
       const bitmap = this.tile?.bitmap || document.createElement('canvas')
       bitmap.width = Math.max(1, Math.min(512, size.x * 2))
       bitmap.height = Math.max(1, Math.min(512, size.y * 2))
@@ -684,9 +686,9 @@ export class Presentation {
       context.translate(-offset.x, -offset.y)
       this.drawBase(context)
       context.globalCompositeOperation = 'source-in'
-      context.fillStyle = color
+      context.fillStyle = effectiveColor
       context.fillRect(offset.x, offset.y, size.x, size.y)
-      this.tile = { color, bitmap }
+      this.tile = { color: effectiveColor, bitmap }
     }
     ctx.drawImage(this.tile.bitmap, offset.x, offset.y, size.x, size.y)
   }

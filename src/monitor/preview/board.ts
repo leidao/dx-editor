@@ -1,5 +1,6 @@
 import { Bounds, Box, Group, Img, Line, Rect, Text, Vector2, Object2D, OrbitControler, OrbitEvent, Scene } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
+import { createThemedCanvasContext, type CanvasThemeProfile } from '@/dxEditor/canvasThemeAdapter'
 import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
 import type { GridLabelLodEntry } from '@/nodemap/dxDrawingCase'
 import type { Grid25DVfxMeta } from '@/nodemap/iso25d'
@@ -74,7 +75,10 @@ export class MonitorBoard extends Scene {
   // 大规模节点地图与全场景视野限位/性能加速状态
   private gridMode = false
   private boundsLimitEnabled = true
+  private rawBackground = '#F6F9FD'
   private darkSurface = false
+  private canvasThemeProfile?: CanvasThemeProfile
+  private themedCtx?: CanvasRenderingContext2D
   private gridThemeMode: 'dark' | 'light' = 'light'
   private labelsEnabled = true
   private full220Flow = false
@@ -108,6 +112,7 @@ export class MonitorBoard extends Scene {
   ) {
     super({ container })
     this.boundsLimitEnabled = initialBoundsLimit
+    this.rawBackground = drawing.project.background
     this.darkSurface = isDarkHex(drawing.project.background)
     this.controls = new OrbitControler(this, { minZoom: 0.04, maxZoom: 16, zoomSpeed: 3 })
     this.controls.addEventListener(OrbitEvent.CHANGE, () => {
@@ -283,7 +288,8 @@ export class MonitorBoard extends Scene {
         const scale = Math.min(2, 2048 / Math.max(sx, sy))
         const pw = Math.max(1, Math.round(sx * scale))
         const ph = Math.max(1, Math.round(sy * scale))
-        const cacheKey = `${node.src}|${pw}x${ph}`
+        const themeKey = !this.gridMode && this.canvasThemeProfile?.enabled ? this.canvasThemeProfile.cacheKey : 'raw'
+        const cacheKey = `${themeKey}|${node.src}|${pw}x${ph}`
         let bitmap = this.svgBitmaps.get(cacheKey)
         if (!bitmap) {
           bitmap = document.createElement('canvas')
@@ -296,7 +302,10 @@ export class MonitorBoard extends Scene {
           }
           bctx.scale(pw / node.size.x, ph / node.size.y)
           bctx.translate(-node.offset.x, -node.offset.y)
-          rawDraw(bctx)
+          const paintCtx = !this.gridMode && this.canvasThemeProfile?.enabled
+            ? createThemedCanvasContext(bctx, () => this.canvasThemeProfile!, () => this.render())
+            : bctx
+          rawDraw(paintCtx)
           this.svgBitmaps.set(cacheKey, bitmap)
         }
         node.applyStyle(ctx)
@@ -339,6 +348,14 @@ export class MonitorBoard extends Scene {
     if (Number.isFinite(box.minX) && Number.isFinite(box.maxX)) {
       this.gridWorldBounds = { minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY }
     }
+  }
+
+  /** 动态同步运行监控 2D 视图的非破坏性主题适配配置 */
+  setCanvasThemeProfile(profile?: CanvasThemeProfile) {
+    this.canvasThemeProfile = profile
+    const effectiveBg = !this.gridMode && profile?.enabled ? profile.canvasBg : this.rawBackground
+    this.darkSurface = isDarkHex(effectiveBg)
+    this.render()
   }
 
   /** 动态开启或关闭运行预览的缩放上下限与平移边界保护（所有案例均可实时切换） */
@@ -1734,7 +1751,22 @@ export class MonitorBoard extends Scene {
     this.lastFrame = performance.now()
     this.advanceClock()
     applyFrame(this.effects, this.elapsed / 1000)
-    super.drawFrame()
+    const rawCtx = this.ctx
+    if (!this.gridMode && this.canvasThemeProfile?.enabled) {
+      this.themedCtx ??= createThemedCanvasContext(
+        rawCtx,
+        () => this.canvasThemeProfile!,
+        () => this.render()
+      )
+      this.ctx = this.themedCtx
+      try {
+        super.drawFrame()
+      } finally {
+        this.ctx = rawCtx
+      }
+    } else {
+      super.drawFrame()
+    }
     const { ctx, dpr } = this
     ctx.save()
     ctx.scale(dpr, dpr)

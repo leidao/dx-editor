@@ -32,20 +32,29 @@ test('Chengjiang editor exports an actual station, follows a moved transformer a
   page
 }) => {
   await example(page)
-  const gridBrightness = () =>
+  const gridSample = () =>
     page
       .locator('#dx_container canvas')
       .first()
       .evaluate((canvas: HTMLCanvasElement) => {
         const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+        let opaqueMax = 0
+        let inkDots = 0
+        let maxDotAlpha = 0
         for (let i = 0; i < pixels.length; i += 4) {
-          if (pixels[i + 3] > 180) return Math.max(pixels[i], pixels[i + 1], pixels[i + 2])
+          const a = pixels[i + 3]
+          if (a > 180 && !opaqueMax) opaqueMax = Math.max(pixels[i], pixels[i + 1], pixels[i + 2])
+          if (a >= 30 && a <= 90 && Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) < 80) {
+            inkDots++
+            if (a > maxDotAlpha) maxDotAlpha = a
+          }
         }
-        return 0
+        return { opaqueMax, inkDots, maxDotAlpha }
       })
-  const darkGrid = await gridBrightness()
-  expect(darkGrid).toBeGreaterThan(55)
-  expect(darkGrid).toBeLessThan(150)
+  const gridBrightness = async () => (await gridSample()).opaqueMax
+  const paperGrid = await gridSample()
+  expect(paperGrid.inkDots).toBeGreaterThan(200)
+  expect(paperGrid.maxDotAlpha).toBeGreaterThanOrEqual(35)
   await capture(page, 'hub-design')
   const doc = await download(page)
   expect(doc.project.entities).toHaveLength(29)
@@ -74,9 +83,24 @@ test('Chengjiang editor exports an actual station, follows a moved transformer a
   await button(page, '返回编辑').click()
   await expect(button(page, '撤销')).toBeDisabled()
   expect((await download(page)).children).toEqual(doc.children)
+  // 关闭「画布跟随主题」后同时复核原深底 (#0C1D31) 与浅底 (#FFFFFF) 网格亮度自动切换，随后恢复默认开启
+  await openEngineeringMenu(page, '设置')
+  await page.getByRole('menuitem', { name: '画布设置' }).click()
+  const followSwitch = page.getByRole('switch', { name: '画布跟随主题' })
+  await expect(followSwitch).toHaveAttribute('aria-checked', 'true')
+  await followSwitch.click()
+  await expect(followSwitch).toHaveAttribute('aria-checked', 'false')
+  await expect.poll(gridBrightness).toBeGreaterThan(55)
+  const darkGrid = await gridBrightness()
+  expect(darkGrid).toBeGreaterThan(55)
+  expect(darkGrid).toBeLessThan(150)
   await load(page, { ...doc, project: { ...doc.project, background: '#FFFFFF', name: '浅色网格复核' } })
   await expect(page.locator('.dx-project-title')).toContainText('浅色网格复核')
+  await expect.poll(gridBrightness).toBeGreaterThan(190)
   expect(await gridBrightness()).toBeGreaterThan(190)
+  await page.getByRole('button', { name: '画布', exact: true }).click()
+  await page.getByRole('switch', { name: '画布跟随主题' }).click()
+  await expect(page.getByRole('switch', { name: '画布跟随主题' })).toHaveAttribute('aria-checked', 'true')
   // A hidden meter cannot replace a wire's quality warning.
   node(doc, 'label-q322-power').visible = false
   await load(page, { ...doc, project: { ...doc.project, name: '隐藏读数复核' } })

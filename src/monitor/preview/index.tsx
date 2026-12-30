@@ -1,4 +1,9 @@
 import { occupiedKey } from '@/dxEditor/keybord/focus'
+import {
+  getCanvasFollowTheme,
+  resolveCanvasThemeProfile,
+  subscribeCanvasFollowTheme
+} from '@/dxEditor/canvasThemeAdapter'
 import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
@@ -59,6 +64,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const { project } = drawing
   const { message } = AntApp.useApp()
   const theme = useSyncExternalStore(subscribeWorkbenchTheme, getWorkbenchTheme)
+  const followCanvasTheme = useSyncExternalStore(subscribeCanvasFollowTheme, getCanvasFollowTheme)
   const [study] = useState(() => isChengjiang(project))
   const [cjDimension, setCjDimension] = useState<'2d' | '25d'>('2d')
   const [heatStation] = useState(() => isHeatStation(project))
@@ -347,6 +353,17 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     }
   }, [runtime, heatStation])
 
+  const is25DPreview =
+    (gridMap && gridDimension === '25d') ||
+    (study && cjDimension === '25d') ||
+    (heatStation && heatDimension === '25d')
+  const boardThemeProfile = useMemo(
+    () => resolveCanvasThemeProfile(project.background, theme, followCanvasTheme && !gridMap && !is25DPreview),
+    [project.background, theme, followCanvasTheme, gridMap, is25DPreview]
+  )
+  const boardThemeProfileRef = useRef(boardThemeProfile)
+  boardThemeProfileRef.current = boardThemeProfile
+
   useLayoutEffect(() => {
     const viewport = new MonitorBoard(
       canvas.current!,
@@ -360,6 +377,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       handleCanvasControlAction,
       boundsLimitedRef.current
     )
+    viewport.setCanvasThemeProfile(boardThemeProfileRef.current)
     board.current = viewport
     viewport.update(runtime.getSnapshot(), motionRef.current, rateRef.current)
     return () => {
@@ -367,6 +385,10 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       board.current = undefined
     }
   }, [activeDrawing, runtime, select, handleZoomChanged, sessionRouting, handleBoardHover, handleCanvasControlAction])
+
+  useLayoutEffect(() => {
+    board.current?.setCanvasThemeProfile(boardThemeProfile)
+  }, [boardThemeProfile])
 
   const gridThemeRef = useRef(gridTheme)
   gridThemeRef.current = gridTheme
@@ -465,7 +487,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     ? gridDimension === '25d'
       ? gridTheme === 'light' ? '#CFDCEB' : '#030814'
       : gridTheme === 'light' ? '#EDF2F7' : '#111D2E'
-    : project.background
+    : boardThemeProfile.canvasBg
   const isDarkMap = useMemo(() => {
     const hex = (mapBackground || '').trim().replace(/^#/, '')
     const full = hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex

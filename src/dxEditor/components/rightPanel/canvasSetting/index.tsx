@@ -1,6 +1,13 @@
 import { useEffect, useReducer } from 'react'
 import { ColorPicker, InputNumber, Switch } from 'antd'
 import type { EditorView } from '@/dxEditor'
+import {
+  getCanvasFollowTheme,
+  resolveCanvasBackground,
+  setCanvasFollowTheme,
+  subscribeCanvasFollowTheme,
+  toOpaqueColorHex
+} from '@/dxEditor/canvasThemeAdapter'
 import globalConfig from '@/dxEditor/config'
 import { EditorEvent } from '@/dxEditor/event'
 import { resolveRulerPalette } from '@/dxEditor/objects'
@@ -13,7 +20,9 @@ export default function CanvasSettings({ editor }: { editor: EditorView }) {
     editor.addEventListener(EditorEvent.VIEW_CHANGE, update)
     editor.addEventListener(EditorEvent.HISTORY_CHANGE, update)
     const unsubscribeTheme = subscribeWorkbenchTheme(update)
+    const unsubscribeFollow = subscribeCanvasFollowTheme(update)
     return () => {
+      unsubscribeFollow()
       unsubscribeTheme()
       editor.removeEventListener(EditorEvent.VIEW_CHANGE, update)
       editor.removeEventListener(EditorEvent.HISTORY_CHANGE, update)
@@ -26,7 +35,19 @@ export default function CanvasSettings({ editor }: { editor: EditorView }) {
   }
   const routing = editor.getRoutingConfig()
   const rulerPalette = resolveRulerPalette()
+  const followTheme = getCanvasFollowTheme()
+  const effectiveBg = resolveCanvasBackground(editor.project?.background)
   return <div className="dx-property-section">
+    <h3>主题协调</h3>
+    <div className="dx-prop-row">画布跟随主题
+      <Switch size="small" aria-label="画布跟随主题" checked={followTheme}
+        onChange={value => {
+          setCanvasFollowTheme(value)
+          editor.renderTreeVisualOnly()
+          render()
+        }} />
+    </div>
+    <p className="dx-helper">自动协调宣纸/玄墨底色与可读性，不改原图纸数据</p>
     <h3>画布辅助</h3>
     <div className="dx-prop-row">显示网格
       <Switch size="small" aria-label="显示网格" checked={editor.grid.visible}
@@ -82,11 +103,12 @@ export default function CanvasSettings({ editor }: { editor: EditorView }) {
     <h3>辅助线样式</h3>
     {([['gridColor', '网格颜色'], ['rulerBgColor', '标尺底色'], ['rulerTextColor', '标尺文字']] as const)
       .map(([field, title]) => {
-        const resolvedColor = field === 'gridColor'
+        const rawColor = field === 'gridColor'
           ? editor.grid.color
           : field === 'rulerBgColor'
             ? rulerPalette.bg
             : rulerPalette.text
+        const resolvedColor = toOpaqueColorHex(rawColor, effectiveBg)
         return <div key={field} className="dx-prop-row">{title}
           <ColorPicker size="small" showText disabledAlpha value={resolvedColor}
             onChange={value => { globalConfig[field] = value.toHexString(); render() }} />

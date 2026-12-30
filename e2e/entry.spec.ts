@@ -35,7 +35,7 @@ for (const [width, height] of [[1440, 900], [390, 780]]) {
       const pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data
       let left = width, right = 0
       for (let i = 0; i < pixels.length; i += 4) {
-        if (pixels[i] > 235 && pixels[i + 1] < 155 && pixels[i + 2] < 155 && pixels[i + 3] > 90) {
+        if (pixels[i] > 180 && pixels[i] - pixels[i + 1] > 100 && pixels[i] - pixels[i + 2] > 100 && pixels[i + 3] > 90) {
           left = Math.min(left, i / 4 % width)
           right = Math.max(right, i / 4 % width)
         }
