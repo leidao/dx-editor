@@ -342,6 +342,10 @@
   .ant-popover-inner {
     padding: var(--dx-space-1);
   }
+
+  .ant-dropdown-menu {
+    min-width: 188px;
+  }
 }
 
 .dx-menu-item {
@@ -792,24 +796,24 @@
 
   .dx-workbench .dx-toolbar {
     padding-bottom: 40px;
-  }
 
-  .dx-tools-drawing {
-    position: absolute;
-    inset: auto 0 0;
-    padding: 0 var(--dx-space-2);
-    height: 40px;
-    justify-content: center;
-    gap: clamp(0px, 2vw, 12px);
-    border-top: 1px solid var(--dx-border);
+    .dx-tools-drawing {
+      position: absolute;
+      inset: auto 0 0;
+      padding: 0 var(--dx-space-2);
+      height: 40px;
+      justify-content: center;
+      gap: clamp(0px, 2vw, 12px);
+      border-top: 1px solid var(--dx-border);
 
-    &::before {
-      display: none;
-    }
+      &::before {
+        display: none;
+      }
 
-    .ant-btn {
-      width: clamp(28px, 8vw, 36px);
-      height: var(--dx-control-lg);
+      .ant-btn {
+        width: clamp(28px, 8vw, 36px);
+        height: var(--dx-control-lg);
+      }
     }
   }
 }
@@ -867,12 +871,12 @@
     scrollbar-width: none;
   }
 
-  .dx-toolbar,
   .dx-tool-row {
     gap: 2px;
   }
 
   .dx-workbench .dx-toolbar {
+    gap: 2px;
     padding-inline: var(--dx-space-1);
   }
 

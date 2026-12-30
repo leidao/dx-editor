@@ -97,10 +97,18 @@
   &-search {
     flex: 1;
     min-width: 0;
+    height: var(--dx-control-sm);
+    min-height: var(--dx-control-sm);
+    box-sizing: border-box;
+    padding-block: 0;
     font-size: var(--dx-font-sm);
     border-color: var(--dx-border);
     border-radius: var(--dx-radius-md);
     color: var(--dx-text);
+
+    input {
+      line-height: var(--dx-lh-sm);
+    }
 
     input::placeholder {
       color: var(--dx-text-3);
