@@ -5,6 +5,7 @@ import {
   AimOutlined,
   DeleteOutlined,
   ExclamationCircleOutlined,
+  InfoCircleOutlined,
   LockOutlined,
   PlusCircleOutlined,
   PlusOutlined,
@@ -707,7 +708,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
               className="dx-data-manager__search dx-data-manager__search--points"
               size="small"
               allowClear
-              prefix={<SearchOutlined style={{ color: '#8193a7' }} />}
+              prefix={<SearchOutlined className="dx-data-manager__search-icon" />}
               placeholder="检索点名 / 路径 / 单位"
               value={keyword}
               onChange={(e) => handleKeywordChange(e.target.value)}
@@ -720,16 +721,15 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
             icon={<PlusOutlined />}
             disabled={project.entities.length === 0 || project.sources.length === 0}
             onClick={startCreate}
-            style={{ background: '#1767DD' }}
           >
             新建测点
           </Button>
         </div>
 
         {listError && (
-          <div style={{ padding: '8px 14px 0' }}>
-            <div className="dx-data-manager__error-box" style={{ marginBottom: 4 }}>
-              <ExclamationCircleOutlined style={{ marginTop: 2, flexShrink: 0 }} />
+          <div className="dx-data-manager__list-alert">
+            <div className="dx-data-manager__error-box dx-data-manager__error-box--compact">
+              <ExclamationCircleOutlined className="dx-data-manager__alert-icon" />
               <span>{listError}</span>
             </div>
           </div>
@@ -756,7 +756,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                   ? '为设备创建电流、电压、功率或开关分合测点，随后可直接插入单线图展示实时读数。'
                   : '可为当前设备直接新建测点，或清空筛选条件查看全部测点。'}
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div className="dx-data-manager__empty-actions">
                 {(keyword || entityFilter || sourceFilter) && (
                   <Button size="small" onClick={handleClearFilters}>
                     清空筛选
@@ -772,10 +772,10 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
               <thead>
                 <tr>
                   <th>测点名称 / 字段路径</th>
-                  <th className="dx-data-manager__col-optional" style={{ width: 108 }}>所属设备</th>
-                  <th className="dx-data-manager__col-optional" style={{ width: 124 }}>数据源</th>
-                  <th className="dx-data-manager__col-optional" style={{ width: 112 }}>类型 / 范围</th>
-                  <th className="dx-data-manager__col-actions" style={{ width: 112, textAlign: 'right' }}>操作</th>
+                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-108">所属设备</th>
+                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-124">数据源</th>
+                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-112">类型 / 范围</th>
+                  <th className="dx-data-manager__col-actions dx-data-manager__col-actions--points">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -842,10 +842,10 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                         </span>
                       </td>
                       <td className="dx-data-manager__col-optional">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <div className="dx-data-manager__badge-group">
                           <span className="dx-data-manager__badge">{TYPE_LABELS[point.type]}</span>
                           {point.type === 'number' && point.unit && (
-                            <span className="dx-data-manager__mono" style={{ fontSize: 11.5, color: '#465d75' }}>
+                            <span className="dx-data-manager__mono dx-data-manager__unit-text">
                               {point.unit}
                             </span>
                           )}
@@ -854,7 +854,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                           {rangeText}
                         </div>
                       </td>
-                      <td className="dx-data-manager__col-actions" style={{ textAlign: 'right' }}>
+                      <td className="dx-data-manager__col-actions">
                         <div className="dx-data-manager__row-actions">
                           <Tooltip title="插入此测点到画布">
                             <button
@@ -991,15 +991,22 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                     isDirty ? '' : 'dx-data-manager__dirty-bar--info'
                   }`}
                 >
-                  <span>
-                    {selectedPageInFiltered === null
-                      ? '当前编辑测点已被左侧筛选隐藏（未保存修改已保留）'
-                      : `当前编辑测点位于第 ${selectedPageInFiltered} 页`}
-                  </span>
+                  <div className="dx-data-manager__dirty-bar-main">
+                    {isDirty ? (
+                      <ExclamationCircleOutlined className="dx-data-manager__alert-icon" />
+                    ) : (
+                      <InfoCircleOutlined className="dx-data-manager__alert-icon" />
+                    )}
+                    <span>
+                      {selectedPageInFiltered === null
+                        ? '当前编辑测点已被左侧筛选隐藏（未保存修改已保留）'
+                        : `当前编辑测点位于第 ${selectedPageInFiltered} 页`}
+                    </span>
+                  </div>
                   <Button
                     type="link"
                     size="small"
-                    style={{ padding: 0, height: 'auto', fontSize: 11.5 }}
+                    className="dx-data-manager__inline-link"
                     onClick={locateSelectedInList}
                   >
                     {selectedPageInFiltered === null ? '显示并定位' : '定位到列表'}
@@ -1009,7 +1016,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
 
               {error && (
                 <div className="dx-data-manager__error-box">
-                  <ExclamationCircleOutlined style={{ marginTop: 2, flexShrink: 0 }} />
+                  <ExclamationCircleOutlined className="dx-data-manager__alert-icon" />
                   <span>{error}</span>
                 </div>
               )}
@@ -1025,7 +1032,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                   <Button
                     type="link"
                     size="small"
-                    style={{ padding: 0, height: 'auto', fontSize: 11 }}
+                    className="dx-data-manager__inline-link"
                     onClick={onJumpToEntities}
                   >
                     去新建设备
@@ -1034,7 +1041,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
               </label>
               <Select
                 size="small"
-                style={{ width: '100%' }}
+                className="dx-data-manager__full-width"
                 showSearch
                 optionFilterProp="label"
                 placeholder="选择所属设备"
@@ -1083,7 +1090,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                 <Button
                   type="link"
                   size="small"
-                  style={{ padding: 0, height: 'auto', fontSize: 11 }}
+                  className="dx-data-manager__inline-link"
                   onClick={onJumpToSources}
                 >
                   去配置源
@@ -1097,7 +1104,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
               </label>
               <Select
                 size="small"
-                style={{ width: '100%' }}
+                className="dx-data-manager__full-width"
                 placeholder="选择数据源"
                 {...selectProps}
                 value={draft.sourceId || undefined}
@@ -1111,7 +1118,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
             <div className="dx-data-manager__field">
               <label className="dx-data-manager__label">
                 <span className="is-required">JSON 字段路径</span>
-                <span style={{ fontSize: 11, color: '#8193a7' }}>点分路径</span>
+                <span className="dx-data-manager__label-hint">点分路径</span>
               </label>
               <Input
                 size="small"
@@ -1149,7 +1156,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                   </label>
                   <InputNumber
                     size="small"
-                    style={{ width: '100%' }}
+                    className="dx-data-manager__full-width"
                     min={0}
                     max={6}
                     step={1}
@@ -1167,7 +1174,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                   </label>
                   <InputNumber
                     size="small"
-                    style={{ width: '100%' }}
+                    className="dx-data-manager__full-width"
                     placeholder="不限"
                     value={draft.low}
                     onChange={(val) => setDraft((prev) => ({ ...prev, low: val ?? null }))}
@@ -1179,7 +1186,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                   </label>
                   <InputNumber
                     size="small"
-                    style={{ width: '100%' }}
+                    className="dx-data-manager__full-width"
                     placeholder="不限"
                     value={draft.high}
                     onChange={(val) => setDraft((prev) => ({ ...prev, high: val ?? null }))}
@@ -1225,7 +1232,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
             <div className="dx-data-manager__section-label">
               <span>本地模拟参数</span>
               {selectedSource && selectedSource.kind !== 'sim' && (
-                <span style={{ fontSize: 10.5, fontWeight: 400, color: '#8193a7', textTransform: 'none' }}>
+                <span className="dx-data-manager__label-hint">
                   切换为模拟源时生效
                 </span>
               )}
@@ -1238,7 +1245,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                 </label>
                 <Select
                   size="small"
-                  style={{ width: '100%' }}
+                  className="dx-data-manager__full-width"
                   value={draft.simMode}
                   onChange={(val) => setDraft((prev) => ({ ...prev, simMode: val }))}
                   options={allowedSimModes.map((m) => ({
@@ -1255,18 +1262,18 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                 {draft.type === 'number' ? (
                   <InputNumber
                     size="small"
-                    style={{ width: '100%' }}
+                    className="dx-data-manager__full-width"
                     value={typeof draft.simValue === 'number' ? draft.simValue : null}
                     onChange={(val) => setDraft((prev) => ({ ...prev, simValue: val }))}
                   />
                 ) : draft.type === 'boolean' ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, height: 24 }}>
+                  <div className="dx-data-manager__switch-row">
                     <Switch
                       size="small"
                       checked={Boolean(draft.simValue)}
                       onChange={(checked) => setDraft((prev) => ({ ...prev, simValue: checked }))}
                     />
-                    <span style={{ fontSize: 12, color: '#465d75' }}>
+                    <span className="dx-data-manager__switch-label">
                       {draft.simValue ? draft.trueText || '合闸' : draft.falseText || '分闸'}
                     </span>
                   </div>
@@ -1289,7 +1296,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                     </label>
                     <InputNumber
                       size="small"
-                      style={{ width: '100%' }}
+                      className="dx-data-manager__full-width"
                       min={0}
                       value={draft.simAmplitude}
                       onChange={(val) => setDraft((prev) => ({ ...prev, simAmplitude: val }))}
@@ -1303,7 +1310,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                   </label>
                   <InputNumber
                     size="small"
-                    style={{ width: '100%' }}
+                    className="dx-data-manager__full-width"
                     min={1}
                     max={86400}
                     value={draft.simPeriodSec}
@@ -1323,13 +1330,13 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
 
               {selectedDepReason && (
                 <div className="dx-data-manager__ref-lock">
-                  <LockOutlined style={{ marginTop: 2, flexShrink: 0 }} />
+                  <LockOutlined className="dx-data-manager__alert-icon" />
                   <span>{selectedDepReason}。修改名称与参数会保留已有绑定。</span>
                 </div>
               )}
 
               {selectedBindings.length === 0 ? (
-                <div style={{ fontSize: 11.5, color: '#7b8fa4' }}>
+                <div className="dx-data-manager__ref-empty">
                   尚无图形绑定此测点，点击上方「插入画布」可快速放置实时读数标签。
                 </div>
               ) : (
@@ -1343,7 +1350,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
 
         <div className="dx-data-manager__editor-footer">
           <span className="dx-data-manager__shortcut-hint">Ctrl / ⌘ + Enter 保存</span>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div className="dx-data-manager__footer-actions">
             {mode === 'edit' && isDirty && (
               <Button size="small" onClick={handleResetDraft}>
                 还原
@@ -1369,7 +1376,6 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                 (mode === 'edit' && !selectedPoint)
               }
               onClick={handleSave}
-              style={{ background: '#1767DD' }}
             >
               {mode === 'create' ? '创建测点' : '保存修改'}
             </Button>

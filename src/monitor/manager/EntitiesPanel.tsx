@@ -5,6 +5,7 @@ import {
   AimOutlined,
   DeleteOutlined,
   ExclamationCircleOutlined,
+  InfoCircleOutlined,
   LockOutlined,
   PlusCircleOutlined,
   PlusOutlined,
@@ -424,7 +425,7 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
               className="dx-data-manager__search"
               size="small"
               allowClear
-              prefix={<SearchOutlined style={{ color: '#8193a7' }} />}
+              prefix={<SearchOutlined className="dx-data-manager__search-icon" />}
               placeholder="检索编码 / 名称 / 类型 / 位置"
               value={keyword}
               onChange={(e) => handleKeywordChange(e.target.value)}
@@ -440,16 +441,15 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
             aria-label="新建设备"
             icon={<PlusOutlined />}
             onClick={startCreate}
-            style={{ background: '#1767DD' }}
           >
             新建设备
           </Button>
         </div>
 
         {listError && (
-          <div style={{ padding: '8px 14px 0' }}>
-            <div className="dx-data-manager__error-box" style={{ marginBottom: 4 }}>
-              <ExclamationCircleOutlined style={{ marginTop: 2, flexShrink: 0 }} />
+          <div className="dx-data-manager__list-alert">
+            <div className="dx-data-manager__error-box dx-data-manager__error-box--compact">
+              <ExclamationCircleOutlined className="dx-data-manager__alert-icon" />
               <span>{listError}</span>
             </div>
           </div>
@@ -480,11 +480,11 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
             <table className="dx-data-manager__table">
               <thead>
                 <tr>
-                  <th className="dx-data-manager__col-code" style={{ width: 108 }}>设备编码</th>
+                  <th className="dx-data-manager__col-code">设备编码</th>
                   <th>设备名称 / 位置</th>
-                  <th className="dx-data-manager__col-optional" style={{ width: 112 }}>类型 / 电压</th>
-                  <th className="dx-data-manager__col-optional" style={{ width: 88 }}>关联统计</th>
-                  <th className="dx-data-manager__col-actions" style={{ width: 132, textAlign: 'right' }}>操作</th>
+                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-112">类型 / 电压</th>
+                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-88">关联统计</th>
+                  <th className="dx-data-manager__col-actions dx-data-manager__col-actions--entities">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -516,7 +516,7 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
                         )}
                       </td>
                       <td className="dx-data-manager__col-optional">
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        <div className="dx-data-manager__badge-group dx-data-manager__badge-group--wrap">
                           {entity.kind ? (
                             <span className="dx-data-manager__badge">{entity.kind}</span>
                           ) : (
@@ -532,17 +532,16 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
                         </div>
                       </td>
                       <td className="dx-data-manager__col-optional">
-                        <div style={{ display: 'flex', gap: 4 }}>
+                        <div className="dx-data-manager__badge-group">
                           <Tooltip title={`点击查看 ${entity.code} 的测点`}>
                             <span
-                              className={`dx-data-manager__badge dx-data-manager__mono ${
+                              className={`dx-data-manager__badge dx-data-manager__badge--clickable dx-data-manager__mono ${
                                 pts.length > 0 ? 'dx-data-manager__badge--teal' : 'dx-data-manager__badge--muted'
                               }`}
                               onClick={(e) => {
                                 e.stopPropagation()
                                 onViewEntityPoints(entity.id)
                               }}
-                              style={{ cursor: 'pointer' }}
                             >
                               {pts.length}点
                             </span>
@@ -556,7 +555,7 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
                           </span>
                         </div>
                       </td>
-                      <td className="dx-data-manager__col-actions" style={{ textAlign: 'right' }}>
+                      <td className="dx-data-manager__col-actions">
                         <div className="dx-data-manager__row-actions">
                           <ReferencePicker targets={objs} entityId={entity.id} onLocate={onLocate}
                             className="dx-data-manager__icon-btn"
@@ -686,15 +685,22 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
                     isDirty ? '' : 'dx-data-manager__dirty-bar--info'
                   }`}
                 >
-                  <span>
-                    {selectedPageInFiltered === null
-                      ? '当前编辑设备已被左侧筛选隐藏（未保存修改已保留）'
-                      : `当前编辑设备位于第 ${selectedPageInFiltered} 页`}
-                  </span>
+                  <div className="dx-data-manager__dirty-bar-main">
+                    {isDirty ? (
+                      <ExclamationCircleOutlined className="dx-data-manager__alert-icon" />
+                    ) : (
+                      <InfoCircleOutlined className="dx-data-manager__alert-icon" />
+                    )}
+                    <span>
+                      {selectedPageInFiltered === null
+                        ? '当前编辑设备已被左侧筛选隐藏（未保存修改已保留）'
+                        : `当前编辑设备位于第 ${selectedPageInFiltered} 页`}
+                    </span>
+                  </div>
                   <Button
                     type="link"
                     size="small"
-                    style={{ padding: 0, height: 'auto', fontSize: 11.5 }}
+                    className="dx-data-manager__inline-link"
                     onClick={locateSelectedInList}
                   >
                     {selectedPageInFiltered === null ? '显示并定位' : '定位到列表'}
@@ -704,7 +710,7 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
 
               {error && (
                 <div className="dx-data-manager__error-box">
-                  <ExclamationCircleOutlined style={{ marginTop: 2, flexShrink: 0 }} />
+                  <ExclamationCircleOutlined className="dx-data-manager__alert-icon" />
                   <span>{error}</span>
                 </div>
               )}
@@ -715,7 +721,7 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
             <div className="dx-data-manager__field">
               <label className="dx-data-manager__label">
                 <span className="is-required">设备编码</span>
-                <span style={{ fontSize: 11, color: '#8193a7' }}>工程内唯一</span>
+                <span className="dx-data-manager__label-hint">工程内唯一</span>
               </label>
               <Input
                 ref={codeInputRef}
@@ -746,7 +752,7 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
                 </label>
                 <AutoComplete
                   size="small"
-                  style={{ width: '100%' }}
+                  className="dx-data-manager__full-width"
                   aria-label="设备类型"
                   options={KIND_OPTIONS}
                   placeholder="如 断路器"
@@ -764,7 +770,7 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
                 </label>
                 <AutoComplete
                   size="small"
-                  style={{ width: '100%' }}
+                  className="dx-data-manager__full-width"
                   aria-label="电压等级"
                   options={VOLTAGE_OPTIONS}
                   placeholder="如 10kV"
@@ -794,11 +800,11 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
             <div className="dx-data-manager__ref-box">
               <div className="dx-data-manager__ref-title">
                 <span>设备关联与依赖</span>
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div className="dx-data-manager__ref-actions">
                   <Button
                     size="small"
                     type="link"
-                    style={{ padding: 0, height: 'auto', fontSize: 12 }}
+                    className="dx-data-manager__inline-link"
                     onClick={() => onViewEntityPoints(selectedEntity.id)}
                   >
                     测点({selectedPoints.length})
@@ -806,7 +812,7 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
                   <Button
                     size="small"
                     type="link"
-                    style={{ padding: 0, height: 'auto', fontSize: 12, color: '#1767DD' }}
+                    className="dx-data-manager__inline-link"
                     onClick={() => onQuickCreatePoint(selectedEntity.id)}
                   >
                     + 建点
@@ -816,13 +822,13 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
 
               {selectedDepReason && (
                 <div className="dx-data-manager__ref-lock">
-                  <LockOutlined style={{ marginTop: 2, flexShrink: 0 }} />
+                  <LockOutlined className="dx-data-manager__alert-icon" />
                   <span>{selectedDepReason}。修改编码与名称不会破坏已有引用。</span>
                 </div>
               )}
 
               {selectedObjects.length === 0 ? (
-                <div style={{ fontSize: 11.5, color: '#7b8fa4' }}>
+                <div className="dx-data-manager__ref-empty">
                   暂未在画布上关联图形，可在画布选中图元后于右侧属性面板绑定此设备。
                 </div>
               ) : (
@@ -836,7 +842,7 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
 
         <div className="dx-data-manager__editor-footer">
           <span className="dx-data-manager__shortcut-hint">Ctrl / ⌘ + Enter 保存</span>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div className="dx-data-manager__footer-actions">
             {mode === 'edit' && isDirty && (
               <Button size="small" onClick={handleResetDraft}>
                 还原
@@ -858,7 +864,6 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
               size="small"
               disabled={mode === 'edit' && !selectedEntity}
               onClick={handleSave}
-              style={{ background: '#1767DD' }}
             >
               {mode === 'create' ? '创建设备' : '保存修改'}
             </Button>

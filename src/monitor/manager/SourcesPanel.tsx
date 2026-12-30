@@ -449,7 +449,7 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                 className="dx-data-manager__search"
                 size="small"
                 allowClear
-                prefix={<SearchOutlined style={{ color: '#8193a7' }} />}
+                prefix={<SearchOutlined className="dx-data-manager__search-icon" />}
                 placeholder="检索名称 / 类型 / 地址"
                 value={keyword}
                 onChange={(e) => handleKeywordChange(e.target.value)}
@@ -463,18 +463,17 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
               type="primary"
               size="small"
               aria-label="新建数据源"
-            icon={<PlusOutlined />}
+              icon={<PlusOutlined />}
               onClick={startCreate}
-              style={{ background: '#1767DD' }}
             >
               新建数据源
             </Button>
           </div>
 
           {listError && (
-            <div style={{ padding: '8px 14px 0' }}>
-              <div className="dx-data-manager__error-box" style={{ marginBottom: 4 }}>
-                <ExclamationCircleOutlined style={{ marginTop: 2, flexShrink: 0 }} />
+            <div className="dx-data-manager__list-alert">
+              <div className="dx-data-manager__error-box dx-data-manager__error-box--compact">
+                <ExclamationCircleOutlined className="dx-data-manager__alert-icon" />
                 <span>{listError}</span>
               </div>
             </div>
@@ -507,9 +506,9 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                   <tr>
                     <th className="dx-data-manager__col-source-name">名称 / 类型</th>
                     <th className="dx-data-manager__col-optional">网关地址</th>
-                    <th className="dx-data-manager__col-optional" style={{ width: 122 }}>间隔 / 过期</th>
-                    <th className="dx-data-manager__col-stat" style={{ width: 72 }}>测点</th>
-                    <th className="dx-data-manager__col-actions" style={{ width: 64, textAlign: 'right' }}>操作</th>
+                    <th className="dx-data-manager__col-optional dx-data-manager__col-w-122">间隔 / 过期</th>
+                    <th className="dx-data-manager__col-stat">测点</th>
+                    <th className="dx-data-manager__col-actions dx-data-manager__col-actions--sources">操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -532,7 +531,7 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                           <div className="dx-data-manager__cell-sub dx-data-manager__mono dx-data-manager__source-label" title={source.id}>
                             {compactSourceLabel(source.id)}
                           </div>
-                          <div style={{ marginTop: 2 }}>
+                          <div className="dx-data-manager__cell-tags">
                             <span
                               className={`dx-data-manager__badge ${
                                 source.kind === 'sim'
@@ -546,11 +545,10 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                         </td>
                         <td className="dx-data-manager__col-optional">
                           {source.kind === 'sim' ? (
-                            <span style={{ color: '#8193a7', fontSize: 12 }}>本机离线模拟（无网络请求）</span>
+                            <span className="dx-data-manager__muted-text">本机离线模拟（无网络请求）</span>
                           ) : (
                             <div
-                              className="dx-data-manager__mono"
-                              style={{ fontSize: 12, color: '#243b55', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                              className="dx-data-manager__mono dx-data-manager__url-text"
                               title={source.url}
                             >
                               {source.url}
@@ -558,7 +556,7 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                           )}
                         </td>
                         <td className="dx-data-manager__col-optional">
-                          <div className="dx-data-manager__mono" style={{ fontSize: 12 }}>
+                          <div className="dx-data-manager__mono dx-data-manager__text-sm">
                             {source.intervalMs} ms
                           </div>
                           <div className="dx-data-manager__cell-sub dx-data-manager__mono">
@@ -568,10 +566,9 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                         <td className="dx-data-manager__col-stat">
                           <Tooltip title={`点击筛选使用「${source.name}」的测点`}>
                             <span
-                              className={`dx-data-manager__badge dx-data-manager__mono ${
+                              className={`dx-data-manager__badge dx-data-manager__badge--clickable dx-data-manager__mono ${
                                 pts.length > 0 ? 'dx-data-manager__badge--teal' : 'dx-data-manager__badge--muted'
                               }`}
-                              style={{ cursor: 'pointer' }}
                               onClick={(e) => {
                                 e.stopPropagation()
                                 onViewSourcePoints(source.id)
@@ -581,7 +578,7 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                             </span>
                           </Tooltip>
                         </td>
-                        <td className="dx-data-manager__col-actions" style={{ textAlign: 'right' }}>
+                        <td className="dx-data-manager__col-actions">
                           <div className="dx-data-manager__row-actions">
                             {depReason ? (
                               <Tooltip title={depReason}>
@@ -670,15 +667,22 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                       isDirty ? '' : 'dx-data-manager__dirty-bar--info'
                     }`}
                   >
-                    <span>
-                      {isDirty
-                        ? '当前编辑数据源已被左侧筛选隐藏（未保存修改已保留）'
-                        : '当前编辑数据源已被左侧筛选隐藏'}
-                    </span>
+                    <div className="dx-data-manager__dirty-bar-main">
+                      {isDirty ? (
+                        <ExclamationCircleOutlined className="dx-data-manager__alert-icon" />
+                      ) : (
+                        <InfoCircleOutlined className="dx-data-manager__alert-icon" />
+                      )}
+                      <span>
+                        {isDirty
+                          ? '当前编辑数据源已被左侧筛选隐藏（未保存修改已保留）'
+                          : '当前编辑数据源已被左侧筛选隐藏'}
+                      </span>
+                    </div>
                     <Button
                       type="link"
                       size="small"
-                      style={{ padding: 0, height: 'auto', fontSize: 11.5 }}
+                      className="dx-data-manager__inline-link"
                       onClick={locateSelectedInList}
                     >
                       显示并定位
@@ -688,7 +692,7 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
 
                 {error && (
                   <div className="dx-data-manager__error-box">
-                    <ExclamationCircleOutlined style={{ marginTop: 2, flexShrink: 0 }} />
+                    <ExclamationCircleOutlined className="dx-data-manager__alert-icon" />
                     <span>{error}</span>
                   </div>
                 )}
@@ -760,7 +764,7 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="dx-data-manager__help" style={{ marginBottom: 10 }}>
+                <div className="dx-data-manager__help dx-data-manager__help--block">
                   本地模拟源按测点自身的波形与周期在浏览器离线生成数据，无需网络地址。
                 </div>
               )}
@@ -776,7 +780,7 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                   </label>
                   <InputNumber
                     size="small"
-                    style={{ width: '100%' }}
+                    className="dx-data-manager__full-width"
                     min={MIN_INTERVAL_MS}
                     max={MAX_INTERVAL_MS}
                     step={500}
@@ -793,7 +797,7 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                   </label>
                   <InputNumber
                     size="small"
-                    style={{ width: '100%' }}
+                    className="dx-data-manager__full-width"
                     min={MIN_STALE_MS}
                     max={MAX_STALE_MS}
                     step={1000}
@@ -814,7 +818,7 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                     <Button
                       type="link"
                       size="small"
-                      style={{ padding: 0, height: 'auto', fontSize: 12 }}
+                      className="dx-data-manager__inline-link"
                       onClick={() => onViewSourcePoints(selectedSource.id)}
                     >
                       查看关联测点
@@ -824,11 +828,11 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
 
                 {selectedDepReason ? (
                   <div className="dx-data-manager__ref-lock">
-                    <LockOutlined style={{ marginTop: 2, flexShrink: 0 }} />
+                    <LockOutlined className="dx-data-manager__alert-icon" />
                     <span>{selectedDepReason}。修改源名称、地址或周期不会破坏已有测点引用。</span>
                   </div>
                 ) : (
-                  <div style={{ fontSize: 11.5, color: '#7b8fa4' }}>
+                  <div className="dx-data-manager__ref-empty">
                     当前无测点引用此数据源，可直接编辑或删除。
                   </div>
                 )}
@@ -840,7 +844,7 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
 
           <div className="dx-data-manager__editor-footer">
             <span className="dx-data-manager__shortcut-hint">Ctrl / ⌘ + Enter 保存</span>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div className="dx-data-manager__footer-actions">
               {mode === 'edit' && isDirty && (
                 <Button size="small" onClick={handleResetDraft}>
                   还原
@@ -856,7 +860,6 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                 size="small"
                 disabled={mode === 'edit' && !selectedSource}
                 onClick={handleSave}
-                style={{ background: '#1767DD' }}
               >
                 {mode === 'create' ? '创建数据源' : '保存修改'}
               </Button>

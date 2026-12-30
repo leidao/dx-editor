@@ -214,17 +214,11 @@ const DataManager: React.FC<DataManagerProps> = ({
         maskClosable
         onCancel={handleClose}
         className="dx-data-manager-modal"
-        styles={{
-          mask: {
-            backgroundColor: 'rgba(16, 37, 63, 0.22)',
-          },
-        }}
       >
         <div className="dx-data-manager" role="dialog" aria-label="工程数据管理">
           {/* 顶部栏 */}
           <div className="dx-data-manager__header">
             <div className="dx-data-manager__title-group">
-              <span className="dx-data-manager__title-mark" />
               <h2 className="dx-data-manager__title">工程数据管理</h2>
               <span className="dx-data-manager__project-meta" title={project.name || '未命名工程'}>
                 {project.name || '未命名工程'}
