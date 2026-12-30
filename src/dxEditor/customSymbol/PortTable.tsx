@@ -28,6 +28,7 @@ export type PortTableProps = {
   baseSize: [number, number]
   selectedIndices: number[]
   portWarning: string | null
+  locked?: boolean
   onSelectIndices: (indices: number[]) => void
   onCommitPorts: (
     nextPorts: CustomSymbolPort[],
@@ -122,6 +123,7 @@ export default function PortTable({
   baseSize,
   selectedIndices,
   portWarning,
+  locked = false,
   onSelectIndices,
   onCommitPorts,
   onWarning
@@ -399,6 +401,7 @@ export default function PortTable({
               aria-label={`端口布局 ${preset.label}`}
               aria-pressed={activeLayout === preset.id}
               title={preset.description}
+              disabled={locked}
               className={`dx-sym-layout-card${activeLayout === preset.id ? ' is-active' : ''}`}
               onClick={() => triggerApplyLayout(preset.id)}
             >
@@ -502,6 +505,7 @@ export default function PortTable({
               type="button"
               data-testid="toggle-port-paste"
               aria-expanded={pasteOpen}
+              disabled={locked}
               className={`dx-sym-paste-toggle${pasteOpen ? ' is-open' : ''}`}
               onClick={() => setPasteOpen(prev => !prev)}
             >
@@ -620,6 +624,7 @@ export default function PortTable({
                       aria-label={`端口 ${idx + 1} 名称`}
                       maxLength={MAX_PORT_NAME_LENGTH}
                       placeholder={`P${idx + 1}`}
+                      disabled={locked}
                       value={port.name ?? ''}
                       onChange={e => updatePortName(idx, e.target.value)}
                       onKeyDown={e => handleCellEnter(idx, e)}
@@ -627,6 +632,7 @@ export default function PortTable({
                     <select
                       className="dx-sym-native-select"
                       aria-label={`端口 ${idx + 1} 方向`}
+                      disabled={locked}
                       value={port.dir ?? ''}
                       onChange={e => updatePortDir(idx, e.target.value)}
                     >
@@ -641,6 +647,7 @@ export default function PortTable({
                       inputMode="decimal"
                       className="dx-sym-native-input is-num"
                       aria-label={`端口 ${idx + 1} 位置百分比`}
+                      disabled={locked}
                       title={
                         isInteriorPort(port)
                           ? `内部坐标 X%,Y% (${port.rx}, ${port.ry})`
@@ -667,6 +674,7 @@ export default function PortTable({
                       className="dx-sym-port-del"
                       aria-label={`删除端口 ${idx + 1}`}
                       title={`删除端口 ${idx + 1}`}
+                      disabled={locked}
                       onClick={e => {
                         e.stopPropagation()
                         removePortAt(idx)
@@ -685,7 +693,7 @@ export default function PortTable({
           type="button"
           className="dx-sym-add-row-btn"
           aria-label="添加端口"
-          disabled={ports.length >= MAX_SYMBOL_PORTS}
+          disabled={locked || ports.length >= MAX_SYMBOL_PORTS}
           onClick={() => addOnePortRow(true)}
         >
           <PlusOutlined />

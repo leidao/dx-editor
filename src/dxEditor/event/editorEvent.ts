@@ -8,6 +8,7 @@
 import { IEvent } from '@/dxCanvas/event'
 import { PointerEvent, DragEvent } from './index'
 import { Object2D } from '@/dxCanvas'
+import type { CustomSymbolDef } from '../customSymbol/schema'
 type Type =
   'hover' | 'hoverLeave' | 'hoverEnter' | 'select' | 'unselect' |
   'add' | 'update' | 'remove' | 'before_paste' | 'paste' | 'shear' | 'copy' |
@@ -45,6 +46,7 @@ export class EditorEvent extends IEvent {
   cancel?: boolean
   cell?: { row: number, col: number }
   symbolId?: string
+  forkSymbol?: CustomSymbolDef
   makerSource?: 'template' | 'selection' | 'shortcut'
   /** The validated document for this committed edit, shared with draft storage. */
   snapshot?: string
@@ -52,7 +54,8 @@ export class EditorEvent extends IEvent {
   historyLabel?: string
   constructor(type: Type, data: {
     target?: Object2D | Object2D[], origin?: PointerEvent | DragEvent | null, cancel?: boolean,
-    cell?: EditorEvent['cell'], symbolId?: string, makerSource?: EditorEvent['makerSource'],
+    cell?: EditorEvent['cell'], symbolId?: string, forkSymbol?: CustomSymbolDef,
+    makerSource?: EditorEvent['makerSource'],
     historyGroup?: symbol, historyLabel?: string
   } = {}) {
     super(type)

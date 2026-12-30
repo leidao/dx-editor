@@ -675,9 +675,31 @@ export function parseCustomSymbolPack(rawText: string): CustomSymbolPack {
   }
 }
 
+export const LEGACY_CORE_BUILTIN_SYMBOL_IDS: ReadonlySet<string> = new Set([
+  '断路器1', '断路器2', '断路器3', '刀闸', '接地刀闸', '熔断器', '避雷器',
+  '两卷变', '三卷变', '双绕组变压器', '三绕组变压器', '站用变',
+  '电流互感器', '电压互感器', '电缆终端', '电缆分支箱', '出线箭头',
+  '光伏电源', '光伏阵列', '并网逆变器', '风电机组', '储能变流器', '储能电池簇', '充电桩',
+  '发电机', '电动机', '负荷',
+  '电源', '电池', '电容器', '电抗器', '消弧线圈', '接地'
+])
+
+export const EXTENDED_BUILTIN_SYMBOL_IDS: ReadonlySet<string> = new Set([
+  '负荷开关', '双电源切换开关', '手车开关', '接触器', '接地变', '隔离变压器', '并网柜',
+  '配电箱', '零序电流互感器', '继电器', '多功能电表', '汇流箱', '升压箱变', '柴发机组',
+  '调节阀', '止回阀', '离心泵', '换热器', '储罐水箱', '离心风机', '压缩机', '流量计', '压力变送器',
+  'PLC 控制器', '变频器', '温度传感器', '液位传感器', '阀门执行器', '声光报警器'
+])
+
+export const BUILTIN_SYMBOL_IDS_SET: ReadonlySet<string> = new Set([
+  ...LEGACY_CORE_BUILTIN_SYMBOL_IDS,
+  ...EXTENDED_BUILTIN_SYMBOL_IDS
+])
+
 /**
  * 方案 A：将自定义图元定义实例化为自包含标准 Img 对象。
  * hoverStyle / selectStyle 留空防 3 倍体积与解码闪烁，userData 完整携带 symbolId / portSize / ellipseData。
+ * 对既有 33 个核心内置图元保持纯 { x, y } 端口结构以 100% 兼容历史图纸与精确深等测试。
  */
 export function instantiateCustomSymbol(
   def: CustomSymbolDef,
@@ -685,11 +707,12 @@ export function instantiateCustomSymbol(
 ): Img {
   const valid = validateCustomSymbolDef(def)
   const [w, h] = valid.baseSize
+  const isLegacyCore = LEGACY_CORE_BUILTIN_SYMBOL_IDS.has(valid.id)
   const ellipseData = valid.ports.map(p => ({
     x: round3(p.rx * w),
     y: round3(p.ry * h),
-    ...(p.name ? { name: p.name } : {}),
-    ...(p.dir ? { dir: p.dir } : {})
+    ...(!isLegacyCore && p.name ? { name: p.name } : {}),
+    ...(!isLegacyCore && p.dir ? { dir: p.dir } : {})
   }))
 
   const img = new Img({
@@ -739,7 +762,7 @@ export function extractProjectCustomSymbols(
     const data = item.userData
     if (!data || typeof data !== 'object' || Array.isArray(data)) return
     const symbolId = data.symbolId
-    if (!isValidSymbolId(symbolId) || seenIds.has(symbolId)) return
+    if (!isValidSymbolId(symbolId) || BUILTIN_SYMBOL_IDS_SET.has(symbolId) || seenIds.has(symbolId)) return
 
     const portSize = readNodePair(data.portSize)
     const imgSize = readNodePair(item.size)

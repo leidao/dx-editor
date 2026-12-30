@@ -102,6 +102,23 @@ function deriveSelectionSymbolName(
   return allocateDefaultCustomSymbolName(existingSymbols)
 }
 
+function allocateForkCustomSymbolName(
+  source: CustomSymbolDef,
+  existingSymbols: readonly CustomSymbolDef[]
+): string {
+  const groupPrefix = source.category.trim() || '内置图元'
+  const baseLeaf = `${source.name.trim() || '图元'}-定制`
+  const takenNames = new Set(existingSymbols.map(s => s.name.trim()))
+  if (!takenNames.has(baseLeaf)) {
+    return `${groupPrefix}/${baseLeaf}`
+  }
+  let idx = 2
+  while (takenNames.has(`${baseLeaf} ${idx}`)) {
+    idx += 1
+  }
+  return `${groupPrefix}/${baseLeaf} ${idx}`
+}
+
 const toolHints: Record<string, string> = {
   drawWire: '点击端口接线，单击添加折点　Enter 完成　Esc 取消',
   drawBusbar: '依次点击母线起点、终点　Esc 取消',
@@ -507,6 +524,23 @@ export default function App() {
     })
     view.addEventListener(EditorEvent.MAKE_SYMBOL, event => {
       const existingSymbols = listCustomSymbols()
+      if (event.forkSymbol) {
+        const src: CustomSymbolDef = event.forkSymbol
+        const clonedSource: CustomSymbolDef = {
+          ...src,
+          keywords: [...src.keywords],
+          baseSize: [src.baseSize[0], src.baseSize[1]],
+          ports: src.ports.map(p => ({ ...p })),
+          ...(src.template ? { template: { ...src.template } } : {})
+        }
+        setSymbolMaker({
+          mode: 'fork',
+          sourceSymbol: clonedSource,
+          defaultName: allocateForkCustomSymbolName(clonedSource, existingSymbols)
+        })
+        return
+      }
+
       if (event.symbolId) {
         const existing = existingSymbols.find(item => item.id === event.symbolId)
         if (!existing) {

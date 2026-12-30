@@ -1,5 +1,5 @@
 /*
- * @Description: 图元与实时组件库（置顶我的图元个人库、两级斜杠分组、悬停端口透视、损坏备份下载、当前工程离线提取与图元包导入导出）
+ * @Description: 图元与实时组件库（置顶我的图元个人库、62 纯矢量内置图元、一键定制、行业示例包、两级斜杠分组、悬停端口透视、损坏备份下载、当前工程离线提取与图元包导入导出）
  * @Author: ldx
  * @Date: 2023-12-21 11:03:37
  */
@@ -22,11 +22,14 @@ import type { EditorView } from '@/dxEditor'
 import { resolveCanvasThemeProfile, rewriteSvgDataUri } from '@/dxEditor/canvasThemeAdapter'
 import EditorContext from '@/dxEditor/context'
 import {
+  buildStarterCustomSymbolPack,
   clearCorruptSymbolBackup,
   dismissCorruptRecoveryNotice,
   extractCategoryFromName,
   extractProjectCustomSymbols,
+  getBuiltinSymbolGroups,
   hasPendingCorruptRecoveryNotice,
+  importCustomSymbolPack,
   inspectSelectionForSymbol,
   listCustomSymbols,
   loadCustomSymbolLibrary,
@@ -40,8 +43,6 @@ import {
 import SymbolPackImportModal from '@/dxEditor/customSymbol/SymbolPackImportModal'
 import { EditorEvent } from '@/dxEditor/event'
 import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/dxEditor/theme'
-
-import imgGroups, { SymbolItem } from './imgs'
 
 export type WidgetKind = 'readout' | 'lamp' | 'bar' | 'trend'
 
@@ -68,6 +69,14 @@ type CategoryGroupBucket = {
     items: EnrichedSymbolItem[]
   }>
   totalCount: number
+}
+
+type BuiltinContextMenuState = {
+  x: number
+  y: number
+  symbol: CustomSymbolDef
+  groupName: string
+  openedAt: number
 }
 
 const WIDGETS: { kind: WidgetKind; label: string; keywords: string; icon: React.ReactNode }[] = [
@@ -122,10 +131,12 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
   const editor = editorProp ?? contextEditor
   const theme = useSyncExternalStore(subscribeWorkbenchTheme, getWorkbenchTheme)
   const themeProfile = useMemo(() => resolveCanvasThemeProfile(undefined, theme, true), [theme])
+  const builtinGroups = useMemo(() => getBuiltinSymbolGroups(), [])
 
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [packImportOpen, setPackImportOpen] = useState(false)
+  const [builtinCtxMenu, setBuiltinCtxMenu] = useState<BuiltinContextMenuState | null>(null)
 
   const [{ symbols: personalSymbols, recovered: corruptRecovered, corruptRaw }, setLibraryState] =
     useState(() => {
@@ -171,6 +182,22 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
       editor.removeEventListener(EditorEvent.UPDATE, syncProjectSymbols)
     }
   }, [editor])
+
+  useEffect(() => {
+    if (!builtinCtxMenu) return
+    const closeMenu = () => setBuiltinCtxMenu(null)
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setBuiltinCtxMenu(null)
+    }
+    window.addEventListener('pointerdown', closeMenu)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('blur', closeMenu)
+    return () => {
+      window.removeEventListener('pointerdown', closeMenu)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('blur', closeMenu)
+    }
+  }, [builtinCtxMenu])
 
   const term = query.trim().toLocaleLowerCase()
 
@@ -247,25 +274,17 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
     )
   }, [term])
 
-  const filteredGroups = useMemo(() => {
-    if (!term) return imgGroups
-    return imgGroups
+  const filteredBuiltinGroups = useMemo(() => {
+    if (!term) return builtinGroups
+    return builtinGroups
       .map(group => ({
         ...group,
-        children: group.children.filter(img =>
-          [img.name, img.keywords].some(value => value?.toLocaleLowerCase().includes(term))
+        symbols: group.symbols.filter(sym =>
+          [sym.name, ...sym.keywords].some(value => value?.toLocaleLowerCase().includes(term))
         )
       }))
-      .filter(group => group.children.length > 0)
-  }, [term])
-
-  const dragstart = (event: React.DragEvent<HTMLElement>, item: SymbolItem) => {
-    if (!editor) return
-    editor.beginSymbolDrag(item)
-    event.dataTransfer.setData('img', item.url)
-    event.dataTransfer.setData('name', item.name)
-    event.dataTransfer.effectAllowed = 'copy'
-  }
+      .filter(group => group.symbols.length > 0)
+  }, [builtinGroups, term])
 
   const customDragStart = (event: React.DragEvent<HTMLElement>, def: CustomSymbolDef) => {
     if (!editor) return
@@ -274,8 +293,75 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
     event.dataTransfer.effectAllowed = 'copy'
   }
 
-  const toggleGroup = (key: string) => {
-    setCollapsed(prev => ({ ...prev, [key]: !prev[key] }))
+  const toggleGroup = (key: string, defaultCollapsed = false) => {
+    setCollapsed(prev => {
+      const cur = key in prev ? prev[key] : defaultCollapsed
+      return { ...prev, [key]: !cur }
+    })
+  }
+
+  const triggerForkBuiltin = (sym: CustomSymbolDef, groupName: string) => {
+    if (!editor) return
+    setBuiltinCtxMenu(null)
+    editor.finishTool()
+    editor.dispatchEvent(
+      EditorEvent.MAKE_SYMBOL,
+      new EditorEvent('makeSymbol', {
+        forkSymbol: {
+          ...sym,
+          category: groupName || sym.category
+        }
+      })
+    )
+  }
+
+  const handleBuiltinContextMenu = (
+    event: React.MouseEvent<HTMLElement>,
+    sym: CustomSymbolDef,
+    groupName: string
+  ) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const maxX = typeof window !== 'undefined' ? Math.max(20, window.innerWidth - 200) : event.clientX
+    const maxY = typeof window !== 'undefined' ? Math.max(20, window.innerHeight - 60) : event.clientY
+    setBuiltinCtxMenu({
+      x: Math.min(event.clientX, maxX),
+      y: Math.min(event.clientY, maxY),
+      symbol: sym,
+      groupName,
+      openedAt: performance.now()
+    })
+  }
+
+  const handleLoadStarterPack = () => {
+    editor?.finishTool()
+    try {
+      const pack = buildStarterCustomSymbolPack()
+      const payload = serializeCustomSymbolPack(pack.symbols)
+      const res = importCustomSymbolPack(payload, 'skip')
+      if (!res.ok) {
+        message.error(res.message ?? '加载示例图元包失败')
+        return
+      }
+      if (res.imported > 0) {
+        message.success({
+          key: 'starter-pack-loaded',
+          content:
+            res.skipped > 0
+              ? `已补充加载 ${res.imported} 个示例图元（跳过 ${res.skipped} 个同名项）`
+              : `已加载 ${res.imported} 个多行业复合示例图元`,
+          duration: 2.2
+        })
+      } else {
+        message.info({
+          key: 'starter-pack-loaded',
+          content: `示例图元包（${res.skipped} 个）已存在于我的图元，已自动跳过重复项`,
+          duration: 2.2
+        })
+      }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '加载示例图元包失败')
+    }
   }
 
   const handlePrimaryCreate = (forceTemplate = false) => {
@@ -494,7 +580,7 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
     filteredPersonal.length > 0 ||
     filteredProjectSymbols.length > 0 ||
     filteredWidgets.length > 0 ||
-    filteredGroups.length > 0
+    filteredBuiltinGroups.length > 0
 
   const personalCollapsed = !term && !!collapsed.__personal__
   const projectCollapsed = !term && !!collapsed.__project__
@@ -514,7 +600,14 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
         />
       </div>
 
-      <div className="dx-library-scroll">
+      <div
+        className="dx-library-scroll"
+        onScroll={() => {
+          if (builtinCtxMenu && performance.now() - builtinCtxMenu.openedAt > 160) {
+            setBuiltinCtxMenu(null)
+          }
+        }}
+      >
         {/* 王牌主入口 1：置顶第一位「我的图元」+ 宋韵青绿主按钮「+ 新建图元」 */}
         {showPersonalSection && (
           <section className="dx-library-section dx-personal-top" aria-label="我的图元">
@@ -599,6 +692,7 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                       <button
                         type="button"
                         className="dx-custom-guide-cta"
+                        title="从工业模板快速新建图元"
                         onClick={() => handlePrimaryCreate(true)}
                       >
                         从模板新建
@@ -606,7 +700,17 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                       <button
                         type="button"
                         className="dx-custom-mini-btn"
+                        data-testid="load-starter-symbol-pack"
+                        title="一键加载 6 个多行业复合示例自定义图元"
+                        onClick={handleLoadStarterPack}
+                      >
+                        示例图元包
+                      </button>
+                      <button
+                        type="button"
+                        className="dx-custom-mini-btn"
                         aria-label="导入图元包"
+                        title="导入自定义图元包 (.json)"
                         onClick={() => {
                           editor?.finishTool()
                           setPackImportOpen(true)
@@ -619,6 +723,15 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                 ) : (
                   <>
                     <div className="dx-custom-toolbar">
+                      <button
+                        type="button"
+                        className="dx-custom-mini-btn"
+                        data-testid="load-starter-symbol-pack"
+                        title="一键加载 6 个多行业复合示例自定义图元（已存在项自动跳过）"
+                        onClick={handleLoadStarterPack}
+                      >
+                        示例图元包
+                      </button>
                       <button
                         type="button"
                         className="dx-custom-mini-btn"
@@ -785,15 +898,21 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
           </section>
         )}
 
-        {filteredGroups.map(group => {
-          const isCollapsed = !term && !!collapsed[group.key]
+        {filteredBuiltinGroups.map(group => {
+          const isCollapsed =
+            !term &&
+            (group.key in collapsed ? collapsed[group.key] : group.defaultCollapsed)
           return (
-            <section key={group.key} className="dx-library-section">
+            <section
+              key={group.key}
+              className="dx-library-section"
+              data-testid={`builtin-group-${group.key}`}
+            >
               <button
                 type="button"
                 className="dx-library-group-header"
                 aria-expanded={!isCollapsed}
-                onClick={() => toggleGroup(group.key)}
+                onClick={() => toggleGroup(group.key, group.defaultCollapsed)}
               >
                 <span className="dx-library-group-caret">
                   {isCollapsed ? <RightOutlined /> : <DownOutlined />}
@@ -801,37 +920,66 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                 <span className="dx-library-group-name" title={group.name}>
                   {group.name}
                 </span>
-                <span className="dx-library-group-count">{group.children.length}</span>
+                <span className="dx-library-group-count">{group.symbols.length}</span>
               </button>
 
               {!isCollapsed && (
                 <div className="dx-library-grid">
-                  {group.children.map((img: SymbolItem) => (
-                    <button
-                      key={img.id}
-                      type="button"
-                      draggable
-                      aria-label={`放置${img.name}`}
-                      title={`点击或拖拽放置${img.name}`}
-                      className="dx-library-symbol-tile"
-                      onDragStart={event => dragstart(event, img)}
-                      onDragEnd={() => editor?.endSymbolDrag()}
-                      onClick={() =>
-                        editor?.tool.setActiveTool('addPic', { src: img.url, name: img.name })
+                  {group.symbols.map(sym => (
+                    <div
+                      key={sym.id}
+                      className="dx-library-tile-wrap"
+                      onContextMenu={event =>
+                        handleBuiltinContextMenu(event, sym, group.name)
                       }
                     >
-                      <span className="dx-library-symbol-preview">
-                        <img
-                          src={img.url}
-                          alt={img.name}
-                          draggable={false}
-                          className="dx-library-symbol-icon"
-                        />
-                      </span>
-                      <span className="dx-library-symbol-label" title={img.name}>
-                        {img.name}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        draggable
+                        aria-label={`放置${sym.name}`}
+                        title={`点击或拖拽放置${sym.name}（右键可复制定制）`}
+                        className="dx-library-symbol-tile"
+                        onDragStart={event => customDragStart(event, sym)}
+                        onDragEnd={() => editor?.endSymbolDrag()}
+                        onClick={() =>
+                          editor?.tool.setActiveTool('addPic', { customSymbol: sym })
+                        }
+                      >
+                        <span className="dx-library-symbol-preview">
+                          <img
+                            src={rewriteSvgDataUri(sym.svgSrc, themeProfile)}
+                            alt={sym.name}
+                            draggable={false}
+                            className="dx-library-symbol-icon is-pure-vector"
+                          />
+                        </span>
+                        <span className="dx-library-symbol-label" title={sym.name}>
+                          {sym.name}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="dx-library-tile-fork"
+                        data-testid={`fork-builtin-${sym.id}`}
+                        aria-label={`定制${sym.name}`}
+                        title="复制并定制端口/外观"
+                        onClick={event => {
+                          event.stopPropagation()
+                          triggerForkBuiltin(sym, group.name)
+                        }}
+                      >
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                          <path
+                            d="M11.6 2.2L13.8 4.4L5.6 12.6L2.5 13.5L3.4 10.4Z M9.9 3.9L12.1 6.1"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -845,6 +993,28 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
           </div>
         )}
       </div>
+
+      {builtinCtxMenu && (
+        <div
+          role="menu"
+          aria-label={`内置图元操作 · ${builtinCtxMenu.symbol.name}`}
+          data-testid="builtin-symbol-context-menu"
+          className="dx-builtin-context-menu"
+          style={{ left: builtinCtxMenu.x, top: builtinCtxMenu.y }}
+          onPointerDown={event => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="dx-builtin-context-item"
+            onClick={() =>
+              triggerForkBuiltin(builtinCtxMenu.symbol, builtinCtxMenu.groupName)
+            }
+          >
+            复制并送入制作器定制
+          </button>
+        </div>
+      )}
 
       <SymbolPackImportModal
         open={packImportOpen}

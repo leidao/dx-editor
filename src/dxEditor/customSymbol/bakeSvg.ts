@@ -21,7 +21,13 @@ import type { DrawingTable } from '@/dxCanvas/objects/drawingTable'
 import { parseCssColor, relativeLuminance } from '@/dxEditor/canvasThemeAdapter'
 import { checkImage } from '@/monitor/document'
 import { hasInk } from '@/monitor/ink'
-import { MAX_BASE_SIZE, MAX_SYMBOL_SVG_BYTES, round3, utf8ByteLength } from './schema'
+import {
+  BUILTIN_SYMBOL_IDS_SET,
+  MAX_BASE_SIZE,
+  MAX_SYMBOL_SVG_BYTES,
+  round3,
+  utf8ByteLength
+} from './schema'
 
 export type SelectionRejectCode =
   | 'EMPTY_SELECTION'
@@ -240,7 +246,11 @@ export function inspectSelectionForSymbol(nodes: readonly Object2D[]): Selection
 
   const inspectSubtree = (node: Object2D): boolean => {
     if (reject) return false
-    if (node.userData?.symbolId) {
+    if (
+      typeof node.userData?.symbolId === 'string' &&
+      node.userData.symbolId &&
+      !BUILTIN_SYMBOL_IDS_SET.has(node.userData.symbolId)
+    ) {
       reject = {
         code: 'NESTED_CUSTOM_SYMBOL',
         message: '暂不支持将已有自定义图元嵌套制作成新图元，请取消勾选已有自定义图元'
