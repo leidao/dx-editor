@@ -51,7 +51,7 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
       const colorRow = (key: 'fillStyle' | 'strokeStyle', label: string) => {
         const value = sharedValue(shapes, shape => shape.style[key]?.toString() || null)
         return <div className="dx-prop-row">{label}
-          <ColorPicker value={value ?? null} size="small" className="w-180px"
+          <ColorPicker value={value ?? null} size="small" className="dx-prop-control"
             showText={value ? true : () => value === null ? '无' + label : '混合'}
             onChangeComplete={color => {
               const next = color.toRgbString()
@@ -77,7 +77,7 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
           {colorRow('fillStyle', '填充')}
           {colorRow('strokeStyle', '描边')}
           <div className="dx-prop-row">线宽
-            <NumberInput aria-label="形状线宽" min={0.1} max={100} className="w-180px"
+            <NumberInput aria-label="形状线宽" min={0.1} max={100} className="dx-prop-control"
               disabled={!stroked.length} value={width} placeholder={stroked.length ? '混合' : '无描边'}
               onChange={next => {
                 for (const shape of stroked) shape.style.lineWidth = next

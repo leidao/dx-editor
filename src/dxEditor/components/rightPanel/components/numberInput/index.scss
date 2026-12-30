@@ -1,7 +1,6 @@
-.panel_input_number{
-  .ant-input-number-input-wrap{
-    input {
-      font-size: 12px !important;
-    }
+.panel_input_number {
+  .ant-input-number .ant-input-number-input-wrap input {
+    font-size: var(--dx-font-sm);
+    font-variant-numeric: tabular-nums;
   }
 }

@@ -84,21 +84,21 @@ const Preferences = ({ onCanvas }: { onCanvas: () => void }) => {
   const items: MenuProps['items'] = [
     {
       key: 'shortcuts',
-      label: <span className="text-12px ml-10px">快捷键设置</span>,
+      label: <span className="dx-dropdown-label">快捷键设置</span>,
       icon: <快捷键 />,
       onClick: openShortcuts
     },
     {
       key: 'canvas',
-      label: <span className="text-12px ml-10px">画布设置</span>,
-      icon: <span className="w-16px h-16px" />,
+      label: <span className="dx-dropdown-label">画布设置</span>,
+      icon: <span className="dx-menu-icon-spacer" aria-hidden="true" />,
       onClick: onCanvas
     }
   ]
 
   return (
     <>
-      <Dropdown menu={{ items }} trigger={['click']} placement="bottomLeft" overlayStyle={{ minWidth: '188px' }}>
+      <Dropdown menu={{ items }} trigger={['click']} placement="bottomLeft" overlayClassName="dx-menu-popover">
         <Button type="text">设置</Button>
       </Dropdown>
       <Modal

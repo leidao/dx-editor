@@ -22,7 +22,7 @@ const SwitchHeader: React.FC<Props> = ({ type, onChange }) => {
   return <Radio.Group
     value={type}
     // buttonStyle="solid"
-    className="w-100% flex mb-10px"
+    className="dx-color-switch-group"
     onChange={(e) => {
       onChange(e.target.value)
     }}
@@ -35,7 +35,7 @@ const SwitchHeader: React.FC<Props> = ({ type, onChange }) => {
           src={solid}
           fallback={image}
           preview={false}
-          className="mt--3px"
+          className="dx-color-switch-icon"
         />
       </Radio.Button>
     </Tooltip>
@@ -47,7 +47,7 @@ const SwitchHeader: React.FC<Props> = ({ type, onChange }) => {
           src={linear}
           fallback={image}
           preview={false}
-          className="mt--3px"
+          className="dx-color-switch-icon"
         />
       </Radio.Button>
     </Tooltip>
@@ -59,7 +59,7 @@ const SwitchHeader: React.FC<Props> = ({ type, onChange }) => {
           src={radial}
           fallback={image}
           preview={false}
-          className="mt--3px"
+          className="dx-color-switch-icon"
         />
       </Radio.Button>
     </Tooltip>
@@ -71,7 +71,7 @@ const SwitchHeader: React.FC<Props> = ({ type, onChange }) => {
           src={angular}
           fallback={image}
           preview={false}
-          className="mt--3px"
+          className="dx-color-switch-icon"
         />
       </Radio.Button>
     </Tooltip>
@@ -83,7 +83,7 @@ const SwitchHeader: React.FC<Props> = ({ type, onChange }) => {
           src={image}
           fallback={image}
           preview={false}
-          className="mt--3px"
+          className="dx-color-switch-icon"
         />
       </Radio.Button>
     </Tooltip>

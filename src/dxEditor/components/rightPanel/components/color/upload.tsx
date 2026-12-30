@@ -55,20 +55,20 @@ const UploadImage: React.FC<Props> = ({ url, bgUrl, mode, onUpload,onImageModeCh
         maxCount={1}
         accept="image/png, image/jpeg"
         customRequest={customRequest}>
-        <div className='w-246px h-150px cursor-pointer '>
-          <div className='imgBg h-100% flex justify-center items-center relative '>
-            <img src={url || bgUrl} className='w-135px h-135px absolute z-0' />
-            <div className='w-100% h-100% bg-#101116bf absolute left-0px top-0px opacity-0 hover:opacity-100 z-10 flex justify-center items-center'>
+        <div className="dx-color-upload-box">
+          <div className="imgBg">
+            <img src={url || bgUrl} className="dx-color-upload-preview" />
+            <div className="dx-color-upload-mask">
               <Button>替换图片</Button>
             </div>
           </div>
         </div>
       </Upload>
     </div>
-    <div className='mt-10px'>
+    <div className="dx-color-upload-mode">
       <Select
         value={mode}
-        className='w-160px'
+        className="dx-color-upload-select"
         // variant="borderless"
         variant='filled'
         size='small'

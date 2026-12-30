@@ -70,14 +70,14 @@ const GeometrySetting = ({ selectList, title }: { selectList: Graphic[]; title: 
 
   return <Collapse defaultActiveKey={[title]} ghost expandIconPosition="end" items={[{
     key: title, label: title,
-    children: <div className="pt-10px">
+    children: <div className="dx-geometry-fields">
       {fields.map(field => {
         const value = sharedValue(selectList, item => dimension(item, field))
         const label = { x: 'X', y: 'Y', width: '宽度', height: '高度', rotation: '旋转°' }[field]
         const limit = field === 'rotation' ? radToDeg(MAX_DRAWING_NUMBER) : MAX_DRAWING_NUMBER
-        return <div key={field} className="flex items-center mb-10px">
-          <span className="w-60px text-12px text-#00000099">{label}</span>
-          <NumberInput aria-label={label} className="w-180px" value={value} placeholder="混合"
+        return <div key={field} className="dx-geometry-row">
+          <span className="dx-geometry-label">{label}</span>
+          <NumberInput aria-label={label} className="dx-prop-control" value={value} placeholder="混合"
             min={field === 'width' || field === 'height' ? 1 : -limit} max={limit}
             onChange={next => change(field, next)} />
         </div>

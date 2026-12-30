@@ -417,7 +417,7 @@ const ToolBtn = () => {
         return <Tooltip key={name} placement="bottom" title={[[name,detail].filter(Boolean).join(' · '), hint(name)].filter(Boolean).join(' ')} arrow={false} mouseEnterDelay={0.5}>
           <Button disabled={tool.disabled} type="text" aria-label={name} onClick={tool.action}
             aria-pressed={tool.instance ? tool.instance.type === selectedName : undefined}
-            icon={<tool.icon style={{ fill: 'currentColor' }} />}>
+            icon={<tool.icon className="dx-tool-icon" />}>
             {labels.includes(name) && <span className="dx-tool-caption">{name === '拖拽' ? '平移' : name}</span>}
           </Button>
         </Tooltip>

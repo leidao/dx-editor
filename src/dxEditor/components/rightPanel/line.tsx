@@ -36,16 +36,16 @@ export default function LineSetting({ selectList }: { selectList: Line[] }) {
       key: 'line', label,
       children: <>
         <div className="dx-prop-row">颜色
-          <ColorPicker className="w-180px" size="small" value={color}
+          <ColorPicker className="dx-prop-control" size="small" value={color}
             showText={() => color || '混合'}
             onChangeComplete={next => change({ strokeStyle: next.toHexString() })} />
         </div>
         <div className="dx-prop-row">线宽
-          <NumberInput aria-label="线宽" className="w-180px" value={width} min={0.5} max={MAX_DRAWING_NUMBER} placeholder="混合"
+          <NumberInput aria-label="线宽" className="dx-prop-control" value={width} min={0.5} max={MAX_DRAWING_NUMBER} placeholder="混合"
             onChange={lineWidth => change({ lineWidth })} />
         </div>
         <div className="dx-prop-row">样式
-          <Select aria-label="线型" value={pattern} className="w-180px" size="small"
+          <Select aria-label="线型" value={pattern} className="dx-prop-control" size="small"
             options={patternOptions} placeholder="混合"
             onChange={value => change({ lineDash: value === 'solid' ? undefined : [20, 10], lineDashOffset: 0 })} />
         </div>

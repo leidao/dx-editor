@@ -91,20 +91,19 @@ const View = () => {
       open={open}
       onOpenChange={(newOpen) => setOpen(newOpen)}
       placement="bottomLeft"
-      overlayStyle={{ minWidth: '188px' }}
-      overlayInnerStyle={{ padding: '4px' }}
+      overlayClassName="dx-menu-popover"
       arrow={false}
       content={menus?.map((menu, index) => {
         return menu.type === 'divider' ?
-          <Divider className='my-2px' key={index} /> :
+          <Divider className="dx-menu-divider" key={index} /> :
           <button type="button" key={index} disabled={menu.disabled}
-            className='w-100% flex items-center text-left hover:bg-#f5f5f5 p-6px rounded-6px border-0 bg-transparent' onClick={() => {
+            className="dx-menu-item" onClick={() => {
             menu.action()
             editor?.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
-            setOpen(false);
-          }} style={{ cursor: menu.disabled ? 'not-allowed' : 'pointer' }}>
-            {menu.isShow() ? <menu.icon style={{ fill: menu.disabled ? '#ccc' : '#000' }} /> : <div className='w-16px h-16px' />}
-            <span className='text-12px ml-14px flex-1' style={{ color: menu.disabled ? '#ccc' : '#000' }}>{menu.name}</span>
+            setOpen(false)
+          }}>
+            {menu.isShow() ? <menu.icon /> : <span className="dx-menu-icon-spacer" aria-hidden="true" />}
+            <span className="dx-menu-label">{menu.name}</span>
             <span aria-hidden="true" className="dx-key-hint">{hint(menu.name)}</span>
           </button>
       })}>

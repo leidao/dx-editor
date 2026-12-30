@@ -42,11 +42,11 @@ const ColorPicker: React.FC<Props> = ({ option, onChange, onSwitchChange, onUplo
           <CustomColor color={option.color} onChange={onChange} />}
       </div>
     }>
-    <div className='w-18px h-18px border-1px border-solid border-#cfcfcf p-2px rounded-4px cursor-pointer' >
+    <div className="dx-color-trigger">
       {
         option.url ?
-          <img src={option.url} className='w-100% h-100% rounded-4px' /> :
-          <div className='w-100% h-100% rounded-4px' style={{ background: tinycolor(option.color||'transparent') }}></div>
+          <img src={option.url} className="dx-color-trigger-fill" /> :
+          <div className="dx-color-trigger-fill" style={{ background: tinycolor(option.color||'transparent') }}></div>
       }
     </div>
   </Popover>

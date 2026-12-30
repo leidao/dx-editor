@@ -59,14 +59,14 @@ export default function TextSetting({ texts, labels }: Props) {
     children: <>
       {labels && <>
         <div className="dx-prop-row">背景颜色
-          <ColorPicker className="w-180px" size="small" value={background}
+          <ColorPicker className="dx-prop-control" size="small" value={background}
             showText={() => background || '混合'} onChangeComplete={next => {
               for (const box of labels) box.style.fillStyle = next.toHexString()
               finish()
             }} />
         </div>
         <div className="dx-prop-row">圆角大小
-          <NumberInput aria-label="圆角大小" className="w-180px" min={0} max={MAX_DRAWING_NUMBER}
+          <NumberInput aria-label="圆角大小" className="dx-prop-control" min={0} max={MAX_DRAWING_NUMBER}
             value={radius} placeholder="混合" onChange={value => {
               for (const box of labels) box.cornerRadius = value
               finish()
@@ -74,22 +74,22 @@ export default function TextSetting({ texts, labels }: Props) {
         </div>
       </>}
       <div className="dx-prop-row">颜色
-        <ColorPicker className="w-180px" size="small" value={color}
+        <ColorPicker className="dx-prop-control" size="small" value={color}
           showText={() => color || '混合'} onChangeComplete={next => update({ fillStyle: next.toHexString() })} />
       </div>
       <div className="dx-prop-row">字体
-        <Select aria-label="字体" value={family} className="w-180px" size="small" options={fontFamilyOptions}
+        <Select aria-label="字体" value={family} className="dx-prop-control" size="small" options={fontFamilyOptions}
           placeholder="混合" onChange={fontFamily => update({ fontFamily })} />
       </div>
       <div className="dx-prop-row">字体大小
         <FontSize value={size} onChange={fontSize => update({ fontSize })} />
       </div>
       <div className="dx-prop-row">字体粗细
-        <Select aria-label="字体粗细" className="w-180px" size="small" value={weight} options={fontWeightOptions}
+        <Select aria-label="字体粗细" className="dx-prop-control" size="small" value={weight} options={fontWeightOptions}
           placeholder="混合" onChange={fontWeight => update({ fontWeight })} />
       </div>
       <div className="dx-prop-row">样式
-        <Select aria-label="文字样式" className="w-180px" size="small" value={style} options={textStyleOptions}
+        <Select aria-label="文字样式" className="dx-prop-control" size="small" value={style} options={textStyleOptions}
           placeholder="混合" onChange={fontStyle => update({ fontStyle })} />
       </div>
     </>

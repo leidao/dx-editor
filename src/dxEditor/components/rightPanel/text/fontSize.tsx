@@ -18,11 +18,11 @@ interface Props {
 const FontSize: React.FC<Props> = ({ value, onChange }) => {
   const items = fontSizeList.map(size => ({
     label: (
-      <div className='flex justify-between items-center text-12px w-140px'>
-        <div className="w-16px h-16px">
+      <div className="dx-fontsize-option">
+        <div className="dx-fontsize-check">
           {value === size && <CheckOutlined />}
         </div>
-        <span className="mr-20px">{size}</span>
+        <span className="dx-fontsize-value">{size}</span>
       </div>
     ),
     key: size,
@@ -30,14 +30,14 @@ const FontSize: React.FC<Props> = ({ value, onChange }) => {
   }))
 
   const dropdown = (
-    <Dropdown overlayStyle={{ height: '240px' }} trigger={['click']} menu={{ items }} placement='bottomRight' >
-      <DownOutlined className='w-22px h-22px flex items-center justify-center' />
+    <Dropdown overlayClassName="dx-fontsize-dropdown" trigger={['click']} menu={{ items }} placement='bottomRight' >
+      <DownOutlined className="dx-fontsize-trigger" />
     </Dropdown>
   );
 
   return <NumberInput
     aria-label="字体大小" min={1} max={MAX_DRAWING_NUMBER}
-    className='w-180px h-24px'
+    className="dx-prop-control"
     size='small'
     addonAfter={dropdown}
     value={value}

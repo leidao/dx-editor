@@ -191,14 +191,14 @@ const File = () => {
 
   const items: MenuProps['items'] = [
     {
-      key: 'new', label: <span className="text-12px ml-10px">新建</span>, icon: <新建 />,
+      key: 'new', label: <span className="dx-dropdown-label">新建</span>, icon: <新建 />,
       onClick: () => void runExclusive(async () => {
         if (!editor || !await editor.documentSession.confirmDiscard()) return
         editor.importJson({ schemaVersion: 2, children: [], project: emptyProject() })
       })
     },
     {
-      key: 'open', label: <span className="text-12px ml-10px">打开</span>, icon: <打开 />,
+      key: 'open', label: <span className="dx-dropdown-label">打开</span>, icon: <打开 />,
       onClick: () => inputRef.current?.click()
     },
     {
@@ -255,11 +255,11 @@ const File = () => {
     },
     { type: 'divider' },
     {
-      key: 'save', label: <span className="text-12px ml-10px">保存<span aria-hidden="true" className="dx-key-hint">{hint('保存')}</span></span>, icon: <保存 />,
+      key: 'save', label: <span className="dx-dropdown-label">保存<span aria-hidden="true" className="dx-key-hint">{hint('保存')}</span></span>, icon: <保存 />,
       onClick: () => save()
     },
     {
-      key: 'saveAs', label: <span className="text-12px ml-10px">另存为</span>, icon: <另存为 />,
+      key: 'saveAs', label: <span className="dx-dropdown-label">另存为</span>, icon: <另存为 />,
       onClick: () => {
         if (!editor) return
         const name = window.prompt('文件名', filename(editor.project.name) + '.json')
@@ -268,19 +268,19 @@ const File = () => {
     },
     { type: 'divider' },
     {
-      key: 'import', label: <span className="text-12px ml-10px">导入</span>, icon: <导入 />,
+      key: 'import', label: <span className="dx-dropdown-label">导入</span>, icon: <导入 />,
       onClick: () => inputRef.current?.click()
     },
     {
-      key: 'export', label: <span className="text-12px ml-10px">导出</span>, icon: <导出 />,
+      key: 'export', label: <span className="dx-dropdown-label">导出</span>, icon: <导出 />,
       onClick: () => save()
     },
     {
-      key: 'exportViewportPng', label: <span className="text-12px ml-10px">导出当前视图 PNG</span>, icon: <导出 />,
+      key: 'exportViewportPng', label: <span className="dx-dropdown-label">导出当前视图 PNG</span>, icon: <导出 />,
       onClick: () => downloadPng('viewport')
     },
     {
-      key: 'exportPng', label: <span className="text-12px ml-10px">导出全图 PNG</span>, icon: <导出 />,
+      key: 'exportPng', label: <span className="dx-dropdown-label">导出全图 PNG</span>, icon: <导出 />,
       children: [
         { key: 'project', label: '工程底色', onClick: () => downloadPng('project') },
         { key: 'white', label: '白色背景', onClick: () => downloadPng('white') },
@@ -288,11 +288,11 @@ const File = () => {
       ]
     },
     {
-      key: 'exportViewportSvg', label: <span className="text-12px ml-10px">导出当前视图 SVG</span>, icon: <导出 />,
+      key: 'exportViewportSvg', label: <span className="dx-dropdown-label">导出当前视图 SVG</span>, icon: <导出 />,
       onClick: () => downloadSvg('viewport')
     },
     {
-      key: 'exportSvg', label: <span className="text-12px ml-10px">导出全图 SVG</span>, icon: <导出 />,
+      key: 'exportSvg', label: <span className="dx-dropdown-label">导出全图 SVG</span>, icon: <导出 />,
       children: [
         { key: 'svg-project', label: '工程底色', onClick: () => downloadSvg('project') },
         { key: 'svg-white', label: '白色背景', onClick: () => downloadSvg('white') },
@@ -301,15 +301,15 @@ const File = () => {
     },
     { type: 'divider' },
     {
-      key: 'viewer', label: <span className="text-12px ml-10px">打开运行查看器</span>,
+      key: 'viewer', label: <span className="dx-dropdown-label">打开运行查看器</span>,
       onClick: () => { window.open('?mode=viewer', '_blank', 'noopener,noreferrer') }
     },
     {
-      key: 'nodemap', label: <span className="text-12px ml-10px">打开电网节点地图</span>,
+      key: 'nodemap', label: <span className="dx-dropdown-label">打开电网节点地图</span>,
       onClick: () => { window.open('?mode=nodemap', '_blank', 'noopener,noreferrer') }
     },
     {
-      key: 'recovery', label: <span className="text-12px ml-10px">恢复本地草稿</span>,
+      key: 'recovery', label: <span className="dx-dropdown-label">恢复本地草稿</span>,
       onClick: () => setRecoveryOpen(true)
     }
   ]
@@ -320,7 +320,7 @@ const File = () => {
         // An exiting menu still intercepts arrow keys after opening a drawing.
         const focus = document.activeElement
         if (focus instanceof HTMLElement && focus.closest('.ant-dropdown')) focus.blur()
-      } }} trigger={['click']} placement="bottomLeft" overlayStyle={{ minWidth: '188px' }}>
+      } }} trigger={['click']} placement="bottomLeft" overlayClassName="dx-menu-popover">
         <Button type="text">文件</Button>
       </Dropdown>
       <input ref={inputRef} type="file" accept="application/json,.json" hidden onChange={event => {

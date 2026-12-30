@@ -31,7 +31,7 @@ export default function Insert() {
     { name: '手动绘图', items: [...drawingTools, { name: '按钮', icon: 按钮, type: 'drawBtn' }] }
   ]
   return <Popover trigger="click" open={open} onOpenChange={setOpen} placement="bottom"
-    overlayInnerStyle={{ padding: 0 }} arrow={false}
+    overlayClassName="dx-insert-popover" arrow={false}
     content={<div className="dx-insert-menu">
       {sections.map(section => <section key={section.name}>
         <h4>{section.name}</h4>
