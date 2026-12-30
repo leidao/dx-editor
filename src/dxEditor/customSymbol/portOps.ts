@@ -2,9 +2,13 @@ import {
   MAX_PORT_NAME_LENGTH,
   MAX_SYMBOL_PORTS,
   MIN_PORT_DISTANCE_PX,
+  isPortDir,
+  round3,
   type CustomSymbolPort,
   type PortDir
 } from './schema'
+
+export type QuarterTurns = 0 | 1 | 2 | 3
 
 export const SNAP_GUIDE_FRACTIONS = [0, 0.25, 0.5, 0.75, 1] as const
 export type SnapGuideFraction = (typeof SNAP_GUIDE_FRACTIONS)[number]
@@ -790,4 +794,62 @@ export function buildSmartDefaultPorts(
     { rx: 0, ry: 0.5, name: 'P1', dir: 'left' },
     { rx: 1, ry: 0.5, name: 'P2', dir: 'right' }
   ]
+}
+
+const CLOCKWISE_PORT_DIRS: readonly PortDir[] = ['up', 'right', 'down', 'left']
+
+function normalizeQuarterTurns(quarterTurns: QuarterTurns | number): QuarterTurns {
+  if (!Number.isFinite(quarterTurns)) return 0
+  return ((((Math.trunc(quarterTurns) % 4) + 4) % 4) as QuarterTurns)
+}
+
+/**
+ * 试拉连线沙箱旋转尺寸映射：顺时针旋转 90°/270° 时宽高互换，0°/180° 保持原宽高。
+ */
+export function rotateSize(
+  size: readonly [number, number],
+  quarterTurns: QuarterTurns
+): [number, number] {
+  const [w, h] = safeBaseSize(size)
+  const turns = normalizeQuarterTurns(quarterTurns)
+  return turns % 2 === 1 ? [round3(h), round3(w)] : [round3(w), round3(h)]
+}
+
+/**
+ * 试拉连线沙箱归一化端口顺时针 0°/90°/180°/270° 变换：
+ * 位置与出线方向均与主画布 Img.rotate = quarterTurns * (Math.PI / 2) + getPortWorldDirection 数学恒等。
+ */
+export function rotateNormalizedPort(
+  port: CustomSymbolPort,
+  quarterTurns: QuarterTurns
+): CustomSymbolPort {
+  const turns = normalizeQuarterTurns(quarterTurns)
+  const rx = clamp01(port.rx)
+  const ry = clamp01(port.ry)
+
+  let nextRx = rx
+  let nextRy = ry
+  if (turns === 1) {
+    nextRx = 1 - ry
+    nextRy = rx
+  } else if (turns === 2) {
+    nextRx = 1 - rx
+    nextRy = 1 - ry
+  } else if (turns === 3) {
+    nextRx = ry
+    nextRy = 1 - rx
+  }
+
+  let nextDir: PortDir | undefined
+  if (isPortDir(port.dir)) {
+    const dirIdx = CLOCKWISE_PORT_DIRS.indexOf(port.dir)
+    nextDir = CLOCKWISE_PORT_DIRS[(dirIdx + turns) % 4]
+  }
+
+  return {
+    rx: round6(clamp01(nextRx)),
+    ry: round6(clamp01(nextRy)),
+    ...(port.name !== undefined ? { name: port.name } : {}),
+    ...(nextDir !== undefined ? { dir: nextDir } : {})
+  }
 }

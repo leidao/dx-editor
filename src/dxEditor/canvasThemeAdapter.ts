@@ -561,13 +561,22 @@ export function rewriteSvgForTheme(svg: string, profile: CanvasThemeProfile): st
   return rewritten
 }
 
+const svgDataUriCache = new Map<string, string>()
+const MAX_SVG_DATA_URI_CACHE = 512
+
 export function rewriteSvgDataUri(src: string, profile: CanvasThemeProfile): string {
   if (!profile.enabled || typeof src !== 'string' || !src.startsWith('data:image/svg+xml')) return src
+  const cacheKey = `${profile.cacheKey}|${src}`
+  const cached = svgDataUriCache.get(cacheKey)
+  if (cached !== undefined) return cached
+
   const decoded = decodeSvgDataUri(src)
   if (!decoded) return src
   const rewritten = rewriteSvgForTheme(decoded, profile)
-  if (rewritten === decoded) return src
-  return 'data:image/svg+xml,' + encodeURIComponent(rewritten)
+  const result = rewritten === decoded ? src : 'data:image/svg+xml,' + encodeURIComponent(rewritten)
+  if (svgDataUriCache.size >= MAX_SVG_DATA_URI_CACHE) svgDataUriCache.clear()
+  svgDataUriCache.set(cacheKey, result)
+  return result
 }
 
 interface SvgCacheEntry {
