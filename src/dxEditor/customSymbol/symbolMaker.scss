@@ -105,6 +105,10 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+
+  > * {
+    flex-shrink: 0;
+  }
 }
 
 .dx-sym-banner {
@@ -1541,5 +1545,142 @@
     border: 1px solid var(--dx-danger-border);
     color: var(--dx-danger-text);
     margin-right: 6px;
+  }
+}
+
+/* 移动端（<= 768px，含 390×844）：单列纵向堆叠、0 水平溢出、贴底双主按钮首屏 100% 可见且 >= 40px 触控高度 */
+@media (max-width: 768px) {
+  .ant-modal.dx-symbol-maker-modal,
+  .ant-modal.dx-sym-modal,
+  .ant-modal.dx-symbol-pack-modal {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+    margin: 8px auto !important;
+    top: 0;
+
+    .ant-modal-content {
+      max-height: calc(100dvh - 16px);
+    }
+
+    .ant-modal-header {
+      padding: 9px 40px 9px 12px;
+    }
+
+    .ant-modal-title {
+      font-size: var(--dx-font-md);
+      line-height: var(--dx-lh-md);
+    }
+  }
+
+  .dx-sym-scroll-body {
+    padding: 8px 10px 10px;
+    gap: 8px;
+  }
+
+  .dx-sym-top-meta {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 7px 8px;
+    gap: 6px;
+  }
+
+  .dx-sym-maker-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .dx-sym-col-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .dx-sym-seg-toggle.is-mode-switch button {
+    min-height: 32px;
+    height: 32px;
+    padding: 0 12px;
+  }
+
+  .dx-sym-svg-import-top {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .dx-sym-svg-pick-btn {
+    min-height: 36px;
+    height: 36px;
+    flex: 1 1 180px;
+  }
+
+  .dx-sym-dual-check {
+    min-height: 32px;
+  }
+
+  .dx-sym-kind-tile {
+    padding: 3px 2px;
+    font-size: 11.5px;
+  }
+
+  .dx-sym-stage-toolbar {
+    flex-wrap: wrap;
+    max-height: none;
+    overflow-x: visible;
+    gap: 4px 3px;
+
+    .dx-sym-tool-chip {
+      height: 28px;
+      padding: 0 5px;
+    }
+  }
+
+  .dx-sym-stage {
+    min-height: 228px;
+    padding: 26px 16px 20px;
+  }
+
+  .dx-sym-ports-box {
+    min-height: 0;
+  }
+
+  .dx-sym-table-header,
+  .dx-sym-port-row {
+    grid-template-columns: minmax(68px, 1fr) 74px 60px 30px;
+    gap: 6px;
+  }
+
+  .dx-sym-native-input,
+  .dx-sym-native-select {
+    height: 32px;
+  }
+
+  .dx-sym-port-del {
+    width: 30px;
+    height: 30px;
+  }
+
+  .dx-sym-add-row-btn {
+    min-height: 36px;
+    height: 36px;
+  }
+
+  .dx-sym-footer {
+    padding: 8px 10px;
+  }
+
+  .dx-sym-footer-meta {
+    display: none;
+  }
+
+  .dx-sym-footer-btns {
+    width: 100%;
+    margin-left: 0;
+    display: grid;
+    grid-template-columns: 1fr 1.35fr;
+    gap: 8px;
+
+    .ant-btn {
+      width: 100%;
+      height: 40px;
+      min-height: 40px;
+      margin: 0;
+    }
   }
 }

@@ -166,7 +166,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const [playbackRecording, setPlaybackRecording] = useState(false)
   const playbackRecordingRef = useRef(false)
   playbackRecordingRef.current = playbackRecording
-  const [recordedScripts, setRecordedScripts] = useState<PlaybackScript[]>([])
+  const [recordedScriptsByPage, setRecordedScriptsByPage] = useState<Record<string, PlaybackScript[]>>({})
   const [latestRecordedId, setLatestRecordedId] = useState<string | undefined>()
   const recordedSeqRef = useRef(0)
   const recordingStartMsRef = useRef(0)
@@ -196,6 +196,10 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const currentPage = useMemo(
     () => pageById.get(currentPageId) ?? pages[0],
     [pageById, currentPageId, pages]
+  )
+  const currentRecordedScripts = useMemo(
+    () => recordedScriptsByPage[currentPageId] ?? [],
+    [recordedScriptsByPage, currentPageId]
   )
   const multiPageRefs = useMemo(
     () => (multiPage ? buildMultiPageReferenceIndex(project, pages) : null),
@@ -382,12 +386,20 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     return map
   }, [playbackOpen, pages, project])
 
+  const clearRecordingBuffers = useCallback(() => {
+    playbackRecordingRef.current = false
+    setPlaybackRecording(false)
+    recordingStartMsRef.current = 0
+    recordingInitialSwitchesRef.current = {}
+    recordedStepsRef.current = []
+  }, [])
+
   const restorePlaybackEntrySnapshot = useCallback(() => {
+    clearRecordingBuffers()
+    setLatestRecordedId(undefined)
     const snap = playbackEntrySnapshotRef.current
     if (!snap) return
     playbackEntrySnapshotRef.current = null
-    playbackRecordingRef.current = false
-    setPlaybackRecording(false)
     setPlaybackSec(0)
     topologySimEnabledRef.current = snap.prevTopologyEnabled
     setTopologySimEnabled(snap.prevTopologyEnabled)
@@ -395,14 +407,26 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     setSwitchOverrides({ ...snap.prevSwitchOverrides })
     syncedSwitchPointIdsRef.current = new Set(snap.prevSyncedSwitchPointIds)
     runtime.setBatchOverrides(snap.prevRuntimeOverrides)
-  }, [runtime])
+  }, [clearRecordingBuffers, runtime])
 
   const handleClosePlayback = useCallback(() => {
-    if (!playbackOpenRef.current) return
+    if (!playbackOpenRef.current) {
+      if (playbackRecordingRef.current) clearRecordingBuffers()
+      return
+    }
     playbackOpenRef.current = false
     setPlaybackOpen(false)
     restorePlaybackEntrySnapshot()
-  }, [restorePlaybackEntrySnapshot])
+  }, [clearRecordingBuffers, restorePlaybackEntrySnapshot])
+
+  const settlePlaybackBeforePageSwitch = useCallback(() => {
+    if (playbackOpenRef.current) {
+      handleClosePlayback()
+    } else if (playbackRecordingRef.current) {
+      clearRecordingBuffers()
+    }
+    setLatestRecordedId(undefined)
+  }, [handleClosePlayback, clearRecordingBuffers])
 
   const handleTogglePlayback = useCallback(() => {
     setSwitchPopover(null)
@@ -493,14 +517,17 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       ...result.script,
       id: customId
     }
-    setRecordedScripts(prev => [...prev, createdScript])
+    setRecordedScriptsByPage(prev => ({
+      ...prev,
+      [currentPageId]: [...(prev[currentPageId] ?? []), createdScript]
+    }))
     setLatestRecordedId(customId)
     message.success({
       key: 'dx-pb-rec',
       content: `已生成录制剧本（${result.stepCount} 步开关操作）`,
       duration: 2
     })
-  }, [message])
+  }, [currentPageId, message])
 
   useEffect(() => {
     if (!topologySimSupported && playbackOpenRef.current) {
@@ -510,11 +537,12 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
 
   useEffect(() => {
     return () => {
+      clearRecordingBuffers()
       if (playbackEntrySnapshotRef.current) {
         restorePlaybackEntrySnapshot()
       }
     }
-  }, [restorePlaybackEntrySnapshot])
+  }, [clearRecordingBuffers, restorePlaybackEntrySnapshot])
 
   const handleStudyModeChange = useCallback(() => {
     if (!topologySimEnabledRef.current) return
@@ -639,6 +667,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         []
       const hitPageId = candidateRefs.find(ref => ref.pageId && ref.pageId !== currentPageId)?.pageId
       if (hitPageId) {
+        settlePlaybackBeforePageSwitch()
         pendingPostMountRef.current = { kind: 'entity', entityId, pointId, pulseMs: 1600 }
         setPageMenuOpen(false)
         setHoverInfo(undefined)
@@ -673,10 +702,11 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     }
     if (tab !== 'values' || intent) select({ entityId, pointId })
     if (window.innerWidth < 850 && !gridMap) setSide(false)
-  }, [gridMap, motion, study, multiPage, multiPageRefs, currentPageId, message, tab, select, show, setSide])
+  }, [gridMap, motion, study, multiPage, multiPageRefs, currentPageId, settlePlaybackBeforePageSwitch, message, tab, select, show, setSide])
 
   const locateFromSearch = useCallback((entry: DeviceTagEntry) => {
     if (multiPage && entry.pageId && entry.pageId !== currentPageId && pageById.has(entry.pageId)) {
+      settlePlaybackBeforePageSwitch()
       pendingPostMountRef.current = { kind: 'object', entry }
       setPageMenuOpen(false)
       setHoverInfo(undefined)
@@ -704,7 +734,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       if (window.innerWidth >= 850 || gridMap) show('values')
     }
     if (window.innerWidth < 850 && !gridMap) setSide(false)
-  }, [multiPage, currentPageId, pageById, gridMap, motion, study, message, show, setSide])
+  }, [multiPage, currentPageId, pageById, settlePlaybackBeforePageSwitch, gridMap, motion, study, message, show, setSide])
 
   const handleDrilldown = useCallback((link: PageLink) => {
     const targetPage = pageById.get(link.targetPageId)
@@ -730,6 +760,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       message.warning({ key: 'dx-drilldown-cap', content: DRILLDOWN_CAP_MESSAGE })
       return
     }
+    settlePlaybackBeforePageSwitch()
     setPageMenuOpen(false)
     setHoverInfo(undefined)
     lastHoverIdentityRef.current = ''
@@ -744,7 +775,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     navStackRef.current = decision.nextStack
     setNavStack(decision.nextStack)
     setCurrentPageId(targetPage.id)
-  }, [pageById, project.entities, currentPageId, select, message])
+  }, [pageById, project.entities, currentPageId, select, message, settlePlaybackBeforePageSwitch])
 
   const handleDirectPageSelect = useCallback((pageId: string) => {
     setPageMenuOpen(false)
@@ -752,6 +783,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     navStackRef.current = [pageId]
     setNavStack([pageId])
     if (pageId === currentPageId) return
+    settlePlaybackBeforePageSwitch()
     pendingPostMountRef.current = null
     setHoverInfo(undefined)
     lastHoverIdentityRef.current = ''
@@ -759,13 +791,14 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     setLocation(undefined)
     setSelection({ entityId: '' })
     setCurrentPageId(pageId)
-  }, [pageById, currentPageId])
+  }, [pageById, currentPageId, settlePlaybackBeforePageSwitch])
 
   const handleNavigateToCrumb = useCallback((index: number) => {
     setPageMenuOpen(false)
     const currentStack = navStackRef.current
     const targetId = currentStack[index]
     if (!targetId || index === currentStack.length - 1 || !pageById.has(targetId)) return
+    settlePlaybackBeforePageSwitch()
     pendingPostMountRef.current = null
     setHoverInfo(undefined)
     lastHoverIdentityRef.current = ''
@@ -776,7 +809,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     navStackRef.current = truncated
     setNavStack(truncated)
     setCurrentPageId(targetId)
-  }, [pageById])
+  }, [pageById, settlePlaybackBeforePageSwitch])
 
   const handleNavigateBack = useCallback(() => {
     if (navStack.length > 1) {
@@ -962,7 +995,11 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         setSelection({ entityId: pending.entityId, pointId: pending.pointId })
         setKey(value => value + 1)
         setTab('values')
-        setSide(true)
+        if (window.innerWidth >= 850 || gridMap) {
+          setSide(true)
+        } else {
+          setSide(false)
+        }
       } else {
         const entry = pending.entry
         const pointId = entry.bindings[0]?.pointId
@@ -1265,7 +1302,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             role="status"
             title={`历史故障时间轴回放中 · 当前时刻 T+${playbackSec.toFixed(1)}s`}
           >
-            回放态 · T+{Number.isInteger(Math.round(playbackSec * 10) / 10) ? Math.round(playbackSec) : playbackSec.toFixed(1)}s
+            <span className="dx-pb-badge-prefix">回放态 · </span>T+{Number.isInteger(Math.round(playbackSec * 10) / 10) ? Math.round(playbackSec) : playbackSec.toFixed(1)}s
           </span>
         )}
         <button
@@ -1633,9 +1670,10 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         {!activeDrawing.children.length && <div className="dx-empty-map">图纸为空，请返回编辑添加图元。</div>}
         {playbackActive && (
           <PlaybackBar
-            drawing={drawing}
+            key={currentPageId}
+            drawing={activeDrawing}
             isRecording={playbackRecording}
-            recordedScripts={recordedScripts}
+            recordedScripts={currentRecordedScripts}
             latestRecordedId={latestRecordedId}
             onApplyFrame={handleApplyPlaybackFrame}
             onTimeChange={setPlaybackSec}

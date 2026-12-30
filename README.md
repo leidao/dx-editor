@@ -155,5 +155,5 @@ pnpm preview --host 127.0.0.1 --port 4173
 
 ## 技术栈与检索关键词 (Tech Stack & Keywords)
 
-- **Tech Stack**: TypeScript, React 18, HTML5 Canvas 2D (`dxCanvas`), Vite 5, Ant Design 5, UnoCSS, Playwright, Node.js Test Runner.
+- **Tech Stack**: TypeScript, React 18, HTML5 Canvas 2D (`dxCanvas`), Vite 5, Ant Design 5, SCSS (`--dx-*` Design Tokens), Playwright, Node.js Test Runner.
 - **Keywords**: `Web SCADA` · `HMI` · `电力组态` · `工业组态` · `Web 组态编辑器` · `配电单线图` · `电气一次接线图` · `Single-Line Diagram (SLD)` · `变电站监控` · `电网拓扑` · `电网节点地图` · `潮流可视化` · `Power Flow Visualization` · `2.5D 组态` · `2.5D Isometric SCADA` · `数字孪生沙盘` · `Digital Twin` · `光储充微电网` · `智慧供热换热站` · `Canvas 2D 矢量图引擎`

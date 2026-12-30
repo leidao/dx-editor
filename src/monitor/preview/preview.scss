@@ -1665,15 +1665,27 @@
   }
 }
 
+@media (max-width: 1360px) {
+  .dx-run-header {
+    .dx-run-theme-label,
+    .dx-topo-count-prefix {
+      display: none;
+    }
+
+    button,
+    a.dx-run-github {
+      padding: 0 7px;
+    }
+  }
+}
+
 @media (max-width: 1260px) {
   .dx-run-header {
     display: flex;
     justify-content: space-between;
   }
 
-  .dx-run-mode-bar,
-  .dx-run-theme-label,
-  .dx-run-header .dx-topo-count-prefix {
+  .dx-run-mode-bar {
     display: none;
   }
 }
@@ -1701,6 +1713,12 @@
   .dx-run-header a.dx-run-github > span:not(.anticon),
   .dx-run-header a.dx-run-github .dx-star-icon {
     display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .dx-run .dx-rail-toggle {
+    top: 96px;
   }
 }
 
@@ -1761,7 +1779,7 @@
   }
 }
 
-@media (max-width: 460px) {
+@media (max-width: 480px) {
   .dx-run-header {
     padding: 0 5px;
     gap: 4px;
@@ -1774,7 +1792,8 @@
     a.dx-run-github,
     .dx-export-records,
     .dx-run-alarm-tail,
-    .dx-playback-toggle-btn .dx-playback-ico {
+    .dx-playback-toggle-btn .dx-playback-ico,
+    .dx-playback-header-badge .dx-pb-badge-prefix {
       display: none;
     }
   }

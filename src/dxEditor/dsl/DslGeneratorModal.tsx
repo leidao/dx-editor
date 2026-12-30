@@ -438,6 +438,8 @@ export default function DslGeneratorModal({
       open
       width={920}
       centered
+      transitionName=""
+      maskTransitionName=""
       className="dx-dsl-modal"
       title="从文本 DSL 生成接线图"
       footer={null}
