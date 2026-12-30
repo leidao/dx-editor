@@ -162,6 +162,32 @@ test('DX-ROADMAP-01 v2.1 AC1, AC2 & AC5: 62纯矢量图元库(33展开+29折叠)
   await expect(page.locator('.ant-message')).toContainText('跳过')
   await expect(personalSection.locator('.dx-custom-symbol-card')).toHaveCount(6)
 
+  // [Major-1 / Minor-1] 校验左栏「我的图元」顶部三按钮（示例包 / 导入包 / 导出包）在 1440 / 1280 / 1024 下均零截断 (scrollWidth <= clientWidth)
+  for (const [vw, vh] of [
+    [1440, 900],
+    [1280, 800],
+    [1024, 800],
+    [1440, 900]
+  ] as const) {
+    await page.setViewportSize({ width: vw, height: vh })
+    const btnStats = await personalSection
+      .locator('.dx-custom-toolbar .dx-custom-mini-btn')
+      .evaluateAll(els =>
+        els.map(el => ({
+          text: (el.textContent || '').trim(),
+          scrollWidth: (el as HTMLElement).scrollWidth,
+          clientWidth: (el as HTMLElement).clientWidth
+        }))
+      )
+    expect(btnStats.map(b => b.text)).toEqual(['示例包', '导入包', '导出包'])
+    for (const b of btnStats) {
+      expect(
+        b.scrollWidth,
+        `left toolbar "${b.text}" at ${vw}x${vh} must not overflow (${b.scrollWidth} <= ${b.clientWidth})`
+      ).toBeLessThanOrEqual(b.clientWidth)
+    }
+  }
+
   // --- AC2.1: Hover 内置磁贴显示单个定制角标，并实拍白日左栏 62 库 + 6 示例包全貌 ---
   const pumpTileWrap = waterHvacGroup.locator('.dx-library-tile-wrap', { hasText: '离心泵' })
   await pumpTileWrap.scrollIntoViewIfNeeded()
@@ -172,7 +198,7 @@ test('DX-ROADMAP-01 v2.1 AC1, AC2 & AC5: 62纯矢量图元库(33展开+29折叠)
 
   await assertContainerWcagContrast(page, '.dx-library-pane', 'light-library-62')
   if (process.env.DX_V21_SCREENSHOT_DIR) {
-    // 实拍构图：折叠部分前置分类使「我的图元(6 示例包)」+「水务与暖通过程(9) / 自动化(6)」+「Hover 离心泵定制角标」同屏完整入镜
+    // 实拍构图：scrollTop=0 完整露出顶栏「我的图元 6 + 示例包/导入包/导出包」+ 6 示例分类 + 新纯矢量分组「扩展电力与配电 14」及 Hover 定制角标
     const toggleFramingGroups = async () => {
       await page.evaluate(() => {
         for (const cat of ['微网', '水务', '暖通', '自动化', '电力', '化工']) {
@@ -182,8 +208,9 @@ test('DX-ROADMAP-01 v2.1 AC1, AC2 & AC5: 62纯矢量图元库(33展开+29折叠)
           btn?.click()
         }
         const groups = Array.from(document.querySelectorAll('section[data-testid^="builtin-group-"]'))
-        for (let i = 0; i < groups.length - 2; i++) {
-          const btn = groups[i].querySelector('.dx-library-group-header') as HTMLButtonElement | null
+        // 折叠前 6 个核心组，让第 7 组「扩展电力与配电 14」首行磁贴在 scrollTop=0 同屏完整可见
+        for (let i = 0; i < 6; i++) {
+          const btn = groups[i]?.querySelector('.dx-library-group-header') as HTMLButtonElement | null
           btn?.click()
         }
       })
@@ -192,9 +219,11 @@ test('DX-ROADMAP-01 v2.1 AC1, AC2 & AC5: 62纯矢量图元库(33展开+29折叠)
     await page.locator('.dx-library-scroll').evaluate(el => {
       el.scrollTop = 0
     })
-    await pumpTileWrap.hover()
-    await expect(forkPumpBtn).toBeVisible()
-    await maybeShotV21(page, 'v21-library-62-light.png')
+    const handcartWrap = extPowerGroup.locator('.dx-library-tile-wrap', { hasText: '手车开关' })
+    const handcartBox = (await handcartWrap.boundingBox())!
+    await page.mouse.move(handcartBox.x + handcartBox.width / 2, handcartBox.y + 24)
+    await expect(page.getByTestId('fork-builtin-手车开关')).toBeVisible()
+    await maybeShotV21(page, 'v21-r2-library-62-light.png')
     await toggleFramingGroups()
   }
 
@@ -360,9 +389,49 @@ test('DX-ROADMAP-01 v2.1 AC3: 制作器外部 SVG 净化导入（脚本/事件/�
   const warnBox = makerModal.getByTestId('svg-import-warnings')
   await expect(warnBox).toBeVisible()
   await expect(warnBox).toContainText('<script>')
-  await expect(warnBox).toContainText('渐变')
+  await expect(warnBox).toContainText('<foreignObject>')
 
-  // 叠加位号 VFD-01 并在上边缘打第 3 个控制端口，实拍白日导入 SVG 模式
+  const assertWarnBoxNoClipAndFooterVisible = async (vpLabel: string, vh: number) => {
+    const geom = await makerModal.evaluate(modal => {
+      const msg = modal.querySelector('[data-testid="svg-import-warnings"]') as HTMLElement
+      const saveBtn = modal.querySelector('button[aria-label="保存自定义图元"]') as HTMLElement
+      const sRect = saveBtn.getBoundingClientRect()
+      return {
+        msgScrollH: msg.scrollHeight,
+        msgClientH: msg.clientHeight,
+        saveTop: sRect.top,
+        saveBottom: sRect.bottom
+      }
+    })
+    expect(
+      geom.msgScrollH,
+      `${vpLabel} warning box must have zero vertical clipping (${geom.msgScrollH} <= ${geom.msgClientH})`
+    ).toBeLessThanOrEqual(geom.msgClientH)
+    expect(geom.saveTop, `${vpLabel} save button top > 0`).toBeGreaterThan(0)
+    expect(geom.saveBottom, `${vpLabel} save button bottom <= ${vh}`).toBeLessThanOrEqual(vh)
+  }
+
+  // 默认折叠摘要态：零垂直裁切，且附「展开全部 4 条」切换按钮
+  const warnToggle = makerModal.getByTestId('svg-import-warnings-toggle')
+  await expect(warnToggle).toContainText('展开全部 4 条')
+  await assertWarnBoxNoClipAndFooterVisible('1440x900-collapsed', 900)
+
+  // 点击展开全部 4 条：完整可见 <script>、<foreignObject>、渐变、onload，且在 1440/1280/1024 下均零裁切、底栏保存 100% 可见
+  await warnToggle.click()
+  await expect(warnToggle).toContainText('收起')
+  await expect(warnBox).toContainText('渐变')
+  await expect(warnBox).toContainText('onload')
+  for (const [vw, vh] of [
+    [1440, 900],
+    [1280, 800],
+    [1024, 800],
+    [1440, 900]
+  ] as const) {
+    await page.setViewportSize({ width: vw, height: vh })
+    await assertWarnBoxNoClipAndFooterVisible(`${vw}x${vh}-expanded`, vh)
+  }
+
+  // 叠加位号 VFD-01 并在上边缘打第 3 个控制端口，实拍白日导入 SVG 模式（含完整无裁切琥珀警示框）
   await makerModal.getByLabel('定制位号文字').fill('VFD-01')
   const previewBox = makerModal.getByTestId('symbol-maker-box')
   const boxRect = (await previewBox.boundingBox())!
@@ -371,7 +440,7 @@ test('DX-ROADMAP-01 v2.1 AC3: 制作器外部 SVG 净化导入（脚本/事件/�
 
   await makerModal.getByLabel('图元名称').fill('工控/外部净化变频柜')
   await assertContainerWcagContrast(page, '.dx-symbol-maker-modal .ant-modal-content', 'light-maker-svg-import')
-  await maybeShotV21(page, 'v21-import-svg-light.png')
+  await maybeShotV21(page, 'v21-r2-import-svg-light.png')
 
   // 切换暗色主题验证渐变降级 + currentColor 归一后在深黛玄墨态清晰可见
   await page.locator('.dx-theme-toggle').evaluate((btn: HTMLButtonElement) => btn.click())
@@ -422,6 +491,51 @@ test('DX-ROADMAP-01 v2.1 AC4 & AC6: 试拉连线 + 旋转 90°/180°/270° 预�
   await expect(makerModal.getByTestId('sandbox-lock-hint')).toBeVisible()
 
   const stageEl = makerModal.getByTestId('symbol-maker-stage')
+
+  // [Blocking-1 / Minor-1] 舞台工具条几何无裁切校验：scrollWidth <= clientWidth，且 ↻ / 试拉连线 / 清线 包围盒 100% 落在工具条容器内
+  const assertStageToolbarUnclipped = async (stateLabel: string, requireClearBtn: boolean) => {
+    const stats = await makerModal.evaluate(
+      (modal, mustHaveClear) => {
+        const toolbar = modal.querySelector('.dx-sym-stage-toolbar') as HTMLElement
+        const tRect = toolbar.getBoundingClientRect()
+        const selectors = [
+          '[data-testid="stage-rotate-90-btn"]',
+          '[data-testid="stage-wire-sandbox-toggle"]',
+          ...(mustHaveClear ? ['[data-testid="stage-clear-test-wires"]'] : [])
+        ]
+        const buttons = selectors.map(sel => {
+          const btn = toolbar.querySelector(sel) as HTMLElement | null
+          if (!btn) return { sel, missing: true, leftDelta: -999, rightOverflow: 999, width: 0 }
+          const r = btn.getBoundingClientRect()
+          return {
+            sel,
+            missing: false,
+            leftDelta: r.left - tRect.left,
+            rightOverflow: r.right - tRect.right,
+            width: r.width
+          }
+        })
+        return {
+          scrollWidth: toolbar.scrollWidth,
+          clientWidth: toolbar.clientWidth,
+          height: tRect.height,
+          buttons
+        }
+      },
+      requireClearBtn
+    )
+    expect(
+      stats.scrollWidth,
+      `${stateLabel} stage toolbar scrollWidth (${stats.scrollWidth}) <= clientWidth (${stats.clientWidth})`
+    ).toBeLessThanOrEqual(stats.clientWidth)
+    expect(stats.height, `${stateLabel} stage toolbar height <= 36px`).toBeLessThanOrEqual(36)
+    for (const btn of stats.buttons) {
+      expect(btn.missing, `${stateLabel} ${btn.sel} must exist`).toBe(false)
+      expect(btn.width, `${stateLabel} ${btn.sel} visible width > 24px`).toBeGreaterThan(24)
+      expect(btn.leftDelta, `${stateLabel} ${btn.sel} inside left edge`).toBeGreaterThanOrEqual(-0.5)
+      expect(btn.rightOverflow, `${stateLabel} ${btn.sel} inside right edge`).toBeLessThanOrEqual(0.5)
+    }
+  }
 
   const dragTestWireFromPort = async (portIdx: number, dx: number, dy: number) => {
     const pin = stageEl.locator(`[data-port-index="${portIdx}"]`)
@@ -479,13 +593,14 @@ test('DX-ROADMAP-01 v2.1 AC4 & AC6: 试拉连线 + 旋转 90°/180°/270° 预�
   const seg90 = await readFirstSegmentDelta(0)
   expect(Math.abs(seg90.dy)).toBeLessThan(0.5)
   expect(seg90.dx).toBeGreaterThan(10)
+  await assertStageToolbarUnclipped('1440x900-90deg-with-clear', true)
 
-  // 切入夜间深黛玄墨主题实拍 90° 旋转 + 试拉连线正交沙箱
+  // 切入夜间深黛玄墨主题实拍 90° 旋转 + 试拉连线正交沙箱（含完整露出的 清线 按钮）
   await page.locator('.dx-theme-toggle').evaluate((btn: HTMLButtonElement) => btn.click())
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.waitForTimeout(160)
   await assertContainerWcagContrast(page, '.dx-symbol-maker-modal .ant-modal-content', 'dark-maker-wire-sandbox')
-  await maybeShotV21(page, 'v21-wire-sandbox-dark.png')
+  await maybeShotV21(page, 'v21-r2-wire-sandbox-dark.png')
   await page.locator('.dx-theme-toggle').evaluate((btn: HTMLButtonElement) => btn.click())
 
   // 继续旋转至 180° (端口 0 -> down) 与 270° (端口 0 -> left) 验证四象限完整循环
@@ -505,7 +620,19 @@ test('DX-ROADMAP-01 v2.1 AC4 & AC6: 试拉连线 + 旋转 90°/180°/270° 预�
   expect(Math.abs(seg270.dy)).toBeLessThan(0.5)
   expect(seg270.dx).toBeLessThan(-10)
 
-  // --- AC6: 1280×800 视口下验证四态（试拉连线态 / 模板新建态 / 导入 SVG 态 / 多端口滚动态）底栏保存取消 100% 首屏可见零溢出 ---
+  // --- AC6: 1280×800 与 1024×800 视口下验证四态底栏保存取消 100% 首屏可见零溢出，且舞台工具条「↻ 270° + 试拉连线 + 清线」100% 无溢出可点击 ---
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await assertStageToolbarUnclipped('1280x800-270deg-with-clear', true)
+
+  await page.setViewportSize({ width: 1024, height: 800 })
+  await assertStageToolbarUnclipped('1024x800-270deg-with-clear', true)
+  // 真机无 force 点击「清线」，断言测试线被清空，再补拉 1 条恢复测试态
+  await makerModal.getByTestId('stage-clear-test-wires').click()
+  await expect(stageEl.getByTestId('sandbox-test-wire')).toHaveCount(0)
+  await dragTestWireFromPort(0, -48, -28)
+  await expect(stageEl.getByTestId('sandbox-test-wire')).toHaveCount(1)
+  await assertStageToolbarUnclipped('1024x800-270deg-re-drawn', true)
+
   await page.setViewportSize({ width: 1280, height: 800 })
 
   const assertFooterAndLayoutAt800 = async (stateName: string) => {

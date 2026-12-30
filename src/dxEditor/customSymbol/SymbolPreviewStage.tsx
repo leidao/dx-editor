@@ -662,7 +662,7 @@ export default function SymbolPreviewStage({
           disabled={sandboxLocked || selectedIndices.length < 3}
           onClick={() => onDistribute('horizontal')}
         >
-          水平均分
+          水平
         </button>
         <button
           type="button"
@@ -672,7 +672,7 @@ export default function SymbolPreviewStage({
           disabled={sandboxLocked || selectedIndices.length < 3}
           onClick={() => onDistribute('vertical')}
         >
-          垂直均分
+          垂直
         </button>
         <button
           type="button"
@@ -682,7 +682,7 @@ export default function SymbolPreviewStage({
           disabled={sandboxLocked || selectedIndices.length === 0 || ports.length >= MAX_SYMBOL_PORTS}
           onClick={onDuplicateSelected}
         >
-          同侧复制
+          复制
         </button>
         <button
           type="button"

@@ -701,10 +701,11 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                         type="button"
                         className="dx-custom-mini-btn"
                         data-testid="load-starter-symbol-pack"
-                        title="一键加载 6 个多行业复合示例自定义图元"
+                        aria-label="加载示例图元包"
+                        title="加载 6 个行业示例自定义图元包"
                         onClick={handleLoadStarterPack}
                       >
-                        示例图元包
+                        示例包
                       </button>
                       <button
                         type="button"
@@ -727,10 +728,11 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                         type="button"
                         className="dx-custom-mini-btn"
                         data-testid="load-starter-symbol-pack"
-                        title="一键加载 6 个多行业复合示例自定义图元（已存在项自动跳过）"
+                        aria-label="加载示例图元包"
+                        title="加载 6 个行业示例自定义图元包（已存在项自动跳过）"
                         onClick={handleLoadStarterPack}
                       >
-                        示例图元包
+                        示例包
                       </button>
                       <button
                         type="button"

@@ -199,6 +199,7 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
   const [importedCleanBaseSrc, setImportedCleanBaseSrc] = useState<string | null>(null)
   const [adaptDualTheme, setAdaptDualTheme] = useState(true)
   const [svgImportWarnings, setSvgImportWarnings] = useState<string[]>([])
+  const [svgWarningsExpanded, setSvgWarningsExpanded] = useState(false)
   const [svgImportError, setSvgImportError] = useState<string | null>(null)
   const [svgDropHover, setSvgDropHover] = useState(false)
 
@@ -418,6 +419,7 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
     if (!trimmed) {
       setSvgImportError(null)
       setSvgImportWarnings([])
+      setSvgWarningsExpanded(false)
       return
     }
     try {
@@ -426,6 +428,7 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
       setImportedRawText(trimmed)
       setImportedCleanBaseSrc(sanitized.svgSrc)
       setSvgImportWarnings(sanitized.warnings)
+      setSvgWarningsExpanded(false)
       setSvgImportError(null)
       setErrorMsg(null)
       setBaseSize(sanitized.baseSize)
@@ -1229,17 +1232,44 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
                     </div>
                   )}
 
-                  {!svgImportError && svgImportWarnings.length > 0 && (
-                    <div
-                      className="dx-sym-import-msg is-warn"
-                      role="status"
-                      data-testid="svg-import-warnings"
-                      title={svgImportWarnings.join('；')}
-                    >
-                      <strong>已安全净化：</strong>
-                      <span>{svgImportWarnings.join('；')}</span>
-                    </div>
-                  )}
+                  {!svgImportError && svgImportWarnings.length > 0 && (() => {
+                    const collapsedLimit = 2
+                    const hasMoreWarnings = svgImportWarnings.length > collapsedLimit
+                    const visibleWarnings =
+                      hasMoreWarnings && !svgWarningsExpanded
+                        ? svgImportWarnings.slice(0, collapsedLimit)
+                        : svgImportWarnings
+                    return (
+                      <div
+                        className="dx-sym-import-msg is-warn"
+                        role="status"
+                        data-testid="svg-import-warnings"
+                        title={svgImportWarnings.join('；')}
+                      >
+                        <strong>
+                          已安全净化
+                          {svgImportWarnings.length > 1
+                            ? `（共处理 ${svgImportWarnings.length} 项）`
+                            : ''}
+                          ：
+                        </strong>
+                        <span>{visibleWarnings.join('；')}</span>
+                        {hasMoreWarnings && (
+                          <button
+                            type="button"
+                            className="dx-sym-import-toggle"
+                            data-testid="svg-import-warnings-toggle"
+                            aria-expanded={svgWarningsExpanded}
+                            onClick={() => setSvgWarningsExpanded(prev => !prev)}
+                          >
+                            {svgWarningsExpanded
+                              ? '收起'
+                              : `展开全部 ${svgImportWarnings.length} 条`}
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })()}
 
                   {importedCleanBaseSrc && renderVectorRestyleRow('净化原色')}
                 </div>
