@@ -4,7 +4,6 @@ import zhCN from 'antd/locale/zh_CN'
 import '@/css/reset.css'
 import '@/css/variables.scss'
 import '@/css/common.scss'
-import 'uno.css'
 
 const host = document.getElementById('root')!
 // Keep the two imports in separate statements. Merging them into one

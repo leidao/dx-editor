@@ -11,8 +11,6 @@ import react from '@vitejs/plugin-react'
 import LessPluginImportNodeModules from 'less-plugin-import-node-modules'
 // import lessToJS from 'less-vars-to-js'
 import path from 'path-browserify'
-import { presetUno } from 'unocss'
-import Unocss from 'unocss/vite'
 import { defineConfig, type PreviewServer, type ViteDevServer } from 'vite'
 import svgr from 'vite-plugin-svgr'
 
@@ -38,13 +36,6 @@ export default defineConfig({
     legacy({
       targets: ['ie >= 11'],
       additionalLegacyPolyfills: ['regenerator-runtime/runtime']
-    }),
-    Unocss({
-      presets: [
-        presetUno()
-        // ...custom presets
-      ]
-      // safelist: safelist
     })
   ],
   build: {
