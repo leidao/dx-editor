@@ -9,6 +9,11 @@ const HISTORY_LIMIT = 120
 // default simulation, null means offline. Explicit quality faults always win.
 export type LocalSampler = (elapsed: number, overrides: RuntimeSnapshot['overrides']) => Record<string, Scalar | null>
 
+export type OverrideSpec = {
+  value: Scalar | null
+  quality?: Quality
+}
+
 function initial(project: Project): RuntimeSnapshot {
   return {
     sources: Object.fromEntries(project.sources.map(s => [s.id, { state: 'idle', message: s.kind === 'sim' ? '待启动' : '未连接' }])),
@@ -429,6 +434,68 @@ export class MonitorRuntime {
 
   clearOverride(pointId: string) {
     if (this.snapshot.overrides[pointId]) this.setOverride(pointId)
+  }
+
+  /**
+   * 原子批量更新模拟测点覆盖：单次只执行 1 次 simulate() 与 1 次 publish()，避免时间轴回放拖动时 N 次循环重算。
+   * 默认全量替换当前 overrides（确保回放倒退 seek 不残留未来帧覆盖）；传 `{ merge: true }` 时在现有覆盖上增量合并。
+   */
+  setBatchOverrides(
+    nextOverrides: Record<string, OverrideSpec | undefined>,
+    options?: { merge?: boolean }
+  ) {
+    if (!nextOverrides || typeof nextOverrides !== 'object' || Array.isArray(nextOverrides)) return
+    const simSourcesById = new Map<string, SourceConfig>()
+    for (const src of this.project.sources) {
+      if (src.kind === 'sim') simSourcesById.set(src.id, src)
+    }
+    if (simSourcesById.size === 0) return
+
+    const pointsById = new Map<string, Point>(this.project.points.map(p => [p.id, p]))
+    const merge = Boolean(options?.merge)
+    const overrides: RuntimeSnapshot['overrides'] = merge ? { ...this.snapshot.overrides } : {}
+    const affectedPoints = new Set<Point>()
+    const affectedSources = new Map<string, SourceConfig>()
+    const now = this.io.now()
+
+    for (const pointId of Object.keys(nextOverrides)) {
+      if (pointId === '__proto__' || pointId === 'prototype' || pointId === 'constructor') continue
+      const point = pointsById.get(pointId)
+      const source = point ? simSourcesById.get(point.sourceId) : undefined
+      if (!point || !source) continue
+      const spec = nextOverrides[pointId]
+      if (spec === undefined) {
+        if (overrides[pointId]) {
+          delete overrides[pointId]
+          affectedPoints.add(point)
+          affectedSources.set(source.id, source)
+        }
+      } else if (spec && typeof spec === 'object' && !Array.isArray(spec)) {
+        overrides[pointId] = sample(point, spec.value, now, spec.quality ?? 'good')
+        affectedPoints.add(point)
+        affectedSources.set(source.id, source)
+      }
+    }
+
+    if (!merge) {
+      for (const oldPointId of Object.keys(this.snapshot.overrides)) {
+        if (!(oldPointId in overrides)) {
+          const oldPoint = pointsById.get(oldPointId)
+          const oldSource = oldPoint ? simSourcesById.get(oldPoint.sourceId) : undefined
+          if (oldPoint && oldSource) {
+            affectedPoints.add(oldPoint)
+            affectedSources.set(oldSource.id, oldSource)
+          }
+        }
+      }
+    }
+
+    if (affectedPoints.size === 0) return
+    const batchSources = this.simulation
+      ? Array.from(simSourcesById.values())
+      : Array.from(affectedSources.values())
+    const targetPoints = this.simulation ? this.project.points : Array.from(affectedPoints)
+    this.simulate(batchSources, targetPoints, overrides, now)
   }
 
   private setOverride(pointId: string, value?: Scalar | null, quality?: Quality) {
