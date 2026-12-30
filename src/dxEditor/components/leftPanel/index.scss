@@ -703,25 +703,123 @@
   }
 
   /* ==========================================================================
-     我的图元 / 当前工程图元（自定义图元个人库与离线工程提取区）
+     我的图元 / 当前工程图元（置顶王牌入口、两级斜杠分组、悬停端口透视、损坏备份下载）
      ========================================================================== */
+  .dx-personal-top {
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--dx-border);
+    margin-bottom: 4px;
+  }
+
+  .dx-personal-header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+
+    .dx-library-group-header.is-flex {
+      flex: 1;
+      min-width: 0;
+      margin-bottom: 0;
+    }
+  }
+
+  .dx-custom-primary-create {
+    flex-shrink: 0;
+    height: 26px;
+    padding: 0 9px;
+    border: 1px solid var(--dx-accent);
+    border-radius: var(--dx-radius-md);
+    background: var(--dx-accent);
+    color: var(--dx-cta-text);
+    font-size: var(--dx-font-sm);
+    font-weight: 600;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:hover {
+      background: var(--dx-accent-hover);
+      border-color: var(--dx-accent-hover);
+    }
+
+    &:active {
+      background: var(--dx-accent-active);
+    }
+  }
+
+  .dx-custom-empty-guide {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px 2px 4px 9px;
+    border-left: 2px solid var(--dx-accent);
+
+    p {
+      margin: 0;
+      font-size: var(--dx-font-sm);
+      line-height: 1.48;
+      color: var(--dx-text-2);
+    }
+
+    kbd {
+      display: inline-block;
+      padding: 0 4px;
+      border-radius: 3px;
+      border: 1px solid var(--dx-border-strong);
+      background: var(--dx-bg-control);
+      color: var(--dx-text);
+      font-family: var(--dx-font-mono);
+      font-size: var(--dx-font-sm);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  .dx-custom-empty-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dx-custom-guide-cta {
+    flex: 1.3;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--dx-accent);
+    border-radius: var(--dx-radius-sm);
+    background: var(--dx-accent);
+    color: var(--dx-cta-text);
+    font-size: var(--dx-font-sm);
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:hover {
+      background: var(--dx-accent-hover);
+    }
+  }
+
   .dx-custom-toolbar {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     margin: 2px 0 6px;
   }
 
   .dx-custom-mini-btn {
     flex: 1;
     min-width: 0;
-    height: 22px;
-    padding: 0 6px;
+    height: 26px;
+    padding: 0 8px;
     border: 1px solid var(--dx-border-float);
     border-radius: var(--dx-radius-sm);
     background: var(--dx-bg-control);
     color: var(--dx-text-2);
-    font-size: 11px;
+    font-size: var(--dx-font-sm);
     font-weight: 500;
     line-height: 1;
     cursor: pointer;
@@ -745,64 +843,141 @@
 
   .dx-custom-corrupt-banner {
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
+    flex-direction: column;
     gap: 6px;
-    margin-bottom: 6px;
-    padding: 5px 7px;
-    border-radius: var(--dx-radius-sm);
+    margin-bottom: 8px;
+    padding: 7px 8px;
+    border-radius: var(--dx-radius-md);
     border: 1px solid var(--dx-warn-border);
     background: var(--dx-warn-soft);
     color: var(--dx-warn);
-    font-size: 11px;
-    line-height: 1.4;
+    font-size: var(--dx-font-sm);
+    line-height: 1.45;
 
-    button {
+    .dx-corrupt-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .dx-corrupt-close {
       border: none;
       background: transparent;
       color: var(--dx-warn);
-      padding: 0 2px;
-      font-size: 13px;
+      padding: 0 3px;
+      font-size: 14px;
       line-height: 1;
       cursor: pointer;
       flex-shrink: 0;
     }
+
+    .dx-corrupt-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .dx-corrupt-btn {
+      height: 24px;
+      padding: 0 7px;
+      border-radius: var(--dx-radius-sm);
+      border: 1px solid var(--dx-warn-border);
+      background: var(--dx-bg-surface);
+      color: var(--dx-warn);
+      font-size: var(--dx-font-sm);
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+
+      &.is-download {
+        font-weight: 600;
+      }
+
+      &:hover {
+        background: var(--dx-hover-bg);
+      }
+    }
   }
 
-  .dx-custom-empty-hint {
-    margin: 2px 0 0;
-    font-size: var(--dx-font-sm);
-    line-height: 1.4;
-    color: var(--dx-text-3);
-  }
-
-  .dx-custom-cats {
+  .dx-custom-folders {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-bottom: 6px;
+    flex-direction: column;
+    gap: 6px;
   }
 
-  .dx-custom-cat-pill {
-    max-width: 96px;
-    height: 20px;
-    padding: 0 6px;
-    border-radius: 999px;
-    border: 1px solid var(--dx-border);
-    background: var(--dx-bg-control);
-    color: var(--dx-text-2);
-    font-size: 11px;
-    line-height: 18px;
-    cursor: pointer;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .dx-custom-folder {
+    padding: 2px 0 4px;
 
-    &.is-active {
-      border-color: var(--dx-accent-border);
-      background: var(--dx-accent-soft);
-      color: var(--dx-accent-text);
-      font-weight: 600;
+    & + .dx-custom-folder {
+      border-top: 1px solid var(--dx-border);
+      padding-top: 6px;
+    }
+  }
+
+  .dx-custom-folder-head {
+    width: 100%;
+    height: 24px;
+    padding: 0 4px;
+    border: none;
+    border-radius: var(--dx-radius-sm);
+    background: transparent;
+    color: var(--dx-text);
+    font-size: var(--dx-font-sm);
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--dx-hover-bg);
+    }
+
+    .dx-custom-folder-title {
+      flex: 1;
+      min-width: 0;
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .dx-custom-folder-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 4px;
+  }
+
+  .dx-custom-subfolder {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 4px;
+    border-top: 1px dashed var(--dx-border);
+  }
+
+  .dx-custom-subfolder-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px;
+    font-size: var(--dx-font-sm);
+    color: var(--dx-text-2);
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    small {
+      font-size: var(--dx-font-sm);
+      color: var(--dx-text-3);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
     }
   }
 
@@ -822,16 +997,22 @@
     overflow: hidden;
     transition: border-color var(--dx-transition-fast), background-color var(--dx-transition-fast);
 
-    &:hover {
-      border-color: var(--dx-border-float);
+    &:hover,
+    &:focus-within {
+      border-color: var(--dx-accent-border);
       background: var(--dx-hover-bg);
+
+      .dx-custom-xray-overlay,
+      .dx-custom-port-badge {
+        opacity: 1;
+      }
     }
   }
 
   .dx-custom-symbol-tile {
     width: 100%;
     min-width: 0;
-    padding: 6px 4px 4px;
+    padding: 6px 4px 5px;
     border: none;
     background: transparent;
     color: var(--dx-text);
@@ -843,9 +1024,10 @@
   }
 
   .dx-custom-symbol-preview {
-    width: 52px;
-    height: 34px;
-    padding: 2px;
+    position: relative;
+    width: 68px;
+    height: 44px;
+    padding: 3px;
     border-radius: var(--dx-radius-sm);
     background: var(--dx-bg-canvas);
     border: 1px solid var(--dx-border);
@@ -853,19 +1035,63 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+  }
+
+  .dx-custom-symbol-canvas {
+    position: relative;
+    display: block;
+    flex-shrink: 0;
 
     img {
       width: 100%;
       height: 100%;
-      object-fit: contain;
+      object-fit: fill;
       display: block;
     }
+  }
+
+  .dx-custom-xray-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--dx-transition-fast);
+  }
+
+  .dx-custom-xray-dot {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    margin-left: -3px;
+    margin-top: -3px;
+    border-radius: 50%;
+    background: var(--dx-cinnabar);
+    border: 1.5px solid var(--dx-bg-surface);
+    box-shadow: 0 0 0 1px var(--dx-accent);
+  }
+
+  .dx-custom-port-badge {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    padding: 0 4px;
+    height: 16px;
+    line-height: 16px;
+    border-radius: 3px;
+    background: var(--dx-accent);
+    color: var(--dx-cta-text);
+    font-size: var(--dx-font-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--dx-transition-fast);
   }
 
   .dx-custom-symbol-label {
     width: 100%;
     font-size: var(--dx-font-sm);
-    line-height: 1.25;
+    line-height: 1.3;
     color: var(--dx-text);
     text-align: center;
     overflow: hidden;
@@ -882,12 +1108,12 @@
 
     button {
       flex: 1;
-      height: 22px;
-      padding: 0 2px;
+      height: 24px;
+      padding: 0 3px;
       border: none;
       background: transparent;
       color: var(--dx-text-2);
-      font-size: 11px;
+      font-size: var(--dx-font-sm);
       cursor: pointer;
       white-space: nowrap;
       overflow: hidden;

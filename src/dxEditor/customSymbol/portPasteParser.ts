@@ -470,3 +470,6 @@ export function parsePortPasteText(
     warnings
   }
 }
+
+export const parsePastedPorts = parsePortPasteText
+

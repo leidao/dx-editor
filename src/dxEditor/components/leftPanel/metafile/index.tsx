@@ -1,5 +1,5 @@
 /*
- * @Description: 图元与实时组件库（含我的图元个人库、当前工程图元离线提取与图元包导入导出）
+ * @Description: 图元与实时组件库（置顶我的图元个人库、两级斜杠分组、悬停端口透视、损坏备份下载、当前工程离线提取与图元包导入导出）
  * @Author: ldx
  * @Date: 2023-12-21 11:03:37
  */
@@ -12,8 +12,9 @@ import {
   DownOutlined,
   FieldNumberOutlined,
   LineChartOutlined,
-  RightOutlined,
   PartitionOutlined,
+  PlusOutlined,
+  RightOutlined,
   SearchOutlined
 } from '@ant-design/icons'
 
@@ -21,11 +22,15 @@ import type { EditorView } from '@/dxEditor'
 import { resolveCanvasThemeProfile, rewriteSvgDataUri } from '@/dxEditor/canvasThemeAdapter'
 import EditorContext from '@/dxEditor/context'
 import {
+  clearCorruptSymbolBackup,
   dismissCorruptRecoveryNotice,
+  extractCategoryFromName,
   extractProjectCustomSymbols,
   hasPendingCorruptRecoveryNotice,
+  inspectSelectionForSymbol,
   listCustomSymbols,
   loadCustomSymbolLibrary,
+  readCorruptSymbolBackup,
   removeCustomSymbol,
   serializeCustomSymbolPack,
   subscribeCustomSymbols,
@@ -47,6 +52,24 @@ type Props = {
   className?: string
 }
 
+type EnrichedSymbolItem = {
+  sym: CustomSymbolDef
+  displayName: string
+  category: string
+  group: string
+  subgroup?: string
+}
+
+type CategoryGroupBucket = {
+  group: string
+  directItems: EnrichedSymbolItem[]
+  subgroups: Array<{
+    subgroup: string
+    items: EnrichedSymbolItem[]
+  }>
+  totalCount: number
+}
+
 const WIDGETS: { kind: WidgetKind; label: string; keywords: string; icon: React.ReactNode }[] = [
   { kind: 'readout', label: '数值', keywords: '数值 实时 读数 readout', icon: <FieldNumberOutlined /> },
   { kind: 'lamp', label: '指示灯', keywords: '指示灯 状态灯 信号 lamp', icon: <BulbOutlined /> },
@@ -54,15 +77,43 @@ const WIDGETS: { kind: WidgetKind; label: string; keywords: string; icon: React.
   { kind: 'trend', label: '趋势', keywords: '趋势 曲线 历史 trend', icon: <LineChartOutlined /> }
 ]
 
-function matchesCustomSymbol(sym: CustomSymbolDef, term: string): boolean {
+function enrichCustomSymbol(sym: CustomSymbolDef): EnrichedSymbolItem {
+  const extracted = extractCategoryFromName(sym.name, sym.category)
+  return {
+    sym,
+    displayName: extracted.displayName,
+    category: extracted.category,
+    group: extracted.group,
+    subgroup: extracted.subgroup
+  }
+}
+
+function matchesEnrichedSymbol(item: EnrichedSymbolItem, term: string): boolean {
   if (!term) return true
-  const fields = [sym.name, sym.category, ...sym.keywords]
+  const fields = [
+    item.sym.name,
+    item.displayName,
+    item.sym.category,
+    item.category,
+    item.group,
+    item.subgroup ?? '',
+    ...item.sym.keywords
+  ]
   return fields.some(val => val && val.toLocaleLowerCase().includes(term))
 }
 
 function safePackFilename(base: string): string {
   const cleaned = base.trim().replace(/[\\/:*?"<>|\p{Cc}\p{Cs}]/gu, '_').trim() || '自定义图元包'
   return cleaned.endsWith('.json') ? cleaned : `${cleaned}.json`
+}
+
+function computeFittedThumbSize(baseSize: readonly [number, number]): [number, number] {
+  const bw = Math.max(1, Number.isFinite(baseSize[0]) ? baseSize[0] : 96)
+  const bh = Math.max(1, Number.isFinite(baseSize[1]) ? baseSize[1] : 96)
+  const maxW = 54
+  const maxH = 36
+  const scale = Math.min(maxW / bw, maxH / bh)
+  return [Math.max(14, Math.round(bw * scale)), Math.max(14, Math.round(bh * scale))]
 }
 
 const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, className = '' }) => {
@@ -74,16 +125,17 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
 
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-  const [selectedCategory, setSelectedCategory] = useState<string>('__all__')
   const [packImportOpen, setPackImportOpen] = useState(false)
 
-  const [{ symbols: personalSymbols, recovered: corruptRecovered }, setLibraryState] = useState(() => {
-    const loaded = loadCustomSymbolLibrary()
-    return {
-      symbols: loaded.symbols,
-      recovered: loaded.recoveredFromCorrupt || hasPendingCorruptRecoveryNotice()
-    }
-  })
+  const [{ symbols: personalSymbols, recovered: corruptRecovered, corruptRaw }, setLibraryState] =
+    useState(() => {
+      const loaded = loadCustomSymbolLibrary()
+      return {
+        symbols: loaded.symbols,
+        recovered: loaded.recoveredFromCorrupt || hasPendingCorruptRecoveryNotice(),
+        corruptRaw: readCorruptSymbolBackup()
+      }
+    })
 
   const [projectSymbols, setProjectSymbols] = useState<CustomSymbolDef[]>(() =>
     editor ? extractProjectCustomSymbols(editor.tree) : []
@@ -93,7 +145,8 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
     return subscribeCustomSymbols(() => {
       setLibraryState({
         symbols: listCustomSymbols(),
-        recovered: hasPendingCorruptRecoveryNotice()
+        recovered: hasPendingCorruptRecoveryNotice(),
+        corruptRaw: readCorruptSymbolBackup()
       })
     })
   }, [])
@@ -121,33 +174,69 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
 
   const term = query.trim().toLocaleLowerCase()
 
-  const personalCategories = useMemo(() => {
-    const cats = new Set<string>()
-    for (const sym of personalSymbols) {
-      cats.add(sym.category.trim() || '我的图元')
-    }
-    return Array.from(cats)
-  }, [personalSymbols])
+  const enrichedPersonal = useMemo(
+    () => personalSymbols.map(enrichCustomSymbol),
+    [personalSymbols]
+  )
 
-  useEffect(() => {
-    if (selectedCategory !== '__all__' && !personalCategories.includes(selectedCategory)) {
-      setSelectedCategory('__all__')
-    }
-  }, [personalCategories, selectedCategory])
+  const filteredPersonal = useMemo(
+    () => enrichedPersonal.filter(item => matchesEnrichedSymbol(item, term)),
+    [enrichedPersonal, term]
+  )
 
-  const filteredPersonal = useMemo(() => {
-    return personalSymbols.filter(sym => {
-      if (term) return matchesCustomSymbol(sym, term)
-      if (selectedCategory !== '__all__') {
-        return (sym.category.trim() || '我的图元') === selectedCategory
+  const categoryBuckets = useMemo<CategoryGroupBucket[]>(() => {
+    const groupMap = new Map<
+      string,
+      {
+        directItems: EnrichedSymbolItem[]
+        subgroupMap: Map<string, EnrichedSymbolItem[]>
+        totalCount: number
       }
-      return true
-    })
-  }, [personalSymbols, selectedCategory, term])
+    >()
 
-  const filteredProjectSymbols = useMemo(() => {
-    return projectSymbols.filter(sym => matchesCustomSymbol(sym, term))
-  }, [projectSymbols, term])
+    for (const item of filteredPersonal) {
+      let bucket = groupMap.get(item.group)
+      if (!bucket) {
+        bucket = { directItems: [], subgroupMap: new Map(), totalCount: 0 }
+        groupMap.set(item.group, bucket)
+      }
+      bucket.totalCount += 1
+      if (item.subgroup) {
+        const subList = bucket.subgroupMap.get(item.subgroup) ?? []
+        subList.push(item)
+        bucket.subgroupMap.set(item.subgroup, subList)
+      } else {
+        bucket.directItems.push(item)
+      }
+    }
+
+    return Array.from(groupMap.entries(), ([group, data]) => ({
+      group,
+      directItems: data.directItems,
+      subgroups: Array.from(data.subgroupMap.entries(), ([subgroup, items]) => ({
+        subgroup,
+        items
+      })),
+      totalCount: data.totalCount
+    }))
+  }, [filteredPersonal])
+
+  const showCategoryFolders = useMemo(() => {
+    if (categoryBuckets.length > 1) return true
+    if (categoryBuckets.length === 1) {
+      const only = categoryBuckets[0]
+      return only.group !== '我的图元' || only.subgroups.length > 0
+    }
+    return false
+  }, [categoryBuckets])
+
+  const filteredProjectSymbols = useMemo(
+    () =>
+      projectSymbols
+        .map(enrichCustomSymbol)
+        .filter(item => matchesEnrichedSymbol(item, term)),
+    [projectSymbols, term]
+  )
 
   const filteredWidgets = useMemo(() => {
     if (!term) return WIDGETS
@@ -189,6 +278,26 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
     setCollapsed(prev => ({ ...prev, [key]: !prev[key] }))
   }
 
+  const handlePrimaryCreate = (forceTemplate = false) => {
+    if (!editor) return
+    if (forceTemplate) {
+      editor.dispatchEvent(
+        EditorEvent.MAKE_SYMBOL,
+        new EditorEvent('makeSymbol', { makerSource: 'template' })
+      )
+      return
+    }
+    const selected = editor.selector.list
+    const hasBakeableSelection =
+      selected.length > 0 && inspectSelectionForSymbol(selected).ok
+    editor.dispatchEvent(
+      EditorEvent.MAKE_SYMBOL,
+      new EditorEvent('makeSymbol', {
+        makerSource: hasBakeableSelection ? 'selection' : 'template'
+      })
+    )
+  }
+
   const handleExportPack = (items: readonly CustomSymbolDef[], defaultFile: string) => {
     if (!items.length) return
     try {
@@ -203,6 +312,26 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
     } catch (error) {
       message.error(error instanceof Error ? error.message : '导出图元包失败')
     }
+  }
+
+  const handleDownloadCorruptBackup = () => {
+    const raw = readCorruptSymbolBackup()
+    if (!raw) {
+      message.info('当前没有可下载的损坏备份数据')
+      return
+    }
+    const blob = new Blob([raw], { type: 'application/json;charset=utf-8' })
+    FileSaver.saveAs(blob, 'dx-custom-symbols-corrupt-backup.json')
+    message.success({
+      key: 'corrupt-backup-downloaded',
+      content: '已下载损坏图元库原始备份 (.json)',
+      duration: 2.2
+    })
+  }
+
+  const handleClearCorruptBackup = () => {
+    clearCorruptSymbolBackup()
+    dismissCorruptRecoveryNotice()
   }
 
   const handleDeletePersonal = (sym: CustomSymbolDef) => {
@@ -248,9 +377,116 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
     })
   }
 
+  const renderSymbolCard = (
+    item: EnrichedSymbolItem,
+    mode: 'personal' | 'project'
+  ) => {
+    const { sym, displayName } = item
+    const [fitW, fitH] = computeFittedThumbSize(sym.baseSize)
+    const portCountText = `${sym.ports.length}口`
+
+    return (
+      <div
+        key={sym.id}
+        className="dx-custom-symbol-card"
+        data-symbol-id={mode === 'personal' ? sym.id : undefined}
+        data-project-symbol-id={mode === 'project' ? sym.id : undefined}
+      >
+        <button
+          type="button"
+          draggable
+          aria-label={`放置${sym.name}`}
+          title={`点击或拖拽放置「${sym.name}」（${sym.ports.length} 个端口）`}
+          className="dx-custom-symbol-tile"
+          onDragStart={event => customDragStart(event, sym)}
+          onDragEnd={() => editor?.endSymbolDrag()}
+          onClick={() => editor?.tool.setActiveTool('addPic', { customSymbol: sym })}
+        >
+          <span className="dx-custom-symbol-preview">
+            <span
+              className="dx-custom-symbol-canvas"
+              style={{ width: fitW, height: fitH }}
+            >
+              <img
+                src={rewriteSvgDataUri(sym.svgSrc, themeProfile)}
+                alt={sym.name}
+                draggable={false}
+              />
+              <span
+                className="dx-custom-xray-overlay"
+                data-testid={`symbol-xray-ports-${sym.id}`}
+                aria-hidden="true"
+              >
+                {sym.ports.map((port, idx) => (
+                  <i
+                    key={idx}
+                    className="dx-custom-xray-dot"
+                    style={{
+                      left: `${port.rx * 100}%`,
+                      top: `${port.ry * 100}%`
+                    }}
+                  />
+                ))}
+              </span>
+            </span>
+            <span
+              className="dx-custom-port-badge"
+              data-testid={`symbol-port-badge-${sym.id}`}
+              aria-hidden="true"
+            >
+              {portCountText}
+            </span>
+          </span>
+          <span className="dx-custom-symbol-label" title={sym.name}>
+            {displayName}
+          </span>
+        </button>
+
+        {mode === 'personal' ? (
+          <div className="dx-custom-symbol-actions">
+            <button
+              type="button"
+              aria-label={`编辑${sym.name}`}
+              title={`编辑「${sym.name}」`}
+              onClick={() =>
+                editor?.dispatchEvent(
+                  EditorEvent.MAKE_SYMBOL,
+                  new EditorEvent('makeSymbol', { symbolId: sym.id })
+                )
+              }
+            >
+              编辑
+            </button>
+            <button
+              type="button"
+              className="is-danger"
+              aria-label={`删除${sym.name}`}
+              title={`从个人图元库移除「${sym.name}」`}
+              onClick={() => handleDeletePersonal(sym)}
+            >
+              删除
+            </button>
+          </div>
+        ) : (
+          <div className="dx-custom-symbol-actions">
+            <button
+              type="button"
+              aria-label={`存入我的图元 ${sym.name}`}
+              title={`将「${sym.name}」存入本地我的图元`}
+              onClick={() => handleSaveProjectSymbolToPersonal(sym)}
+            >
+              存入我的图元
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   const showBay = onBay && '典型间隔 馈线间隔 断路器 变压器间隔 母联间隔 模板 bay'.includes(term)
   const showPersonalSection = !term || filteredPersonal.length > 0
   const showProjectSection = filteredProjectSymbols.length > 0
+  const showCorruptBanner = corruptRecovered
   const hasResults =
     showBay ||
     filteredPersonal.length > 0 ||
@@ -268,7 +504,7 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
           size="small"
           className="dx-library-search"
           prefix={<SearchOutlined className="dx-library-search-icon" />}
-          placeholder="搜索图元或实时组件"
+          placeholder="搜索图元、分类或实时组件"
           aria-label="搜索图元"
           value={query}
           onChange={event => setQuery(event.target.value)}
@@ -277,169 +513,194 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
       </div>
 
       <div className="dx-library-scroll">
-        {showBay && (
-          <button className="dx-library-bay" onClick={onBay} aria-label="典型间隔">
-            <PartitionOutlined />
-            <span>典型间隔</span>
-            <small>馈线 · 主变 · 母联</small>
-            <RightOutlined />
-          </button>
-        )}
-
+        {/* 王牌主入口 1：置顶第一位「我的图元」+ 宋韵青绿主按钮「+ 新建图元」 */}
         {showPersonalSection && (
-          <section className="dx-library-section" aria-label="我的图元">
-            <button
-              type="button"
-              className="dx-library-group-header"
-              aria-expanded={!personalCollapsed}
-              onClick={() => toggleGroup('__personal__')}
-            >
-              <span className="dx-library-group-caret">
-                {personalCollapsed ? <RightOutlined /> : <DownOutlined />}
-              </span>
-              <span className="dx-library-group-name" title="我的图元">
-                我的图元
-              </span>
-              <span className="dx-library-group-count">{personalSymbols.length}</span>
-            </button>
+          <section className="dx-library-section dx-personal-top" aria-label="我的图元">
+            <div className="dx-personal-header-row">
+              <button
+                type="button"
+                className="dx-library-group-header is-flex"
+                aria-expanded={!personalCollapsed}
+                onClick={() => toggleGroup('__personal__')}
+              >
+                <span className="dx-library-group-caret">
+                  {personalCollapsed ? <RightOutlined /> : <DownOutlined />}
+                </span>
+                <span className="dx-library-group-name" title="我的图元">
+                  我的图元
+                </span>
+                <span className="dx-library-group-count">{personalSymbols.length}</span>
+              </button>
 
-            {corruptRecovered && (
+              <button
+                type="button"
+                className="dx-custom-primary-create"
+                data-testid="library-create-symbol-btn"
+                title="新建自定义图元（⌘⌥K）"
+                onClick={() => handlePrimaryCreate(false)}
+              >
+                <PlusOutlined />
+                <span>新建图元</span>
+              </button>
+            </div>
+
+            {showCorruptBanner && (
               <div
                 className="dx-custom-corrupt-banner"
                 role="status"
                 data-testid="custom-symbol-corrupt-notice"
               >
-                <span>本地图元库数据曾异常损坏，已自动备份原内容并重置为空库。</span>
-                <button
-                  type="button"
-                  aria-label="关闭图元库恢复提示"
-                  title="关闭提示"
-                  onClick={() => dismissCorruptRecoveryNotice()}
-                >
-                  ×
-                </button>
+                <div className="dx-corrupt-head">
+                  <span>本地图元库数据曾异常损坏，已自动备份原内容并重置为空库。</span>
+                  <button
+                    type="button"
+                    className="dx-corrupt-close"
+                    aria-label="关闭图元库恢复提示"
+                    title="关闭提示"
+                    onClick={() => dismissCorruptRecoveryNotice()}
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="dx-corrupt-actions">
+                  {corruptRaw && (
+                    <button
+                      type="button"
+                      className="dx-corrupt-btn is-download"
+                      onClick={handleDownloadCorruptBackup}
+                    >
+                      下载损坏备份 (.json)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="dx-corrupt-btn"
+                    onClick={handleClearCorruptBackup}
+                  >
+                    清除备份提示
+                  </button>
+                </div>
               </div>
             )}
 
             {!personalCollapsed && (
               <>
-                <div className="dx-custom-toolbar">
-                  <button
-                    type="button"
-                    className="dx-custom-mini-btn"
-                    aria-label="新建自定义图元"
-                    title="将画布当前选中图形制作为自定义图元"
-                    onClick={() => editor?.dispatchEvent(EditorEvent.MAKE_SYMBOL, new EditorEvent('makeSymbol'))}
+                {personalSymbols.length === 0 ? (
+                  <div
+                    className="dx-custom-empty-guide"
+                    data-testid="custom-symbol-empty-guide"
                   >
-                    新建
-                  </button>
-                  <button
-                    type="button"
-                    className="dx-custom-mini-btn"
-                    aria-label="导入图元包"
-                    title="导入自定义图元包 (.json)"
-                    onClick={() => {
-                      editor?.finishTool()
-                      setPackImportOpen(true)
-                    }}
-                  >
-                    导入包
-                  </button>
-                  <button
-                    type="button"
-                    className="dx-custom-mini-btn"
-                    aria-label="导出图元包"
-                    title="导出我的图元包 (.json)"
-                    disabled={personalSymbols.length === 0}
-                    onClick={() => handleExportPack(personalSymbols, '我的自定义图元包.json')}
-                  >
-                    导出包
-                  </button>
-                </div>
-                {!term && personalCategories.length > 1 && (
-                  <div className="dx-custom-cats" role="tablist" aria-label="我的图元分类筛选">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={selectedCategory === '__all__'}
-                      title="全部"
-                      className={`dx-custom-cat-pill${selectedCategory === '__all__' ? ' is-active' : ''}`}
-                      onClick={() => setSelectedCategory('__all__')}
-                    >
-                      全部
-                    </button>
-                    {personalCategories.map(cat => (
+                    <p>
+                      还没有自造图元 · 点这里 5 秒从模板新建，或框选画布图形按 <kbd>⌘⌥K</kbd>
+                    </p>
+                    <div className="dx-custom-empty-actions">
                       <button
-                        key={cat}
                         type="button"
-                        role="tab"
-                        aria-selected={selectedCategory === cat}
-                        title={cat}
-                        className={`dx-custom-cat-pill${selectedCategory === cat ? ' is-active' : ''}`}
-                        onClick={() => setSelectedCategory(cat)}
+                        className="dx-custom-guide-cta"
+                        onClick={() => handlePrimaryCreate(true)}
                       >
-                        {cat}
+                        从模板新建
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        className="dx-custom-mini-btn"
+                        aria-label="导入图元包"
+                        onClick={() => {
+                          editor?.finishTool()
+                          setPackImportOpen(true)
+                        }}
+                      >
+                        导入包
+                      </button>
+                    </div>
                   </div>
-                )}
-
-                {filteredPersonal.length === 0 ? (
-                  <p className="dx-custom-empty-hint">
-                    框选画布图形点「新建」，或「导入」团队图元包。
-                  </p>
                 ) : (
-                  <div className="dx-custom-grid">
-                    {filteredPersonal.map(sym => (
-                      <div key={sym.id} className="dx-custom-symbol-card" data-symbol-id={sym.id}>
-                        <button
-                          type="button"
-                          draggable
-                          aria-label={`放置${sym.name}`}
-                          title={`点击或拖拽放置「${sym.name}」（${sym.ports.length} 个端口）`}
-                          className="dx-custom-symbol-tile"
-                          onDragStart={event => customDragStart(event, sym)}
-                          onDragEnd={() => editor?.endSymbolDrag()}
-                          onClick={() => editor?.tool.setActiveTool('addPic', { customSymbol: sym })}
-                        >
-                          <span className="dx-custom-symbol-preview">
-                            <img
-                              src={rewriteSvgDataUri(sym.svgSrc, themeProfile)}
-                              alt={sym.name}
-                              draggable={false}
-                            />
-                          </span>
-                          <span className="dx-custom-symbol-label" title={sym.name}>
-                            {sym.name}
-                          </span>
-                        </button>
-                        <div className="dx-custom-symbol-actions">
-                          <button
-                            type="button"
-                            aria-label={`编辑${sym.name}`}
-                            title={`编辑「${sym.name}」`}
-                            onClick={() =>
-                              editor?.dispatchEvent(
-                                EditorEvent.MAKE_SYMBOL,
-                                new EditorEvent('makeSymbol', { symbolId: sym.id })
-                              )
-                            }
-                          >
-                            编辑
-                          </button>
-                          <button
-                            type="button"
-                            className="is-danger"
-                            aria-label={`删除${sym.name}`}
-                            title={`从个人图元库移除「${sym.name}」`}
-                            onClick={() => handleDeletePersonal(sym)}
-                          >
-                            删除
-                          </button>
-                        </div>
+                  <>
+                    <div className="dx-custom-toolbar">
+                      <button
+                        type="button"
+                        className="dx-custom-mini-btn"
+                        aria-label="导入图元包"
+                        title="导入自定义图元包 (.json)"
+                        onClick={() => {
+                          editor?.finishTool()
+                          setPackImportOpen(true)
+                        }}
+                      >
+                        导入包
+                      </button>
+                      <button
+                        type="button"
+                        className="dx-custom-mini-btn"
+                        aria-label="导出图元包"
+                        title="导出我的图元包 (.json)"
+                        disabled={personalSymbols.length === 0}
+                        onClick={() => handleExportPack(personalSymbols, '我的自定义图元包.json')}
+                      >
+                        导出包
+                      </button>
+                    </div>
+
+                    {showCategoryFolders ? (
+                      <div className="dx-custom-folders">
+                        {categoryBuckets.map(bucket => {
+                          const catKey = `__cat__:${bucket.group}`
+                          const catCollapsed = !term && !!collapsed[catKey]
+                          return (
+                            <div
+                              key={bucket.group}
+                              className="dx-custom-folder"
+                              data-testid={`custom-category-group-${bucket.group}`}
+                            >
+                              <button
+                                type="button"
+                                className="dx-custom-folder-head"
+                                aria-expanded={!catCollapsed}
+                                onClick={() => toggleGroup(catKey)}
+                              >
+                                <span className="dx-library-group-caret">
+                                  {catCollapsed ? <RightOutlined /> : <DownOutlined />}
+                                </span>
+                                <span className="dx-custom-folder-title" title={bucket.group}>
+                                  {bucket.group}
+                                </span>
+                                <span className="dx-library-group-count">{bucket.totalCount}</span>
+                              </button>
+
+                              {!catCollapsed && (
+                                <div className="dx-custom-folder-body">
+                                  {bucket.directItems.length > 0 && (
+                                    <div className="dx-custom-grid">
+                                      {bucket.directItems.map(item => renderSymbolCard(item, 'personal'))}
+                                    </div>
+                                  )}
+                                  {bucket.subgroups.map(sub => (
+                                    <div
+                                      key={sub.subgroup}
+                                      className="dx-custom-subfolder"
+                                      data-testid={`custom-subcategory-${bucket.group}-${sub.subgroup}`}
+                                    >
+                                      <div className="dx-custom-subfolder-head" title={`${bucket.group} / ${sub.subgroup}`}>
+                                        <span>{sub.subgroup}</span>
+                                        <small>{sub.items.length}</small>
+                                      </div>
+                                      <div className="dx-custom-grid">
+                                        {sub.items.map(item => renderSymbolCard(item, 'personal'))}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
                       </div>
-                    ))}
-                  </div>
+                    ) : (
+                      <div className="dx-custom-grid">
+                        {filteredPersonal.map(item => renderSymbolCard(item, 'personal'))}
+                      </div>
+                    )}
+                  </>
                 )}
               </>
             )}
@@ -482,45 +743,20 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                   </button>
                 </div>
                 <div className="dx-custom-grid">
-                {filteredProjectSymbols.map(sym => (
-                  <div key={sym.id} className="dx-custom-symbol-card" data-project-symbol-id={sym.id}>
-                    <button
-                      type="button"
-                      draggable
-                      aria-label={`放置${sym.name}`}
-                      title={`点击或拖拽复用当前工程图元「${sym.name}」（${sym.ports.length} 个端口）`}
-                      className="dx-custom-symbol-tile"
-                      onDragStart={event => customDragStart(event, sym)}
-                      onDragEnd={() => editor?.endSymbolDrag()}
-                      onClick={() => editor?.tool.setActiveTool('addPic', { customSymbol: sym })}
-                    >
-                      <span className="dx-custom-symbol-preview">
-                        <img
-                          src={rewriteSvgDataUri(sym.svgSrc, themeProfile)}
-                          alt={sym.name}
-                          draggable={false}
-                        />
-                      </span>
-                      <span className="dx-custom-symbol-label" title={sym.name}>
-                        {sym.name}
-                      </span>
-                    </button>
-                    <div className="dx-custom-symbol-actions">
-                      <button
-                        type="button"
-                        aria-label={`存入我的图元 ${sym.name}`}
-                        title={`将「${sym.name}」存入本地我的图元`}
-                        onClick={() => handleSaveProjectSymbolToPersonal(sym)}
-                      >
-                        存入我的图元
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  {filteredProjectSymbols.map(item => renderSymbolCard(item, 'project'))}
+                </div>
               </>
             )}
           </section>
+        )}
+
+        {showBay && (
+          <button className="dx-library-bay" onClick={onBay} aria-label="典型间隔">
+            <PartitionOutlined />
+            <span>典型间隔</span>
+            <small>馈线 · 主变 · 母联</small>
+            <RightOutlined />
+          </button>
         )}
 
         {filteredWidgets.length > 0 && (
@@ -565,9 +801,10 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                 </span>
                 <span className="dx-library-group-count">{group.children.length}</span>
               </button>
+
               {!isCollapsed && (
                 <div className="dx-library-grid">
-                  {group.children.map(img => (
+                  {group.children.map((img: SymbolItem) => (
                     <button
                       key={img.id}
                       type="button"
@@ -577,7 +814,9 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                       className="dx-library-symbol-tile"
                       onDragStart={event => dragstart(event, img)}
                       onDragEnd={() => editor?.endSymbolDrag()}
-                      onClick={() => editor?.tool.setActiveTool('addPic', { src: img.url, name: img.name })}
+                      onClick={() =>
+                        editor?.tool.setActiveTool('addPic', { src: img.url, name: img.name })
+                      }
                     >
                       <span className="dx-library-symbol-preview">
                         <img
@@ -605,7 +844,10 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
         )}
       </div>
 
-      <SymbolPackImportModal open={packImportOpen} onClose={() => setPackImportOpen(false)} />
+      <SymbolPackImportModal
+        open={packImportOpen}
+        onClose={() => setPackImportOpen(false)}
+      />
     </div>
   )
 }

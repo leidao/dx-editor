@@ -1,24 +1,23 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { App as AntApp, Button, Input, Modal } from 'antd'
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
-import { resolveCanvasThemeProfile, rewriteSvgDataUri } from '@/dxEditor/canvasThemeAdapter'
-import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/dxEditor/theme'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { App as AntApp, Button, Input, Modal, type InputRef } from 'antd'
 import {
-  MAX_PORT_NAME_LENGTH,
   MAX_SYMBOL_CATEGORY_LENGTH,
   MAX_SYMBOL_KEYWORDS,
   MAX_SYMBOL_KEYWORD_LENGTH,
   MAX_SYMBOL_NAME_LENGTH,
-  MAX_SYMBOL_PORTS,
-  MIN_PORT_DISTANCE_PX,
+  MAX_TEMPLATE_LABEL_LENGTH,
   createCustomSymbolId,
+  extractCategoryFromName,
   isPortDir,
+  normalizeSymbolCategory,
   round3,
   utf8ByteLength,
   validateCustomSymbolDef,
   type CustomSymbolDef,
   type CustomSymbolPort,
-  type PortDir
+  type PortDir,
+  type SymbolTemplateSpec,
+  type TemplateKind
 } from './schema'
 import {
   allocateUniqueSymbolName,
@@ -28,18 +27,42 @@ import {
 } from './store'
 import {
   allocateNextPortName,
+  buildSmartDefaultPorts,
+  canRedoMakerHistory,
+  canUndoMakerHistory,
+  createMakerHistory,
+  distributeSelectedPorts,
+  duplicatePortOnSameEdge,
   formatSelectionStripNotice,
   hasPortCollision,
-  round4,
-  snapPortOnPreview
-} from './makerMath'
+  nudgeSelectedPorts,
+  pushMakerSnapshot,
+  redoMakerHistory,
+  snapPortOnPreview,
+  undoMakerHistory
+} from './portOps'
+import {
+  DEFAULT_TEMPLATE_SURFACE_COLOR,
+  SYMBOL_COLOR_PRESETS,
+  SYMBOL_SIZE_PRESETS,
+  SYMBOL_TEMPLATE_KINDS,
+  generatePortLayoutPreset,
+  generateTemplateSvg,
+  type SymbolSizePresetId
+} from './templateSvg'
+import SymbolPreviewStage, { type HoverGhostState } from './SymbolPreviewStage'
+import PortTable from './PortTable'
 import './symbolMaker.scss'
 
 export { allocateNextPortName, formatSelectionStripNotice, hasPortCollision, snapPortOnPreview }
 
 export type SymbolMakerRequest =
   | {
-      mode: 'create'
+      mode: 'template'
+      defaultName: string
+    }
+  | {
+      mode: 'create' | 'selection'
       svgSrc: string
       baseSize: [number, number]
       defaultName: string
@@ -56,6 +79,8 @@ export type SymbolMakerModalProps = {
   onSaved?: (symbol: CustomSymbolDef) => void
 }
 
+const CYCLE_DIRS: readonly PortDir[] = ['up', 'right', 'down', 'left']
+
 function parseKeywordsInput(raw: string): string[] {
   return raw
     .split(/[,，;；\s]+/)
@@ -65,50 +90,124 @@ function parseKeywordsInput(raw: string): string[] {
     .map(item => item.slice(0, MAX_SYMBOL_KEYWORD_LENGTH))
 }
 
-function renderDirectionArrow(dir?: PortDir) {
-  if (!dir) return null
-  const pathByDir: Record<PortDir, string> = {
-    up: 'M16 12 L16 2 M12.5 5.5 L16 2 L19.5 5.5',
-    right: 'M20 16 L30 16 M26.5 12.5 L30 16 L26.5 19.5',
-    down: 'M16 20 L16 30 M12.5 26.5 L16 30 L19.5 26.5',
-    left: 'M12 16 L2 16 M5.5 12.5 L2 16 L5.5 19.5'
+function renderTemplateMiniIcon(kind: TemplateKind) {
+  switch (kind) {
+    case 'rect':
+      return <rect x="4" y="5" width="16" height="14" rx="2" />
+    case 'circle':
+      return <circle cx="12" cy="12" r="7" />
+    case 'meter':
+      return (
+        <>
+          <circle cx="12" cy="12" r="7.5" />
+          <path d="M12 13 L15.5 8.5 M8.5 9.5 L9.5 10.2 M15.5 9.5 L14.5 10.2" />
+        </>
+      )
+    case 'busblock':
+      return (
+        <>
+          <rect x="3" y="7" width="18" height="10" rx="1.8" />
+          <path d="M6 12 H18 M8 7 V9 M12 7 V9 M16 7 V9" />
+        </>
+      )
+    case 'breaker':
+      return (
+        <>
+          <rect x="7" y="5" width="10" height="14" rx="1.5" />
+          <path d="M12 2 V5 M12 19 V22 M10.5 8.5 L13.5 11.5 M13.5 8.5 L10.5 11.5 M12 16 L10 12.5" />
+        </>
+      )
+    case 'transformer':
+      return (
+        <>
+          <circle cx="12" cy="9" r="4.8" />
+          <circle cx="12" cy="15" r="4.8" />
+        </>
+      )
+    case 'valve':
+      return <path d="M4 7 L12 12 L4 17 Z M20 7 L12 12 L20 17 Z M12 12 V5 M8.5 5 H15.5" />
+    case 'pump':
+      return (
+        <>
+          <circle cx="11.5" cy="12.5" r="6.5" />
+          <path d="M11.5 6 H19.5 V9.5 H16.5 M10 10.5 L14 12.5 L10 14.5 Z" />
+        </>
+      )
   }
-  return (
-    <svg className="dx-sym-port-arrow" viewBox="0 0 32 32" aria-hidden="true">
-      <path
-        d={pathByDir[dir]}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
 }
 
 export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMakerModalProps) {
   const { message } = AntApp.useApp()
-  const theme = useSyncExternalStore(subscribeWorkbenchTheme, getWorkbenchTheme)
+  const makerRootRef = useRef<HTMLDivElement>(null)
+  const nameInputRef = useRef<InputRef>(null)
+  const savingRef = useRef(false)
 
-  const svgSrc = request.mode === 'edit' ? request.symbol.svgSrc : request.svgSrc
-  const baseSize = request.mode === 'edit' ? request.symbol.baseSize : request.baseSize
   const editingId = request.mode === 'edit' ? request.symbol.id : undefined
+  const initiallyTemplate =
+    request.mode === 'template' ||
+    (request.mode === 'edit' && Boolean(request.symbol.template))
+
+  const [useTemplateMode, setUseTemplateMode] = useState<boolean>(initiallyTemplate)
+
+  const initialTemplateSpec = useMemo<SymbolTemplateSpec>(() => {
+    if (request.mode === 'edit' && request.symbol.template) {
+      return { ...request.symbol.template }
+    }
+    return {
+      kind: 'rect',
+      label: '',
+      strokeColor: SYMBOL_COLOR_PRESETS[0].strokeColor,
+      fillColor: DEFAULT_TEMPLATE_SURFACE_COLOR
+    }
+  }, [request])
+
+  const [templateKind, setTemplateKind] = useState<TemplateKind>(initialTemplateSpec.kind)
+  const [templateLabel, setTemplateLabel] = useState<string>(initialTemplateSpec.label ?? '')
+  const [strokeColor, setStrokeColor] = useState<string>(initialTemplateSpec.strokeColor)
+  const [fillColor] = useState<string>(initialTemplateSpec.fillColor)
+
+  const initialBaseSize = useMemo<[number, number]>(() => {
+    if (request.mode === 'edit') return request.symbol.baseSize
+    if (request.mode === 'template') return [96, 96]
+    return request.baseSize
+  }, [request])
+
+  const [baseSize, setBaseSize] = useState<[number, number]>(initialBaseSize)
+
+  const activeSizePreset = useMemo<SymbolSizePresetId | null>(() => {
+    const matched = SYMBOL_SIZE_PRESETS.find(
+      s => s.width === baseSize[0] && s.height === baseSize[1]
+    )
+    return matched ? matched.id : null
+  }, [baseSize])
+
+  const initialPorts = useMemo<CustomSymbolPort[]>(() => {
+    if (request.mode === 'edit') {
+      return request.symbol.ports.map(p => ({ ...p }))
+    }
+    if (request.mode === 'template') {
+      return generatePortLayoutPreset('lr2')
+    }
+    return buildSmartDefaultPorts(request.baseSize)
+  }, [request])
+
+  const [history, setHistory] = useState(() => createMakerHistory<CustomSymbolPort[]>(initialPorts))
+  const [livePorts, setLivePorts] = useState<CustomSymbolPort[]>(initialPorts)
+  const [portsCustomized, setPortsCustomized] = useState<boolean>(request.mode === 'edit')
+  const [selectedIndices, setSelectedIndices] = useState<number[]>(
+    initialPorts.length > 0 ? [0] : []
+  )
+  const [hoverGhost, setHoverGhost] = useState<HoverGhostState | null>(null)
+  const [hoverDirOverride, setHoverDirOverride] = useState<PortDir | null>(null)
 
   const initialName = request.mode === 'edit' ? request.symbol.name : request.defaultName
-  const initialCategory = request.mode === 'edit' ? request.symbol.category || '我的图元' : '我的图元'
+  const initialCategory =
+    request.mode === 'edit' ? request.symbol.category || '我的图元' : '我的图元'
   const initialKeywords = request.mode === 'edit' ? request.symbol.keywords.join(', ') : ''
-  const initialPorts = useMemo<CustomSymbolPort[]>(
-    () => (request.mode === 'edit' ? request.symbol.ports.map(p => ({ ...p })) : []),
-    [request]
-  )
 
   const [name, setName] = useState(initialName)
   const [category, setCategory] = useState(initialCategory)
   const [keywordsText, setKeywordsText] = useState(initialKeywords)
-  const [ports, setPorts] = useState<CustomSymbolPort[]>(initialPorts)
-  const [selectedPort, setSelectedPort] = useState<number | null>(initialPorts.length > 0 ? 0 : null)
-  const [activeSnapEdge, setActiveSnapEdge] = useState<PortDir | undefined>(undefined)
   const [portWarning, setPortWarning] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
@@ -117,14 +216,34 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
     suggestedName: string
   } | null>(null)
 
-  const savingRef = useRef(false)
-  const boxRef = useRef<HTMLDivElement>(null)
-  const dragStateRef = useRef<{
-    pointerId: number
-    portIndex: number
-    originPort: CustomSymbolPort
-    moved: boolean
-  } | null>(null)
+  // 新建态自动聚焦并全选默认图元名称，支持 Enter 1 秒入库
+  useEffect(() => {
+    if (request.mode === 'edit') return
+    const timer = requestAnimationFrame(() => {
+      nameInputRef.current?.focus({ cursor: 'all' })
+      nameInputRef.current?.select?.()
+    })
+    return () => cancelAnimationFrame(timer)
+  }, [request.mode])
+
+  const activeSvgSrc = useMemo(() => {
+    if (!useTemplateMode) {
+      return request.mode === 'edit'
+        ? request.symbol.svgSrc
+        : request.mode === 'template'
+          ? generateTemplateSvg(initialTemplateSpec, { width: 96, height: 96 })
+          : request.svgSrc
+    }
+    return generateTemplateSvg(
+      {
+        kind: templateKind,
+        ...(templateLabel.trim() ? { label: templateLabel.trim() } : {}),
+        strokeColor,
+        fillColor
+      },
+      { width: baseSize[0], height: baseSize[1] }
+    )
+  }, [baseSize, fillColor, initialTemplateSpec, request, strokeColor, templateKind, templateLabel, useTemplateMode])
 
   const existingCategories = useMemo(() => {
     const cats = new Set<string>(['我的图元'])
@@ -137,43 +256,109 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
   const initialSnapshot = useMemo(
     () =>
       JSON.stringify({
+        useTemplateMode: initiallyTemplate,
+        templateKind: initialTemplateSpec.kind,
+        templateLabel: initialTemplateSpec.label ?? '',
+        strokeColor: initialTemplateSpec.strokeColor,
+        baseSize: initialBaseSize,
         name: initialName,
         category: initialCategory,
         keywordsText: initialKeywords,
         ports: initialPorts
       }),
-    [initialCategory, initialKeywords, initialName, initialPorts]
+    [
+      initialBaseSize,
+      initialCategory,
+      initialKeywords,
+      initialName,
+      initialPorts,
+      initialTemplateSpec,
+      initiallyTemplate
+    ]
   )
 
-  const currentSnapshot = JSON.stringify({ name, category, keywordsText, ports })
+  const currentSnapshot = JSON.stringify({
+    useTemplateMode,
+    templateKind,
+    templateLabel,
+    strokeColor,
+    baseSize,
+    name,
+    category,
+    keywordsText,
+    ports: livePorts
+  })
   const isDirty = currentSnapshot !== initialSnapshot
+  const svgKb = useMemo(() => (utf8ByteLength(activeSvgSrc) / 1024).toFixed(1), [activeSvgSrc])
 
-  const displaySize = useMemo<[number, number]>(() => {
-    const [bw, bh] = baseSize
-    const maxW = 280
-    const maxH = 236
-    const scale = Math.min(maxW / Math.max(1, bw), maxH / Math.max(1, bh), 3.2)
-    return [Math.max(28, Math.round(bw * scale)), Math.max(28, Math.round(bh * scale))]
-  }, [baseSize])
-
-  const themedSvgSrc = useMemo(() => {
-    const profile = resolveCanvasThemeProfile(undefined, theme, true)
-    return rewriteSvgDataUri(svgSrc, profile)
-  }, [svgSrc, theme])
-
-  const svgKb = useMemo(() => (utf8ByteLength(svgSrc) / 1024).toFixed(1), [svgSrc])
-
-  // 交互中断终态清理：blur / pointercancel / 组件卸载时复位拖拽态
-  useEffect(() => {
-    const clearDrag = () => {
-      dragStateRef.current = null
-      setActiveSnapEdge(undefined)
+  const commitPorts = (
+    nextPorts: CustomSymbolPort[],
+    nextSelected?: number[],
+    markCustomized = true
+  ) => {
+    if (markCustomized) setPortsCustomized(true)
+    setHistory(prev => pushMakerSnapshot(prev, nextPorts))
+    setLivePorts(nextPorts)
+    if (nextSelected !== undefined) {
+      setSelectedIndices(nextSelected.filter(idx => idx >= 0 && idx < nextPorts.length))
+    } else {
+      setSelectedIndices(prev => prev.filter(idx => idx >= 0 && idx < nextPorts.length))
     }
-    window.addEventListener('blur', clearDrag)
-    return () => {
-      window.removeEventListener('blur', clearDrag)
+    setDuplicatePrompt(null)
+    setErrorMsg(null)
+  }
+
+  const handleUndo = () => {
+    setHistory(prev => {
+      if (!canUndoMakerHistory(prev)) return prev
+      const next = undoMakerHistory(prev)
+      setLivePorts(next.present)
+      setSelectedIndices(sel => sel.filter(idx => idx < next.present.length))
+      setPortWarning(null)
+      return next
+    })
+  }
+
+  const handleRedo = () => {
+    setHistory(prev => {
+      if (!canRedoMakerHistory(prev)) return prev
+      const next = redoMakerHistory(prev)
+      setLivePorts(next.present)
+      setSelectedIndices(sel => sel.filter(idx => idx < next.present.length))
+      setPortWarning(null)
+      return next
+    })
+  }
+
+  const handleDuplicateSelected = () => {
+    const sourceIdx = selectedIndices[selectedIndices.length - 1]
+    if (sourceIdx === undefined) return
+    const res = duplicatePortOnSameEdge(livePorts, sourceIdx, baseSize)
+    if (!res.ok) {
+      setPortWarning(res.warning ?? '无法继续复制端口')
+      return
     }
-  }, [])
+    setPortWarning(null)
+    commitPorts(res.ports, [res.addedIndex])
+  }
+
+  const handleDistribute = (axis: 'horizontal' | 'vertical') => {
+    if (selectedIndices.length < 3) return
+    const next = distributeSelectedPorts(livePorts, selectedIndices, axis, baseSize)
+    setPortWarning(null)
+    commitPorts(next, selectedIndices)
+  }
+
+  const handleSelectTemplateKind = (nextKind: TemplateKind) => {
+    setTemplateKind(nextKind)
+    if (!portsCustomized) {
+      const meta = SYMBOL_TEMPLATE_KINDS.find(k => k.kind === nextKind)
+      if (meta) {
+        const presetPorts = generatePortLayoutPreset(meta.defaultPortLayout)
+        commitPorts(presetPorts, presetPorts.length > 0 ? [0] : [], false)
+      }
+    }
+  }
 
   const requestClose = () => {
     if (savingRef.current) return
@@ -188,193 +373,43 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
     onClose()
   }
 
-  const handleStageClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).closest('.dx-sym-port-pin')) return
-    const box = boxRef.current
-    if (!box) return
-    const rect = box.getBoundingClientRect()
-    // 允许在图形四周 14px 吸附带内点击直接落边
-    const margin = 14
-    if (
-      event.clientX < rect.left - margin ||
-      event.clientX > rect.right + margin ||
-      event.clientY < rect.top - margin ||
-      event.clientY > rect.bottom + margin
-    ) {
-      return
-    }
-
-    if (ports.length >= MAX_SYMBOL_PORTS) {
-      setPortWarning(`单个自定义图元最多添加 ${MAX_SYMBOL_PORTS} 个端口`)
-      return
-    }
-
-    const rxRaw = (event.clientX - rect.left) / Math.max(1, rect.width)
-    const ryRaw = (event.clientY - rect.top) / Math.max(1, rect.height)
-    const snapped = snapPortOnPreview(rxRaw, ryRaw, rect.width, rect.height, {
-      altKey: event.altKey,
-      snapThresholdPx: 8
-    })
-
-    if (hasPortCollision(ports, snapped, baseSize)) {
-      setPortWarning(`两端口间距不能小于 ${MIN_PORT_DISTANCE_PX} px，请换个位置或微调已有端口`)
-      return
-    }
-
-    const nextPort: CustomSymbolPort = {
-      rx: snapped.rx,
-      ry: snapped.ry,
-      name: allocateNextPortName(ports),
-      ...(snapped.snappedEdge ? { dir: snapped.snappedEdge } : {})
-    }
-    const nextPorts = [...ports, nextPort]
-    setPorts(nextPorts)
-    setSelectedPort(nextPorts.length - 1)
-    setPortWarning(null)
-    setErrorMsg(null)
-    setDuplicatePrompt(null)
-  }
-
-  const handlePortPointerDown = (index: number, event: React.PointerEvent<HTMLButtonElement>) => {
-    event.stopPropagation()
-    if (event.button !== 0) return
-    setSelectedPort(index)
-    setPortWarning(null)
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-    dragStateRef.current = {
-      pointerId: event.pointerId,
-      portIndex: index,
-      originPort: { ...ports[index] },
-      moved: false
-    }
-  }
-
-  const handlePortPointerMove = (index: number, event: React.PointerEvent<HTMLButtonElement>) => {
-    const drag = dragStateRef.current
-    if (!drag || drag.pointerId !== event.pointerId || drag.portIndex !== index) return
-    const box = boxRef.current
-    if (!box) return
-    const rect = box.getBoundingClientRect()
-    const rxRaw = (event.clientX - rect.left) / Math.max(1, rect.width)
-    const ryRaw = (event.clientY - rect.top) / Math.max(1, rect.height)
-    const snapped = snapPortOnPreview(rxRaw, ryRaw, rect.width, rect.height, {
-      altKey: event.altKey,
-      snapThresholdPx: 8
-    })
-    setActiveSnapEdge(snapped.snappedEdge)
-
-    if (hasPortCollision(ports, snapped, baseSize, index)) {
-      setPortWarning(`两端口间距不能小于 ${MIN_PORT_DISTANCE_PX} px`)
-      return
-    }
-
-    drag.moved = true
-    setPortWarning(null)
-    setPorts(prev =>
-      prev.map((item, idx) => {
-        if (idx !== index) return item
-        return {
-          ...item,
-          rx: snapped.rx,
-          ry: snapped.ry,
-          dir: snapped.snappedEdge ?? (event.altKey ? item.dir : item.dir)
-        }
-      })
-    )
-  }
-
-  const finishPortPointer = (event: React.PointerEvent<HTMLButtonElement>, cancelled = false) => {
-    const drag = dragStateRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    if (cancelled && drag.moved) {
-      const restoreIdx = drag.portIndex
-      const originPort = drag.originPort
-      setPorts(prev => prev.map((p, idx) => (idx === restoreIdx ? originPort : p)))
-    }
-    dragStateRef.current = null
-    setActiveSnapEdge(undefined)
-  }
-
-  const updatePortField = (index: number, patch: Partial<CustomSymbolPort>) => {
-    setPorts(prev => {
-      const current = prev[index]
-      if (!current) return prev
-      const candidate = { ...current, ...patch }
-      if (
-        (patch.rx !== undefined || patch.ry !== undefined) &&
-        hasPortCollision(prev, candidate, baseSize, index)
-      ) {
-        setPortWarning(`两端口间距不能小于 ${MIN_PORT_DISTANCE_PX} px`)
-        return prev
-      }
-      setPortWarning(null)
-      setDuplicatePrompt(null)
-      return prev.map((item, idx) => (idx === index ? candidate : item))
-    })
-  }
-
-  const removePortAt = (index: number) => {
-    setPorts(prev => prev.filter((_, idx) => idx !== index))
-    setSelectedPort(prev => {
-      if (prev === null) return null
-      if (prev === index) return ports.length > 1 ? Math.max(0, index - 1) : null
-      return prev > index ? prev - 1 : prev
-    })
-    setPortWarning(null)
-    setDuplicatePrompt(null)
-  }
-
-  const addCenterPort = () => {
-    if (ports.length >= MAX_SYMBOL_PORTS) {
-      setPortWarning(`单个自定义图元最多添加 ${MAX_SYMBOL_PORTS} 个端口`)
-      return
-    }
-    const candidates: Array<{ rx: number; ry: number; dir?: PortDir }> = [
-      { rx: 0, ry: 0.5, dir: 'left' },
-      { rx: 1, ry: 0.5, dir: 'right' },
-      { rx: 0.5, ry: 0, dir: 'up' },
-      { rx: 0.5, ry: 1, dir: 'down' },
-      { rx: 0.5, ry: 0.5 }
-    ]
-    const slot = candidates.find(c => !hasPortCollision(ports, c, baseSize))
-    if (!slot) {
-      setPortWarning('预设点位已有端口，请在左侧预览图点击空白处添加')
-      return
-    }
-    const nextPorts: CustomSymbolPort[] = [
-      ...ports,
-      { ...slot, name: allocateNextPortName(ports) }
-    ]
-    setPorts(nextPorts)
-    setSelectedPort(nextPorts.length - 1)
-    setPortWarning(null)
-  }
-
   const buildCandidateDef = (): CustomSymbolDef | null => {
     const trimmedName = name.trim()
     if (!trimmedName) {
       setErrorMsg('请输入自定义图元名称（1 ~ 64 个字符）')
       return null
     }
-    if (trimmedName.length > MAX_SYMBOL_NAME_LENGTH) {
-      setErrorMsg(`图元名称不能超过 ${MAX_SYMBOL_NAME_LENGTH} 个字符`)
-      return null
-    }
-    const trimmedCategory = (category.trim() || '我的图元').slice(0, MAX_SYMBOL_CATEGORY_LENGTH)
+    const extracted = extractCategoryFromName(trimmedName, category)
+    const finalName = extracted.displayName.slice(0, MAX_SYMBOL_NAME_LENGTH)
+    const finalCategory =
+      normalizeSymbolCategory(extracted.category) || '我的图元'
+
     const existingIds = new Set(listCustomSymbols().map(s => s.id))
+    const templateField: SymbolTemplateSpec | undefined = useTemplateMode
+      ? {
+          kind: templateKind,
+          ...(templateLabel.trim()
+            ? { label: templateLabel.trim().slice(0, MAX_TEMPLATE_LABEL_LENGTH) }
+            : {}),
+          strokeColor,
+          fillColor
+        }
+      : undefined
+
     const rawCandidate: CustomSymbolDef = {
       id: editingId ?? createCustomSymbolId(existingIds),
-      name: trimmedName,
-      category: trimmedCategory,
+      name: finalName,
+      category: finalCategory,
       keywords: parseKeywordsInput(keywordsText),
       baseSize,
-      svgSrc,
-      ports: ports.map(p => ({
+      svgSrc: activeSvgSrc,
+      ports: livePorts.map(p => ({
         rx: p.rx,
         ry: p.ry,
         ...(p.name?.trim() ? { name: p.name.trim() } : {}),
         ...(isPortDir(p.dir) ? { dir: p.dir } : {})
       })),
+      ...(templateField ? { template: templateField } : {}),
       updatedAt: Date.now()
     }
 
@@ -397,11 +432,7 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
       return
     }
 
-    const result = upsertCustomSymbol(candidate, {
-      editingId,
-      strategy
-    })
-
+    const result = upsertCustomSymbol(candidate, { editingId, strategy })
     if (!result.ok) {
       savingRef.current = false
       if (result.code === 'DUPLICATE_NAME' && !strategy) {
@@ -430,14 +461,146 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
     onClose()
   }
 
-  const stripNotice = request.mode === 'create' ? request.stripNotice : undefined
+  // 三级焦点隔离（弹窗根容器单点 onKeyDown，严禁无条件全局 window 监听）
+  const handleMakerKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+
+    const target = event.target as HTMLElement | null
+    const inEditable = Boolean(
+      target?.closest('input, textarea, select, [contenteditable="true"], .ant-select')
+    )
+
+    // 一级豁免：表单编辑控件内除图元名 Enter 快捷提交外，其余按键（Space/Backspace/Arrows/Cmd+Z）100% 原生放行
+    if (inEditable) {
+      if (
+        target?.id === 'dx-sym-name-input' &&
+        event.key === 'Enter' &&
+        !event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        event.preventDefault()
+        event.stopPropagation()
+        executeSave()
+      }
+      return
+    }
+
+    // 三级组合键拦截（非输入态下局部 Undo/Redo/复制/全选，绝不穿透主画布）
+    const mod = event.metaKey || event.ctrlKey
+    const lowerKey = event.key.toLowerCase()
+    if (mod && !event.altKey && lowerKey === 'z') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.shiftKey) handleRedo()
+      else handleUndo()
+      return
+    }
+    if (mod && !event.altKey && !event.shiftKey && lowerKey === 'y') {
+      event.preventDefault()
+      event.stopPropagation()
+      handleRedo()
+      return
+    }
+    if (
+      (mod && !event.altKey && !event.shiftKey && lowerKey === 'd') ||
+      (!mod && !event.altKey && !event.shiftKey && event.key === 'Insert')
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      handleDuplicateSelected()
+      return
+    }
+    if (mod && !event.altKey && !event.shiftKey && lowerKey === 'a') {
+      event.preventDefault()
+      event.stopPropagation()
+      setSelectedIndices(livePorts.map((_, idx) => idx))
+      return
+    }
+
+    // 二级舞台作用域：焦点在普通按钮/选项卡片上时不抢占 Space/Enter
+    const activeEl = document.activeElement as HTMLElement | null
+    const onActionBtn = Boolean(
+      activeEl &&
+        activeEl.closest('button') &&
+        !activeEl.classList.contains('dx-sym-port-pin')
+    )
+    if (onActionBtn) return
+
+    const inStageOrBackdrop = Boolean(
+      !activeEl ||
+        activeEl === document.body ||
+        activeEl === makerRootRef.current ||
+        activeEl.closest('[data-testid="symbol-maker-stage"]') ||
+        activeEl.classList.contains('ant-modal-wrap')
+    )
+    if (!inStageOrBackdrop) return
+
+    if (event.key === ' ') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (hoverGhost) {
+        const base = hoverDirOverride ?? hoverGhost.autoDir
+        const nextDir = CYCLE_DIRS[(CYCLE_DIRS.indexOf(base) + 1) % CYCLE_DIRS.length]
+        setHoverDirOverride(nextDir)
+      } else if (selectedIndices.length > 0) {
+        const nextPorts = livePorts.map((p, idx) => {
+          if (!selectedIndices.includes(idx)) return p
+          const cur = p.dir ?? 'up'
+          const nextDir = CYCLE_DIRS[(CYCLE_DIRS.indexOf(cur) + 1) % CYCLE_DIRS.length]
+          return { ...p, dir: nextDir }
+        })
+        commitPorts(nextPorts, selectedIndices)
+      }
+      return
+    }
+
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      if (selectedIndices.length > 0) {
+        event.preventDefault()
+        event.stopPropagation()
+        const delSet = new Set(selectedIndices)
+        const nextPorts = livePorts.filter((_, idx) => !delSet.has(idx))
+        commitPorts(nextPorts, nextPorts.length > 0 ? [Math.min(selectedIndices[0], nextPorts.length - 1)] : [])
+      }
+      return
+    }
+
+    if (
+      event.key === 'ArrowLeft' ||
+      event.key === 'ArrowRight' ||
+      event.key === 'ArrowUp' ||
+      event.key === 'ArrowDown'
+    ) {
+      if (selectedIndices.length > 0) {
+        event.preventDefault()
+        event.stopPropagation()
+        const step = event.shiftKey ? 5 : 1
+        const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
+        const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
+        const nudged = nudgeSelectedPorts(livePorts, selectedIndices, dx, dy, baseSize)
+        commitPorts(nudged, selectedIndices)
+      }
+    }
+  }
+
+  const stripNotice =
+    request.mode === 'create' || request.mode === 'selection' ? request.stripNotice : undefined
+
+  const modalTitle =
+    request.mode === 'edit'
+      ? `编辑自定义图元 · ${request.symbol.name}`
+      : useTemplateMode
+        ? '从模板新建自定义图元'
+        : '从画布选区制作自定义图元'
 
   return (
     <Modal
-      title={request.mode === 'edit' ? `编辑自定义图元 · ${request.symbol.name}` : '制作自定义图元与接线端口'}
+      title={modalTitle}
       open
       centered
-      width={780}
+      width={880}
       footer={null}
       maskClosable={false}
       transitionName=""
@@ -445,7 +608,12 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
       className="dx-symbol-maker-modal"
       onCancel={requestClose}
     >
-      <div className="dx-sym-maker">
+      <div
+        ref={makerRootRef}
+        tabIndex={-1}
+        className="dx-sym-maker"
+        onKeyDown={handleMakerKeyDown}
+      >
         {stripNotice && (
           <div className="dx-sym-banner is-info" role="status" data-testid="symbol-strip-notice">
             <span>{stripNotice}</span>
@@ -454,7 +622,16 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
 
         {request.mode === 'edit' && (
           <div className="dx-sym-banner is-info" role="status">
-            <span>仅更新个人图元库中的名称、分类、关键词与端口模板；当前图纸及历史工程中已放置的旧实例保持不变。</span>
+            <span>仅更新个人图元库模板定义；当前图纸及历史工程中已放置的旧实例保持不变。</span>
+            {!useTemplateMode && (
+              <button
+                type="button"
+                className="dx-sym-switch-link"
+                onClick={() => setUseTemplateMode(true)}
+              >
+                改为模板底图
+              </button>
+            )}
           </div>
         )}
 
@@ -511,251 +688,180 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
           </div>
         )}
 
+        {/* 顶部核心元数据：名称（支持 分类/名称）与分类 */}
+        <div className="dx-sym-top-meta">
+          <div className="dx-sym-field">
+            <label htmlFor="dx-sym-name-input">图元名称 *（支持 分类/名称）</label>
+            <Input
+              ref={nameInputRef}
+              id="dx-sym-name-input"
+              aria-label="图元名称"
+              size="small"
+              maxLength={MAX_SYMBOL_NAME_LENGTH}
+              placeholder="例如：阀门/电动调节阀 或 QF-01"
+              value={name}
+              onChange={e => {
+                setName(e.target.value)
+                setErrorMsg(null)
+                setDuplicatePrompt(null)
+              }}
+            />
+          </div>
+
+          <div className="dx-sym-field">
+            <label htmlFor="dx-sym-category-input">所属分类（支持两级 / 分组）</label>
+            <Input
+              id="dx-sym-category-input"
+              aria-label="图元分类"
+              size="small"
+              list="dx-sym-category-datalist"
+              maxLength={MAX_SYMBOL_CATEGORY_LENGTH}
+              placeholder="例如：阀门/电动阀"
+              value={category}
+              onChange={e => setCategory(e.target.value)}
+            />
+            <datalist id="dx-sym-category-datalist">
+              {existingCategories.map(cat => (
+                <option key={cat} value={cat} />
+              ))}
+            </datalist>
+          </div>
+
+          {!useTemplateMode && (
+            <div className="dx-sym-field">
+              <label htmlFor="dx-sym-keywords-input">检索关键词（可选）</label>
+              <Input
+                id="dx-sym-keywords-input"
+                aria-label="检索关键词"
+                size="small"
+                placeholder="例如：MVALVE 电动阀"
+                value={keywordsText}
+                onChange={e => setKeywordsText(e.target.value)}
+              />
+            </div>
+          )}
+        </div>
+
         <div className="dx-sym-maker-grid">
           <div className="dx-sym-preview-col">
             <div className="dx-sym-col-head">
-              <strong>归一化外观与端口点位</strong>
+              <strong>{useTemplateMode ? '工业模板与交互舞台' : '归一化烘焙外观与端口舞台'}</strong>
               <span>
                 {round3(baseSize[0])} × {round3(baseSize[1])} px · {svgKb} KB
               </span>
             </div>
 
-            <div
-              className="dx-sym-stage"
-              aria-label="图元端口预览画布"
-              data-testid="symbol-maker-stage"
-              onClick={handleStageClick}
-            >
-              <div
-                ref={boxRef}
-                data-testid="symbol-maker-box"
-                className={`dx-sym-box${activeSnapEdge ? ` is-snap-${activeSnapEdge}` : ''}`}
-                style={{ width: displaySize[0], height: displaySize[1] }}
-              >
-                <span className="dx-sym-guide-h" aria-hidden="true" />
-                <span className="dx-sym-guide-v" aria-hidden="true" />
-                <img
-                  src={themedSvgSrc}
-                  alt="自定义图元预览"
-                  draggable={false}
-                  className="dx-sym-svg-img"
-                />
-
-                {ports.map((port, idx) => {
-                  const tagText = port.name ? `${idx + 1}·${port.name}` : `P${idx + 1}`
-                  return (
+            {useTemplateMode && (
+              <div className="dx-sym-template-controls" data-testid="symbol-template-controls">
+                <div className="dx-sym-tpl-kinds" role="group" aria-label="工业底板选择">
+                  {SYMBOL_TEMPLATE_KINDS.map(item => (
                     <button
-                      key={idx}
+                      key={item.kind}
                       type="button"
-                      data-port-index={idx}
-                      aria-label={`预览端口 ${idx + 1}${port.name ? ` ${port.name}` : ''}`}
-                      title={`端口 ${idx + 1}${port.name ? ` (${port.name})` : ''} · (${port.rx}, ${port.ry})`}
-                      className={`dx-sym-port-pin${selectedPort === idx ? ' is-selected' : ''}`}
-                      style={{ left: `${port.rx * 100}%`, top: `${port.ry * 100}%` }}
-                      onClick={e => {
-                        e.stopPropagation()
-                        setSelectedPort(idx)
-                      }}
-                      onPointerDown={e => handlePortPointerDown(idx, e)}
-                      onPointerMove={e => handlePortPointerMove(idx, e)}
-                      onPointerUp={e => finishPortPointer(e, false)}
-                      onPointerCancel={e => finishPortPointer(e, true)}
+                      aria-label={`底板 ${item.label}`}
+                      aria-pressed={templateKind === item.kind}
+                      title={item.description}
+                      className={`dx-sym-kind-tile${templateKind === item.kind ? ' is-active' : ''}`}
+                      onClick={() => handleSelectTemplateKind(item.kind)}
                     >
-                      {renderDirectionArrow(port.dir)}
-                      <span className="dx-sym-port-dot" />
-                      <span className="dx-sym-port-tag" title={tagText}>
-                        {tagText}
-                      </span>
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        {renderTemplateMiniIcon(item.kind)}
+                      </svg>
+                      <span>{item.label}</span>
                     </button>
-                  )
-                })}
-              </div>
-            </div>
+                  ))}
+                </div>
 
-            <p className="dx-sym-preview-hint">
-              点击四边（8 px 内自动吸附并填入出线方向）或内部添加端口；按住 Alt 点击可跳过边缘吸附，拖动圆点可微调位置。
-            </p>
+                <div className="dx-sym-tpl-row">
+                  <div className="dx-sym-tpl-label-field">
+                    <label htmlFor="dx-sym-tpl-label">中心标注</label>
+                    <Input
+                      id="dx-sym-tpl-label"
+                      aria-label="中心标注文字"
+                      size="small"
+                      maxLength={MAX_TEMPLATE_LABEL_LENGTH}
+                      placeholder="≤16 字，如 HV-01"
+                      value={templateLabel}
+                      onChange={e => setTemplateLabel(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="dx-sym-tpl-colors" role="group" aria-label="宋韵主色调预设">
+                    {SYMBOL_COLOR_PRESETS.map(preset => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-label={`主色调 ${preset.label}`}
+                        aria-pressed={strokeColor.toUpperCase() === preset.strokeColor.toUpperCase()}
+                        title={`${preset.label} (${preset.strokeColor})`}
+                        className={`dx-sym-color-dot${strokeColor.toUpperCase() === preset.strokeColor.toUpperCase() ? ' is-active' : ''}`}
+                        style={{ backgroundColor: preset.strokeColor }}
+                        onClick={() => setStrokeColor(preset.strokeColor)}
+                      />
+                    ))}
+                  </div>
+
+                  <div className="dx-sym-tpl-sizes" role="group" aria-label="尺寸比例预设">
+                    {SYMBOL_SIZE_PRESETS.map(sz => (
+                      <button
+                        key={sz.id}
+                        type="button"
+                        aria-label={`尺寸 ${sz.label}`}
+                        aria-pressed={activeSizePreset === sz.id}
+                        className={`dx-sym-size-pill${activeSizePreset === sz.id ? ' is-active' : ''}`}
+                        onClick={() => setBaseSize([sz.width, sz.height])}
+                      >
+                        {sz.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <SymbolPreviewStage
+              svgSrc={activeSvgSrc}
+              baseSize={baseSize}
+              ports={livePorts}
+              selectedIndices={selectedIndices}
+              hoverDirOverride={hoverDirOverride}
+              canUndo={canUndoMakerHistory(history)}
+              canRedo={canRedoMakerHistory(history)}
+              onHoverGhostChange={ghost => {
+                setHoverGhost(ghost)
+                if (!ghost) setHoverDirOverride(null)
+              }}
+              onSelectIndices={setSelectedIndices}
+              onPreviewPorts={setLivePorts}
+              onCommitPorts={(next, sel) => commitPorts(next, sel)}
+              onWarning={setPortWarning}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onDuplicateSelected={handleDuplicateSelected}
+              onDistribute={handleDistribute}
+              onClearPorts={() => {
+                setPortWarning(null)
+                commitPorts([], [])
+              }}
+            />
           </div>
 
           <div className="dx-sym-config-col">
-            <div className="dx-sym-fields">
-              <div className="dx-sym-field">
-                <label htmlFor="dx-sym-name-input">图元名称 *</label>
-                <Input
-                  id="dx-sym-name-input"
-                  aria-label="图元名称"
-                  size="small"
-                  maxLength={MAX_SYMBOL_NAME_LENGTH}
-                  placeholder="例如：高压隔离开关阀"
-                  value={name}
-                  onChange={e => {
-                    setName(e.target.value)
-                    setErrorMsg(null)
-                    setDuplicatePrompt(null)
-                  }}
-                />
-              </div>
-
-              <div className="dx-sym-field">
-                <label htmlFor="dx-sym-category-input">所属分类</label>
-                <Input
-                  id="dx-sym-category-input"
-                  aria-label="图元分类"
-                  size="small"
-                  list="dx-sym-category-datalist"
-                  maxLength={MAX_SYMBOL_CATEGORY_LENGTH}
-                  placeholder="我的图元"
-                  value={category}
-                  onChange={e => setCategory(e.target.value)}
-                />
-                <datalist id="dx-sym-category-datalist">
-                  {existingCategories.map(cat => (
-                    <option key={cat} value={cat} />
-                  ))}
-                </datalist>
-              </div>
-
-              <div className="dx-sym-field is-full">
-                <label htmlFor="dx-sym-keywords-input">检索关键词（可选，逗号或空格分隔）</label>
-                <Input
-                  id="dx-sym-keywords-input"
-                  aria-label="检索关键词"
-                  size="small"
-                  placeholder="例如：VALVE 阀门 旁路"
-                  value={keywordsText}
-                  onChange={e => setKeywordsText(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="dx-sym-ports-box">
-              <div className="dx-sym-ports-head">
-                <strong>
-                  接线端口清单 <small>({ports.length} / {MAX_SYMBOL_PORTS})</small>
-                </strong>
-                <div className="dx-sym-ports-head-actions">
-                  <Button
-                    size="small"
-                    icon={<PlusOutlined />}
-                    disabled={ports.length >= MAX_SYMBOL_PORTS}
-                    onClick={addCenterPort}
-                  >
-                    快速加端口
-                  </Button>
-                  {ports.length > 0 && (
-                    <Button
-                      size="small"
-                      onClick={() => {
-                        setPorts([])
-                        setSelectedPort(null)
-                        setPortWarning(null)
-                      }}
-                    >
-                      清空
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              {portWarning && (
-                <div className="dx-sym-banner is-warn" role="alert">
-                  <span>{portWarning}</span>
-                </div>
-              )}
-
-              {ports.length === 0 ? (
-                <div className="dx-sym-banner is-warn" role="status" data-testid="symbol-zero-port-hint">
-                  <span>未添加端口，拖出后无法吸附导线。可在左侧预览框边缘点击打点，也可直接保存为纯装饰图元。</span>
-                </div>
-              ) : (
-                <div className="dx-sym-ports-list" role="list" aria-label="端口配置列表">
-                  {ports.map((port, idx) => (
-                    <div
-                      key={idx}
-                      role="listitem"
-                      className={`dx-sym-port-row${selectedPort === idx ? ' is-selected' : ''}`}
-                      onClick={() => setSelectedPort(idx)}
-                    >
-                      <span className="dx-sym-port-idx">#{idx + 1}</span>
-                      <input
-                        type="text"
-                        className="dx-sym-native-input"
-                        aria-label={`端口 ${idx + 1} 名称`}
-                        maxLength={MAX_PORT_NAME_LENGTH}
-                        placeholder={`P${idx + 1}`}
-                        value={port.name ?? ''}
-                        onChange={e => updatePortField(idx, { name: e.target.value || undefined })}
-                      />
-                      <select
-                        className="dx-sym-native-select"
-                        aria-label={`端口 ${idx + 1} 方向`}
-                        value={port.dir ?? ''}
-                        onChange={e => {
-                          const raw = e.target.value
-                          updatePortField(idx, { dir: isPortDir(raw) ? raw : undefined })
-                        }}
-                      >
-                        <option value="up">向上 ↑</option>
-                        <option value="right">向右 →</option>
-                        <option value="down">向下 ↓</option>
-                        <option value="left">向左 ←</option>
-                        <option value="">自由</option>
-                      </select>
-                      <input
-                        type="number"
-                        className="dx-sym-native-input"
-                        aria-label={`端口 ${idx + 1} X 比例`}
-                        title="归一化 X 坐标 (0 ~ 1)"
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        value={port.rx}
-                        onChange={e => {
-                          const v = e.target.valueAsNumber
-                          if (Number.isFinite(v)) {
-                            updatePortField(idx, { rx: round4(Math.max(0, Math.min(1, v))) })
-                          }
-                        }}
-                      />
-                      <input
-                        type="number"
-                        className="dx-sym-native-input"
-                        aria-label={`端口 ${idx + 1} Y 比例`}
-                        title="归一化 Y 坐标 (0 ~ 1)"
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        value={port.ry}
-                        onChange={e => {
-                          const v = e.target.valueAsNumber
-                          if (Number.isFinite(v)) {
-                            updatePortField(idx, { ry: round4(Math.max(0, Math.min(1, v))) })
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="dx-sym-port-del"
-                        aria-label={`删除端口 ${idx + 1}`}
-                        title={`删除端口 ${idx + 1}`}
-                        onClick={e => {
-                          e.stopPropagation()
-                          removePortAt(idx)
-                        }}
-                      >
-                        <DeleteOutlined />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <PortTable
+              ports={livePorts}
+              baseSize={baseSize}
+              selectedIndices={selectedIndices}
+              portWarning={portWarning}
+              onSelectIndices={setSelectedIndices}
+              onCommitPorts={(next, sel) => commitPorts(next, sel)}
+              onWarning={setPortWarning}
+            />
           </div>
         </div>
 
         <div className="dx-sym-footer">
           <span className="dx-sym-footer-meta">
-            纯矢量自包含 SVG · 随工程文件 100% 离线携带
+            纯矢量自包含 SVG · 双主题高对比度自适应 · 随工程 100% 离线携带
           </span>
           <div className="dx-sym-footer-btns">
             <Button onClick={requestClose}>取消</Button>

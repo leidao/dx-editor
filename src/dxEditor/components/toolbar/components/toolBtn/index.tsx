@@ -335,6 +335,16 @@ const ToolBtn = () => {
       }
     })
     editor.tool.register(new ToolPlaceBay(editor))
+    editor.keybord.register({
+      name: '制作自定义图元',
+      keyboard: 'ctrl+alt+k',
+      action: () => {
+        editor.dispatchEvent(
+          EditorEvent.MAKE_SYMBOL,
+          new EditorEvent('makeSymbol', { makerSource: 'shortcut' })
+        )
+      }
+    })
     editor.tool.setSelectedName = setSelectedName
     editor.tool.setActiveTool('operationGraph')
     setTools(tools)
@@ -379,6 +389,7 @@ const ToolBtn = () => {
     return () => {
       editor.tool.setSelectedName = undefined
       editor.tool.unRegister('placeBay')
+      editor.keybord.unRegister('制作自定义图元')
       tools.flat().forEach(tool => {
         if (tool.instance) editor.tool.unRegister(tool.instance.type)
         if (tool.keyboard) editor.keybord.unRegister(tool.name)

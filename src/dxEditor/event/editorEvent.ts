@@ -45,13 +45,15 @@ export class EditorEvent extends IEvent {
   cancel?: boolean
   cell?: { row: number, col: number }
   symbolId?: string
+  makerSource?: 'template' | 'selection' | 'shortcut'
   /** The validated document for this committed edit, shared with draft storage. */
   snapshot?: string
   historyGroup?: symbol
   historyLabel?: string
   constructor(type: Type, data: {
     target?: Object2D | Object2D[], origin?: PointerEvent | DragEvent | null, cancel?: boolean,
-    cell?: EditorEvent['cell'], symbolId?: string, historyGroup?: symbol, historyLabel?: string
+    cell?: EditorEvent['cell'], symbolId?: string, makerSource?: EditorEvent['makerSource'],
+    historyGroup?: symbol, historyLabel?: string
   } = {}) {
     super(type)
     Object.assign(this, data)

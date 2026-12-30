@@ -82,16 +82,12 @@ test('DX-ROADMAP-01 AC1~AC4 & AC7: 选区准入剥离、可视化打端口防重
   await page.setViewportSize({ width: 1440, height: 900 })
   await blank(page)
 
-  // --- AC1.1 空选拒绝进入 & 菜单置灰 ---
+  // --- AC1.1 空选菜单置灰（v2 左栏「+ 新建图元」直达模板新建，选区烘焙菜单在空选时保持禁用） ---
   await openEngineeringMenu(page, '编辑')
   await expect(page.getByRole('button', { name: '制作自定义图元', exact: true })).toBeDisabled()
   await page.locator('.dx-menu').getByRole('button', { name: '放置', exact: true }).click()
   await expect(page.getByRole('button', { name: '制作自定义图元', exact: true })).toBeDisabled()
   await page.keyboard.press('Escape')
-
-  await page.getByRole('button', { name: '新建自定义图元', exact: true }).click()
-  await expect(page.locator('.ant-message')).toContainText('请先在画布中选择要制作自定义图元的图形')
-  await expect(page.locator('.dx-symbol-maker-modal')).toHaveCount(0)
 
   // --- AC1.2 构造含「矩形 + 折线 + 文字 + 混入导线」的复合图纸并全选打开制作器 ---
   const compositeDoc = {
@@ -176,6 +172,9 @@ test('DX-ROADMAP-01 AC1~AC4 & AC7: 选区准入剥离、可视化打端口防重
   const makerModal = page.locator('.dx-symbol-maker-modal')
   await expect(makerModal).toBeVisible()
   await expect(makerModal.getByTestId('symbol-strip-notice')).toContainText('已自动忽略选中的 1 条导线')
+  // v2 选区制作自动预置智能双端口，点击「清空端口」后展示零端口提示
+  await expect(makerModal.locator('.dx-sym-port-row')).toHaveCount(2)
+  await makerModal.getByRole('button', { name: '清空端口', exact: true }).click()
   await expect(makerModal.getByTestId('symbol-zero-port-hint')).toContainText('未添加端口')
 
   // 验证未保存改动时按取消触发二次确认，放弃后画布选区与图元 0 变动
@@ -191,6 +190,8 @@ test('DX-ROADMAP-01 AC1~AC4 & AC7: 选区准入剥离、可视化打端口防重
   await openEngineeringMenu(page, '放置')
   await page.locator('.dx-insert-menu').getByRole('button', { name: '制作自定义图元', exact: true }).click()
   await expect(makerModal).toBeVisible()
+  await makerModal.getByRole('button', { name: '清空端口', exact: true }).click()
+  await expect(makerModal.locator('.dx-sym-port-row')).toHaveCount(0)
 
   const previewBox = makerModal.getByTestId('symbol-maker-box')
   const boxRect = (await previewBox.boundingBox())!
@@ -199,7 +200,7 @@ test('DX-ROADMAP-01 AC1~AC4 & AC7: 选区准入剥离、可视化打端口防重
   // 点击左边缘内侧 3px 处 -> 自动吸附 rx=0, dir='left'
   await previewBox.click({ position: { x: 3, y: midY } })
   await expect(makerModal.getByLabel('端口 1 方向')).toHaveValue('left')
-  await expect(makerModal.getByLabel('端口 1 X 比例')).toHaveValue('0')
+  await expect(makerModal.getByLabel('端口 1 位置百分比')).toHaveValue('50')
 
   // 在距端口 1 小于 6px 处（偏移 8px 避开 20x20 端口按钮本身但 baseSize 距离 < 6px）点击 -> 拦截重合提示，端口总数仍为 1
   await previewBox.click({ position: { x: 2, y: midY + 11 } })
@@ -210,7 +211,7 @@ test('DX-ROADMAP-01 AC1~AC4 & AC7: 选区准入剥离、可视化打端口防重
   await previewBox.click({ position: { x: Math.round(boxRect.width - 3), y: midY } })
   await expect(makerModal.locator('.dx-sym-port-row')).toHaveCount(2)
   await expect(makerModal.getByLabel('端口 2 方向')).toHaveValue('right')
-  await expect(makerModal.getByLabel('端口 2 X 比例')).toHaveValue('1')
+  await expect(makerModal.getByLabel('端口 2 位置百分比')).toHaveValue('50')
 
   // 改名为 IN / OUT，设置图元名称与关键词
   await makerModal.getByLabel('端口 1 名称').fill('IN')
@@ -249,8 +250,9 @@ test('DX-ROADMAP-01 AC1~AC4 & AC7: 选区准入剥离、可视化打端口防重
   })
   await expect(page.locator('.dx-status')).toContainText('1 个图形')
 
-  // AC1.3 选中已有自定义图元点击「制作自定义图元」必须明确拒绝嵌套制作
-  await page.getByRole('button', { name: '制作自定义图元', exact: true }).click()
+  // AC1.3 选中已有自定义图元触发制作快捷键必须明确拒绝嵌套制作（右侧检查器自动隐藏不可烘焙选区入口）
+  await expect(page.getByRole('button', { name: '制作自定义图元', exact: true })).toHaveCount(0)
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Alt+KeyK' : 'Control+Alt+KeyK')
   await expect(page.locator('.ant-message')).toContainText('暂不支持将已有自定义图元嵌套制作成新图元')
   await expect(page.locator('.dx-symbol-maker-modal')).toHaveCount(0)
 
@@ -501,8 +503,7 @@ test('DX-ROADMAP-01 AC5 & AC6: 编辑/删除已使用图元不影响画布旧实
   const makerModal = page.locator('.dx-symbol-maker-modal')
   await expect(makerModal).toBeVisible()
   await makerModal.getByLabel('图元名称').fill('母联刀闸')
-  await makerModal.getByRole('button', { name: '快速加端口' }).click()
-  await makerModal.getByRole('button', { name: '快速加端口' }).click()
+  await expect(makerModal.locator('.dx-sym-port-row')).toHaveCount(2)
   await makerModal.getByLabel('端口 1 名称').fill('A1')
   await makerModal.getByLabel('端口 2 名称').fill('B1')
   await makerModal.getByRole('button', { name: '保存自定义图元' }).click()
@@ -532,7 +533,7 @@ test('DX-ROADMAP-01 AC5 & AC6: 编辑/删除已使用图元不影响画布旧实
   await personalSection.getByRole('button', { name: '编辑母联刀闸' }).click()
   await expect(makerModal).toBeVisible()
   await makerModal.getByLabel('端口 1 名称').fill('A1_NEW')
-  await makerModal.getByRole('button', { name: '快速加端口' }).click()
+  await makerModal.getByRole('button', { name: '添加端口' }).click()
   await expect(makerModal.locator('.dx-sym-port-row')).toHaveCount(3)
   await makerModal.getByRole('button', { name: '保存自定义图元' }).click()
   await expect(makerModal).toHaveCount(0)

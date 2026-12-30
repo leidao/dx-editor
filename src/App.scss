@@ -1558,3 +1558,91 @@ button:disabled .dx-key-hint {
     padding: 0 7px;
   }
 }
+
+/* ==========================================================================
+   6. 画布右键上下文菜单（宋韵青绿细眉浮层，严格对齐 --dx-* 双主题 Tokens）
+   ========================================================================== */
+.dx-canvas-context-menu {
+  position: fixed;
+  z-index: 90;
+  min-width: 196px;
+  padding: 5px;
+  border-radius: var(--dx-radius-lg);
+  background: var(--dx-bg-elevated);
+  border: 1px solid var(--dx-border-float);
+  border-top: 2.5px solid var(--dx-accent);
+  box-shadow: var(--dx-shadow-elevated);
+  user-select: none;
+
+  .dx-ctx-group {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .dx-ctx-sep {
+    height: 1px;
+    margin: 4px 2px;
+    background: var(--dx-border);
+  }
+
+  .dx-ctx-item {
+    width: 100%;
+    height: 28px;
+    padding: 0 8px;
+    border: none;
+    border-radius: var(--dx-radius-sm);
+    background: transparent;
+    color: var(--dx-text);
+    font-size: var(--dx-font-sm);
+    line-height: var(--dx-lh-sm);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color var(--dx-transition-fast), color var(--dx-transition-fast);
+
+    .dx-ctx-icon {
+      font-size: 13px;
+      color: var(--dx-text-2);
+      flex-shrink: 0;
+    }
+
+    kbd {
+      margin-left: auto;
+      font-family: var(--dx-font-mono);
+      font-size: var(--dx-font-sm);
+      font-variant-numeric: tabular-nums;
+      color: var(--dx-text-3);
+    }
+
+    &.is-accent {
+      color: var(--dx-accent-text);
+      font-weight: 600;
+
+      .dx-ctx-icon {
+        color: var(--dx-accent-text);
+      }
+    }
+
+    &:hover:not(:disabled) {
+      background: var(--dx-accent-soft);
+      color: var(--dx-accent-text);
+
+      .dx-ctx-icon {
+        color: var(--dx-accent-text);
+      }
+    }
+
+    &.is-danger:hover:not(:disabled) {
+      background: var(--dx-danger-soft);
+      color: var(--dx-danger-text);
+    }
+
+    &:disabled {
+      color: var(--dx-text-disabled);
+      cursor: not-allowed;
+    }
+  }
+}

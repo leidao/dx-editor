@@ -8,13 +8,16 @@ import {
   MenuUnfoldOutlined,
   SaveOutlined
 } from '@ant-design/icons'
-import { OrbitEvent, Rect } from '@/dxCanvas'
+import { OrbitEvent, Rect, Text, Group, type Object2D } from '@/dxCanvas'
+import CanvasContextMenu from '@/dxEditor/components/CanvasContextMenu'
 import TableDialog, { type TableRequest } from '@/dxEditor/components/TableDialog'
 import {
+  allocateUniqueSymbolName,
   bakeSelectionToSvg,
   formatSelectionStripNotice,
   inspectSelectionForSymbol,
-  listCustomSymbols
+  listCustomSymbols,
+  type CustomSymbolDef
 } from '@/dxEditor/customSymbol'
 import SymbolMakerModal, { type SymbolMakerRequest } from '@/dxEditor/customSymbol/SymbolMakerModal'
 import { EditorView } from '@/dxEditor'
@@ -54,6 +57,50 @@ type NodeMapOverlayComponent = ComponentType<{
 
 const emptyDraftSubscribe = () => () => {}
 const idleDraftSnapshot = () => 'idle' as const
+
+function allocateDefaultCustomSymbolName(existingSymbols: readonly CustomSymbolDef[]): string {
+  const existingNames = new Set(existingSymbols.map(s => s.name.trim()))
+  let index = existingSymbols.length + 1
+  while (existingNames.has(`自定义图元 ${index}`)) {
+    index += 1
+  }
+  return `自定义图元 ${index}`
+}
+
+function findFirstShortSelectionText(nodes: readonly Object2D[]): string | null {
+  for (const node of nodes) {
+    if (!node.visible) continue
+    if (node instanceof Text) {
+      const firstLine = node
+        .getText()
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .find(Boolean)
+      if (firstLine && firstLine.length <= 24) {
+        return firstLine
+      }
+    }
+    if (node instanceof Group && node.children.length > 0) {
+      const nested = findFirstShortSelectionText(node.children)
+      if (nested) return nested
+    }
+  }
+  return null
+}
+
+function deriveSelectionSymbolName(
+  drawableNodes: readonly Object2D[],
+  existingSymbols: readonly CustomSymbolDef[]
+): string {
+  const shortText = findFirstShortSelectionText(drawableNodes)
+  if (shortText) {
+    return allocateUniqueSymbolName(
+      shortText,
+      existingSymbols.map(s => s.name)
+    )
+  }
+  return allocateDefaultCustomSymbolName(existingSymbols)
+}
 
 const toolHints: Record<string, string> = {
   drawWire: '点击端口接线，单击添加折点　Enter 完成　Esc 取消',
@@ -459,8 +506,9 @@ export default function App() {
         : { target, row: nextRow, col: nextCol }))
     })
     view.addEventListener(EditorEvent.MAKE_SYMBOL, event => {
+      const existingSymbols = listCustomSymbols()
       if (event.symbolId) {
-        const existing = listCustomSymbols().find(item => item.id === event.symbolId)
+        const existing = existingSymbols.find(item => item.id === event.symbolId)
         if (!existing) {
           ui.current.message.warning('该自定义图元已不在本地图元库中')
           return
@@ -468,8 +516,22 @@ export default function App() {
         setSymbolMaker({ mode: 'edit', symbol: existing })
         return
       }
+
       if (view.selector.editing) view.selector.closeInnerEditor()
       const selectedNodes = view.selector.list
+
+      // 显式打开「从模板新建」或快捷键在空选区下触发：1 秒直达模板制作器
+      if (
+        event.makerSource === 'template' ||
+        (event.makerSource === 'shortcut' && selectedNodes.length === 0)
+      ) {
+        setSymbolMaker({
+          mode: 'template',
+          defaultName: allocateDefaultCustomSymbolName(existingSymbols)
+        })
+        return
+      }
+
       const inspected = inspectSelectionForSymbol(selectedNodes)
       if (!inspected.ok) {
         ui.current.message.warning(inspected.message)
@@ -480,11 +542,9 @@ export default function App() {
         ui.current.message.warning(baked.message)
         return
       }
-      const singleName = inspected.drawableNodes.length === 1 ? inspected.drawableNodes[0].name?.trim() : ''
-      const genericNames = new Set(['矩形', '圆', '椭圆', '直线', '折线', '曲线', '圆弧', '文字', '图像', '组合'])
-      const defaultName = singleName && !genericNames.has(singleName) ? singleName.slice(0, 64) : '自定义图元'
+      const defaultName = deriveSelectionSymbolName(inspected.drawableNodes, existingSymbols)
       setSymbolMaker({
-        mode: 'create',
+        mode: 'selection',
         svgSrc: baked.svgSrc,
         baseSize: baked.baseSize,
         defaultName,
@@ -794,6 +854,7 @@ export default function App() {
               <ZoomCapsule />
             </div>
             <SearchDialog onLocate={locate} />
+            <CanvasContextMenu editor={editor} />
           </div>
 
           <aside
@@ -828,7 +889,7 @@ export default function App() {
           request={symbolMaker}
           onClose={() => setSymbolMaker(undefined)}
           onSaved={() => {
-            if (symbolMaker.mode === 'create') {
+            if (symbolMaker.mode !== 'edit') {
               setLeftTab('element')
               setLeft(true)
             }
