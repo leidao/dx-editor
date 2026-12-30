@@ -3,7 +3,7 @@ import { App, Button, Modal } from 'antd'
 import { DownloadOutlined, UploadOutlined } from '@ant-design/icons'
 import FileSaver from 'file-saver'
 import type { EditorView } from '@/dxEditor'
-import { assertBindings } from '../validation'
+import { assertDrawingBindings } from '../pages'
 import { exportPointTable, planPointTable } from '../pointTable'
 import type { Project } from '../model'
 import type { CommitResult } from './index'
@@ -36,7 +36,7 @@ export default function PointExchange({ editor, onCommit }: {
       try { csv = new TextDecoder('utf-8', { fatal: true }).decode(buffer) }
       catch { throw new Error('请将点表另存为 UTF-8 编码的 CSV 文件') }
       const next = planPointTable(base, csv)
-      assertBindings(editor.getDocument().children, next.project)
+      assertDrawingBindings(editor.getDocument(), next.project)
       setPlan({ ...next, base, name: file.name })
     } catch (error) {
       if (id === request.current) message.error((error as Error).message, 6)

@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { stationExample } from '../src/monitor/example'
+import { emptyProject, type Drawing, type DrawingPage } from '../src/monitor/model'
 import { buildDemoMultiPageDrawing } from '../src/monitor/pages'
 import {
   blank,
@@ -306,6 +307,19 @@ test('AC2 & AC3: 跨页共享台账删点拦截、台账与 Ctrl+K 自动切页�
   await expect(tr2Row).toContainText('tr2.voltage')
   await expect(tr2Row.getByRole('button', { name: /受 2 个画布图形绑定引用/ })).toBeDisabled()
 
+  // 1b. 在第 2 页通过「导入点表」上传篡改第 1 页在用测点（qf121-current 改为 string 破坏第 1 页 bar 进度条）的 CSV：必须在预检阶段立即报错并带页名，绝不弹出确认导入框
+  const badCsv = [
+    '测点ID,设备编码,数据源名称,字段路径,测点名称,类型',
+    'qf121-current,QF121,本地模拟,qf121.current,负荷电流,string'
+  ].join('\r\n')
+  await dm.locator('input[type=file][accept*=".csv"]').setInputFiles({
+    name: 'bad-points.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(badCsv, 'utf8')
+  })
+  await expect(page.locator('.ant-message-error').last()).toContainText('页面「主接线总图」')
+  await expect(page.locator('.dx-exchange-modal')).toHaveCount(0)
+
   await tr2Row.click()
   const refSection = dm.locator('.dx-data-manager__ref-list')
   await expect(refSection).toContainText('主接线总图')
@@ -513,6 +527,136 @@ test('AC4, AC5 & AC7: 2 页示范工程运行预览与 Viewer 下钻导航、悬
   await expect(viewerRun.locator('.dx-live .dx-asset-heading')).toContainText('1 号主变')
   await viewerNav.getByRole('button', { name: '返回上一页' }).click()
   await expect(viewerNav.getByRole('button', { name: '返回上一页' })).toHaveCount(0)
+})
+
+test('AC4 深度边界: 11 页链式下钻在第 10 页硬封顶拦截并保留入口页面包屑，且环路跳回入口页正常折叠', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openEditor(page)
+
+  const project = emptyProject('十一页下钻封顶验证')
+  const pages: DrawingPage[] = []
+  for (let i = 1; i <= 11; i++) {
+    const pageId = `page-${i}`
+    const pageName = i === 1 ? '第1页入口' : `第${i}页`
+    const children: DrawingPage['children'] = []
+    if (i <= 10) {
+      children.push({
+        tag: 'Box',
+        uuid: `next-box-${i}`,
+        name: `下钻至第${i + 1}页`,
+        position: [360, 220],
+        padding: [12, 8],
+        cornerRadius: 6,
+        style: { fillStyle: '#EBF3FF', strokeStyle: '#1B68D7', lineWidth: 1.5 },
+        userData: { pageLink: { targetPageId: `page-${i + 1}` } },
+        children: [
+          {
+            tag: 'Text',
+            uuid: `next-txt-${i}`,
+            name: '下钻文字',
+            position: [0, 0],
+            text: `进入第${i + 1}页 →`,
+            style: { fontSize: 15, fontWeight: 600, fillStyle: '#1B68D7', fontFamily: 'Arial, PingFang SC, sans-serif' }
+          }
+        ]
+      } as unknown as DrawingPage['children'][number])
+    }
+    if (i === 10) {
+      children.push({
+        tag: 'Box',
+        uuid: 'loop-back-home',
+        name: '环路返回首页',
+        position: [360, 340],
+        padding: [12, 8],
+        cornerRadius: 6,
+        style: { fillStyle: '#F0F5FF', strokeStyle: '#0F766E', lineWidth: 1.5 },
+        userData: { pageLink: { targetPageId: 'page-1' } },
+        children: [
+          {
+            tag: 'Text',
+            uuid: 'loop-back-home-txt',
+            name: '环路文字',
+            position: [0, 0],
+            text: '← 环路跳回第1页入口',
+            style: { fontSize: 15, fontWeight: 600, fillStyle: '#0F766E', fontFamily: 'Arial, PingFang SC, sans-serif' }
+          }
+        ]
+      } as unknown as DrawingPage['children'][number])
+    }
+    if (i === 11) {
+      children.push({
+        tag: 'Rect',
+        uuid: 'leaf-11-rect',
+        name: '第11页终点框',
+        position: [360, 220],
+        width: 140,
+        height: 60,
+        style: { fillStyle: '#C9362B' }
+      } as unknown as DrawingPage['children'][number])
+    }
+    pages.push({ id: pageId, name: pageName, children })
+  }
+
+  const chainDoc: Drawing = {
+    schemaVersion: 2,
+    project,
+    children: JSON.parse(JSON.stringify(pages[0].children)),
+    pages,
+    activePageId: 'page-1'
+  }
+  await load(page, chainDoc)
+  await expect(page.locator('.dx-project-title')).toContainText('十一页下钻封顶验证')
+
+  await page.getByRole('button', { name: '运行预览' }).click()
+  const run = page.getByRole('dialog', { name: '运行预览' })
+  await expect(run).toBeVisible()
+  const pageNav = run.getByTestId('preview-page-nav')
+  await expect(pageNav).toContainText('第1页入口')
+
+  const boundsBtn = run.getByRole('button', { name: '视野范围限制' })
+  if ((await boundsBtn.getAttribute('aria-pressed')) === 'true') {
+    await boundsBtn.click()
+  }
+
+  const clickTargetOnCurrentPage = async (searchName: string) => {
+    await run.getByRole('button', { name: '设备与测点检索' }).click()
+    const dlg = page.locator('.dx-tag-search-modal')
+    await expect(dlg).toBeVisible()
+    await dlg.getByRole('textbox', { name: '搜索设备或测点' }).fill(searchName)
+    await dlg.locator('.dx-tag-search-item').filter({ hasText: searchName }).first().click()
+    await expect(dlg).toBeHidden()
+    const box = (await run.locator('.dx-run-canvas').boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  }
+
+  // 连续下钻 9 次到达第 10 页（面包屑栈深度达到上限 10：第1页入口 .. 第10页）
+  for (let i = 1; i <= 9; i++) {
+    await clickTargetOnCurrentPage(`下钻至第${i + 1}页`)
+    await expect(pageNav.locator('.dx-run-crumb.is-current')).toHaveText(`第${i + 1}页`)
+    await expect(pageNav.locator('.dx-run-crumb').first()).toHaveText('第1页入口')
+  }
+  await expect(pageNav.locator('.dx-run-crumb')).toHaveCount(10)
+
+  // 在第 10 页继续点击下钻至第 11 页（含连续第 10、11 次下钻尝试）：必须硬拦截停留在第 10 页、保留入口页在面包屑首位并弹出上限提示
+  await clickTargetOnCurrentPage('下钻至第11页')
+  await expect(page.locator('.ant-message-warning').last()).toContainText(
+    '已达最大下钻深度（10 层），请返回上级画面或通过页面下拉直切'
+  )
+  await expect(pageNav.locator('.dx-run-crumb.is-current')).toHaveText('第10页')
+  await expect(pageNav.locator('.dx-run-crumb')).toHaveCount(10)
+  await expect(pageNav.locator('.dx-run-crumb').first()).toHaveText('第1页入口')
+
+  await clickTargetOnCurrentPage('下钻至第11页')
+  await expect(pageNav.locator('.dx-run-crumb.is-current')).toHaveText('第10页')
+  await expect(pageNav.locator('.dx-run-crumb').first()).toHaveText('第1页入口')
+
+  // 在满 10 层状态下点击环路跳回入口页：依然正常折叠返回 [第1页入口]，不误拦环路折叠
+  await clickTargetOnCurrentPage('环路返回首页')
+  await expect(pageNav.getByRole('button', { name: '返回上一页' })).toHaveCount(0)
+  await expect(pageNav).toContainText('第1页入口')
+  await expect(pageNav).toContainText('(1/11)')
 })
 
 const shotsDir = process.env.DX_WAVE3_SHOTS_DIR

@@ -10,9 +10,11 @@ import {
   type Drawing,
   type DrawingPage,
   type PageLink,
-  type Point
+  type Point,
+  type Project
 } from './model'
 import { formatValue } from './rules'
+import { assertBindings } from './validation'
 
 export const DEFAULT_MAIN_PAGE_ID = 'page-main'
 export const DEFAULT_MAIN_PAGE_NAME = '主画面'
@@ -91,6 +93,15 @@ export function findObjectPage(drawing: Drawing, uuid: string): DrawingPage | nu
     }
   }
   return null
+}
+
+/** 跨全工程所有页面校验测点与设备绑定完整性（多页工程报错自动附带所属页名）。 */
+export function assertDrawingBindings(drawing: Drawing, nextProject: Project): void {
+  const pages = getAllDrawingPages(drawing)
+  const multi = isMultiPageDrawing(drawing)
+  for (const page of pages) {
+    assertBindings(page.children ?? [], nextProject, multi ? page.name : undefined)
+  }
 }
 
 export function readObjectPageLink(obj: unknown): PageLink | null {

@@ -1081,3 +1081,42 @@ test('T1-7 多页草稿恢复、后台页损坏位图拦截与跨页历史撤销
   assert.equal(editor.project.points.length, 1)
 })
 
+test('T1-8 全页点表预检 assertDrawingBindings：在非激活页导入点表破坏后台页测点类型时立即在预检阶段拦截并指明所属页面', async t => {
+  const pointTableMod = await server.ssrLoadModule('/src/monitor/pointTable.ts')
+  const validationMod = await server.ssrLoadModule('/src/monitor/validation.ts')
+  const { editor } = createRealEditor(t)
+
+  const demo = pagesMod.buildDemoMultiPageDrawing()
+  editor.importJson(demo)
+  // 切换到第 2 页「1号主变与馈线细节」（该页不引用 qf121-current，仅第 1 页「主接线总图」绑定了 qf121-current 的负荷率进度条 bar）
+  editor.switchPage('page-tr1-detail')
+  assert.equal(editor.getActivePageId(), 'page-tr1-detail')
+
+  const badCsv = [
+    '测点ID,设备编码,数据源名称,字段路径,测点名称,类型',
+    'qf121-current,QF121,本地模拟,qf121.current,负荷电流,string'
+  ].join('\r\n')
+  const planned = pointTableMod.planPointTable(editor.project, badCsv)
+
+  // 仅校验当前第 2 页 children 会漏放，而全页 assertDrawingBindings 必须在预检阶段立即拦截并指出「主接线总图」
+  assert.doesNotThrow(() => validationMod.assertBindings(editor.getDocument().children, planned.project))
+  assert.throws(
+    () => pagesMod.assertDrawingBindings(editor.getDocument(), planned.project),
+    err => err instanceof Error && /页面「主接线总图」/.test(err.message) && /进度条需要数值测点/.test(err.message)
+  )
+
+  // 单页工程报错保持原口径，不额外拼接多页前缀
+  const single = stationExample()
+  const singlePoint = single.project.points.find(pt => pt.type === 'number')
+  assert.ok(singlePoint)
+  const badSingleProject = {
+    ...single.project,
+    points: single.project.points.filter(pt => pt.id !== singlePoint.id)
+  }
+  assert.throws(
+    () => pagesMod.assertDrawingBindings(single, badSingleProject),
+    err => err instanceof Error && !err.message.startsWith('页面「')
+  )
+})
+
+

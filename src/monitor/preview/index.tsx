@@ -49,17 +49,20 @@ import './preview.scss'
 import './gridPreview.scss'
 
 const MAX_DRILLDOWN_DEPTH = 10
+const DRILLDOWN_CAP_MESSAGE = '已达最大下钻深度（10 层），请返回上级画面或通过页面下拉直切'
 
-function pushDrilldownPath(stack: string[], targetPageId: string): string[] {
+function resolveDrilldownPath(
+  stack: readonly string[],
+  targetPageId: string
+): { ok: true; nextStack: string[] } | { ok: false } {
   const existingIdx = stack.indexOf(targetPageId)
   if (existingIdx >= 0) {
-    return stack.slice(0, existingIdx + 1)
+    return { ok: true, nextStack: stack.slice(0, existingIdx + 1) }
   }
-  const next = [...stack, targetPageId]
-  if (next.length > MAX_DRILLDOWN_DEPTH) {
-    return next.slice(next.length - MAX_DRILLDOWN_DEPTH)
+  if (stack.length >= MAX_DRILLDOWN_DEPTH) {
+    return { ok: false }
   }
-  return next
+  return { ok: true, nextStack: [...stack, targetPageId] }
 }
 
 function Clock() {
@@ -106,6 +109,8 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const pageById = useMemo(() => new Map(pages.map(page => [page.id, page])), [pages])
   const [currentPageId, setCurrentPageId] = useState(() => getActiveDrawingPage(drawing).id)
   const [navStack, setNavStack] = useState<string[]>(() => [getActiveDrawingPage(drawing).id])
+  const navStackRef = useRef(navStack)
+  navStackRef.current = navStack
   const [pageMenuOpen, setPageMenuOpen] = useState(false)
   const pageNavRef = useRef<HTMLDivElement>(null)
   const pendingPostMountRef = useRef<
@@ -266,6 +271,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         lastHoverIdentityRef.current = ''
         setCoLocated(undefined)
         setLocation(undefined)
+        navStackRef.current = [hitPageId]
         setNavStack([hitPageId])
         setCurrentPageId(hitPageId)
         return
@@ -303,6 +309,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       lastHoverIdentityRef.current = ''
       setCoLocated(undefined)
       setLocation(undefined)
+      navStackRef.current = [entry.pageId]
       setNavStack([entry.pageId])
       setCurrentPageId(entry.pageId)
       return
@@ -328,35 +335,47 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const handleDrilldown = useCallback((link: PageLink) => {
     const targetPage = pageById.get(link.targetPageId)
     if (!targetPage) return
-    setPageMenuOpen(false)
-    setHoverInfo(undefined)
-    lastHoverIdentityRef.current = ''
-    setCoLocated(undefined)
-    setLocation(undefined)
     const validFocusEid =
       link.focusEntityId && project.entities.some(entity => entity.id === link.focusEntityId)
         ? link.focusEntityId
         : undefined
     if (targetPage.id === currentPageId) {
+      setPageMenuOpen(false)
+      setHoverInfo(undefined)
+      lastHoverIdentityRef.current = ''
+      setCoLocated(undefined)
+      setLocation(undefined)
       if (validFocusEid) {
         board.current?.focusEntity(validFocusEid, undefined, 0, 0.95, false, 2000)
         select({ entityId: validFocusEid })
       }
       return
     }
+    const decision = resolveDrilldownPath(navStackRef.current, targetPage.id)
+    if (!decision.ok) {
+      message.warning({ key: 'dx-drilldown-cap', content: DRILLDOWN_CAP_MESSAGE })
+      return
+    }
+    setPageMenuOpen(false)
+    setHoverInfo(undefined)
+    lastHoverIdentityRef.current = ''
+    setCoLocated(undefined)
+    setLocation(undefined)
     if (validFocusEid) {
       pendingPostMountRef.current = { kind: 'entity', entityId: validFocusEid, pulseMs: 2000 }
     } else {
       pendingPostMountRef.current = null
       setSelection({ entityId: '' })
     }
-    setNavStack(prev => pushDrilldownPath(prev, targetPage.id))
+    navStackRef.current = decision.nextStack
+    setNavStack(decision.nextStack)
     setCurrentPageId(targetPage.id)
-  }, [pageById, project.entities, currentPageId, select])
+  }, [pageById, project.entities, currentPageId, select, message])
 
   const handleDirectPageSelect = useCallback((pageId: string) => {
     setPageMenuOpen(false)
     if (!pageById.has(pageId)) return
+    navStackRef.current = [pageId]
     setNavStack([pageId])
     if (pageId === currentPageId) return
     pendingPostMountRef.current = null
@@ -370,17 +389,20 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
 
   const handleNavigateToCrumb = useCallback((index: number) => {
     setPageMenuOpen(false)
-    const targetId = navStack[index]
-    if (!targetId || index === navStack.length - 1 || !pageById.has(targetId)) return
+    const currentStack = navStackRef.current
+    const targetId = currentStack[index]
+    if (!targetId || index === currentStack.length - 1 || !pageById.has(targetId)) return
     pendingPostMountRef.current = null
     setHoverInfo(undefined)
     lastHoverIdentityRef.current = ''
     setCoLocated(undefined)
     setLocation(undefined)
     setSelection({ entityId: '' })
-    setNavStack(navStack.slice(0, index + 1))
+    const truncated = currentStack.slice(0, index + 1)
+    navStackRef.current = truncated
+    setNavStack(truncated)
     setCurrentPageId(targetId)
-  }, [navStack, pageById])
+  }, [pageById])
 
   const handleNavigateBack = useCallback(() => {
     if (navStack.length > 1) {

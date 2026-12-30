@@ -10,10 +10,10 @@ import type { IObject } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
 import { EditorEvent } from '@/dxEditor/event'
 import type { Drawing, DrawingPage, Project } from '../model'
-import { getAllDrawingPages, isMultiPageDrawing } from '../pages'
+import { assertDrawingBindings, getAllDrawingPages, isMultiPageDrawing } from '../pages'
 import { buildMultiPageReferenceIndex, buildReferenceIndex } from '../references'
 export type { CanvasRef, PointBindingRef, ReferenceIndex } from '../references'
-import { assertBindings, assertProject } from '../validation'
+import { assertProject } from '../validation'
 import EntitiesPanel from './EntitiesPanel'
 import PointsPanel, { type QuickCreatePointRequest } from './PointsPanel'
 import SourcesPanel from './SourcesPanel'
@@ -154,19 +154,7 @@ const DataManager: React.FC<DataManagerProps> = ({
     (next: Project): CommitResult => {
       try {
         assertProject(next)
-        const latestDoc = editor.getDocument()
-        const latestPages = getAllDrawingPages(latestDoc)
-        const multi = isMultiPageDrawing(latestDoc)
-        for (const page of latestPages) {
-          try {
-            assertBindings(page.children ?? [], next)
-          } catch (err) {
-            if (multi && err instanceof Error) {
-              throw new Error(`页面「${page.name}」${err.message}`)
-            }
-            throw err
-          }
-        }
+        assertDrawingBindings(editor.getDocument(), next)
         editor.updateProject(next)
         return { ok: true }
       } catch (err) {
