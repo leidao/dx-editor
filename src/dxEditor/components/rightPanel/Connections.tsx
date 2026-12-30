@@ -24,9 +24,10 @@ export default function Connections({ editor, item, revision }: { editor: Editor
   const locate = (node: Object2D, label: string, detail: string) => {
     const block = blockedLayer(node, tree)
     const name = node.name || kindOf(node)
+    const sub = block ? block.reason : detail
     return <button key={label} type="button" disabled={!!block} title={block ? block.node.name + block.reason : '定位' + name}
       onClick={() => editor.focusObject(node)}>
-      <span>{label}</span><strong>{name}</strong><small>{block ? block.reason : detail}</small>
+      <span>{label}</span><strong title={name}>{name}</strong><small title={sub}>{sub}</small>
     </button>
   }
 

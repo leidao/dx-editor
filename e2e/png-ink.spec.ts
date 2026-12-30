@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { blank, download, expect, fileMenu, load, test, type Page } from './fixtures'
+import { blank, download, expect, fileMenu, load, openEngineeringMenu, test, type Page } from './fixtures'
 
 const marker = {
   uuid: 'r', tag: 'Rect', position: [-120, -70], width: 80, height: 40, style: { fillStyle: '#d52324' }
@@ -63,7 +63,7 @@ async function draw(page: Page, name: string, children: unknown[]) {
 }
 
 async function exportPng(page: Page, background = '透明背景') {
-  await page.locator('.dx-menu').getByRole('button', { name: '文件' }).click()
+  await openEngineeringMenu(page, '文件')
   await page.getByRole('menuitem', { name: '导出全图 PNG' }).click()
   const error = page.locator('.ant-message-error').first()
   const [file] = await Promise.all([
@@ -186,7 +186,7 @@ test('a large visible drawing needs explicit consent to export at the proposed p
   page.on('download', file => downloads.push(file.suggestedFilename()))
   const dialog = page.getByRole('dialog').filter({ hasText: 'PNG 尺寸超出限制' })
   const request = async () => {
-    await page.locator('.dx-menu').getByRole('button', { name: '文件' }).click()
+    await openEngineeringMenu(page, '文件')
     await page.getByRole('menuitem', { name: '导出全图 PNG' }).click()
     await page.getByRole('menuitem', { name: '透明背景' }).click()
     await expect(dialog).toContainText('8464 × 144')

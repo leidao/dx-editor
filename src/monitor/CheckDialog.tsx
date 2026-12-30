@@ -59,7 +59,7 @@ export default function CheckDialog({ inspection, onClose, onResolve }: {
             <button type="button" key={start + index} onClick={() => onResolve(item)}>
               <span className="dx-check-heading">
                 <span className={`dx-check-badge ${item.level}`}>{labels[item.level]}</span>
-                <strong>{item.label}</strong>
+                <strong title={item.label}>{item.label}</strong>
                 <span className="dx-check-target">{destination(item)} <RightOutlined /></span>
               </span>
               <span>{item.reason}</span>

@@ -1,5 +1,35 @@
 // DX 运行查看器入口壳层（统一接入宋韵「宣纸青绿 + 深黛玄墨」双主题与 40px 融合顶栏）
 .dx-viewer {
+  --dx-cover-bg: #F3EFE6;
+  --dx-cover-bg-mid: #EDE8DC;
+  --dx-cover-bg-deep: #E7E1D3;
+  --dx-cover-card: #FBF9F4;
+  --dx-cover-card-alt: #EFEAE0;
+  --dx-cover-deck-start: #FAF7F0;
+  --dx-cover-deck-end: #E8E2D4;
+  --dx-cover-wall-left: #DFD8C8;
+  --dx-cover-wall-right: #D3CBB9;
+  --dx-cover-border: #C7D0CA;
+  --dx-cover-border-strong: #9EB0AA;
+  --dx-cover-grid: #C9D1CC;
+  --dx-cover-track: #DCD6C8;
+  --dx-cover-ink: #162423;
+  --dx-cover-ink-2: #334E4A;
+  --dx-cover-ink-3: #526A66;
+  --dx-cover-halo: #FBF9F4;
+  --dx-cover-red: #C9362B;
+  --dx-cover-amber: #AD4E07;
+  --dx-cover-blue: #0E6E9E;
+  --dx-cover-royal: #1D56B8;
+  --dx-cover-teal: #0F766E;
+  --dx-cover-purple: #6D35B5;
+  --dx-cover-copper: #B54716;
+  --dx-cover-river-bed: #D6E7EA;
+  --dx-cover-river-core: #7FB3BE;
+  --dx-cover-tint-teal: #E3F1EE;
+  --dx-cover-tint-purple: #EDE6F7;
+  --dx-cover-tint-amber: #F8ECE0;
+
   min-width: 0;
   height: 100%;
   overflow: auto;
@@ -297,11 +327,14 @@
   margin-top: var(--dx-space-4);
 
   section {
-    background: var(--dx-bg-surface);
     border-radius: var(--dx-radius-lg);
     transition:
       border-color var(--dx-transition-fast),
       background-color var(--dx-transition-fast);
+  }
+
+  section:not(.dx-viewer-drop) {
+    background: var(--dx-bg-surface);
   }
 }
 
@@ -315,6 +348,11 @@
   padding: var(--dx-space-6) var(--dx-space-4);
   text-align: center;
   border: 1px dashed var(--dx-border-strong);
+  background-color: var(--dx-cover-card);
+  background-image:
+    radial-gradient(circle, var(--dx-bg-grid-major) 1px, transparent 1px),
+    linear-gradient(180deg, var(--dx-cover-card) 0%, var(--dx-cover-bg) 100%);
+  background-size: 16px 16px, 100% 100%;
   box-shadow: var(--dx-shadow-pill);
 
   &::before {
@@ -373,36 +411,16 @@
     border-color: var(--dx-accent-border);
   }
 
+  > .dx-viewer-cover,
   > img {
     display: block;
     width: 100%;
     height: 164px;
     padding: 0;
+    flex-shrink: 0;
     object-fit: contain;
-    background-color: #0F1B1A;
+    background-color: var(--dx-cover-bg);
     border-bottom: 1px solid var(--dx-border);
-  }
-
-  > img.is-panorama-light,
-  > img.is-nodemap-cover {
-    padding: 0;
-    object-fit: contain;
-    background-color: var(--dx-bg-panel);
-    background-image: none;
-  }
-
-  > img.is-panorama-dark {
-    padding: 0;
-    object-fit: contain;
-    background-color: #0F1B1A;
-    background-image: none;
-  }
-
-  > img.is-scada-cover {
-    padding: 0;
-    object-fit: contain;
-    background-color: #0A1312;
-    background-image: none;
   }
 
   > div {
@@ -487,6 +505,7 @@
   }
 
   .dx-viewer-example {
+    > .dx-viewer-cover,
     > img {
       height: 110px;
       padding: 0;
@@ -520,16 +539,13 @@
     display: grid;
     grid-template-columns: 32% 1fr;
 
+    > .dx-viewer-cover,
     > img {
       height: 100%;
-      padding: 2px;
+      min-height: 0;
+      padding: 0;
       border-bottom: 0;
       border-right: 1px solid var(--dx-border);
-    }
-
-    > img.is-nodemap-cover,
-    > img.is-scada-cover {
-      padding: 0;
     }
 
     > div {
@@ -577,6 +593,38 @@
       }
     }
   }
+}
+
+:root[data-theme='dark'] .dx-viewer {
+  --dx-cover-bg: #0E1716;
+  --dx-cover-bg-mid: #121E1D;
+  --dx-cover-bg-deep: #0B1211;
+  --dx-cover-card: #152423;
+  --dx-cover-card-alt: #111D1C;
+  --dx-cover-deck-start: #1A2E2C;
+  --dx-cover-deck-end: #101C1B;
+  --dx-cover-wall-left: #132321;
+  --dx-cover-wall-right: #0C1615;
+  --dx-cover-border: #243D3A;
+  --dx-cover-border-strong: #355954;
+  --dx-cover-grid: #28423F;
+  --dx-cover-track: #223836;
+  --dx-cover-ink: #EFECE4;
+  --dx-cover-ink-2: #A2BBB6;
+  --dx-cover-ink-3: #7A9690;
+  --dx-cover-halo: #0E1716;
+  --dx-cover-red: #F4776A;
+  --dx-cover-amber: #F6BD60;
+  --dx-cover-blue: #58CEFA;
+  --dx-cover-royal: #68A8F8;
+  --dx-cover-teal: #5EEAD4;
+  --dx-cover-purple: #C4B5FD;
+  --dx-cover-copper: #F59E56;
+  --dx-cover-river-bed: #132E35;
+  --dx-cover-river-core: #246370;
+  --dx-cover-tint-teal: #132B28;
+  --dx-cover-tint-purple: #231E34;
+  --dx-cover-tint-amber: #2B2016;
 }
 
 @media (prefers-reduced-motion: reduce) {

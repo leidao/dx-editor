@@ -538,6 +538,7 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                                   ? 'dx-data-manager__badge--teal'
                                   : 'dx-data-manager__badge--blue'
                               }`}
+                              title={KIND_LABELS[source.kind]}
                             >
                               {KIND_LABELS[source.kind]}
                             </span>
@@ -545,7 +546,9 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                         </td>
                         <td className="dx-data-manager__col-optional">
                           {source.kind === 'sim' ? (
-                            <span className="dx-data-manager__muted-text">本机离线模拟（无网络请求）</span>
+                            <span className="dx-data-manager__muted-text" title="本机离线模拟（无网络请求）">
+                              本机离线模拟（无网络请求）
+                            </span>
                           ) : (
                             <div
                               className="dx-data-manager__mono dx-data-manager__url-text"
@@ -556,10 +559,10 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                           )}
                         </td>
                         <td className="dx-data-manager__col-optional">
-                          <div className="dx-data-manager__mono dx-data-manager__text-sm">
+                          <div className="dx-data-manager__mono dx-data-manager__text-sm" title={`${source.intervalMs} ms`}>
                             {source.intervalMs} ms
                           </div>
-                          <div className="dx-data-manager__cell-sub dx-data-manager__mono">
+                          <div className="dx-data-manager__cell-sub dx-data-manager__mono" title={`过期 ${source.staleMs} ms`}>
                             过期 {source.staleMs} ms
                           </div>
                         </td>
@@ -569,6 +572,7 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
                               className={`dx-data-manager__badge dx-data-manager__badge--clickable dx-data-manager__mono ${
                                 pts.length > 0 ? 'dx-data-manager__badge--teal' : 'dx-data-manager__badge--muted'
                               }`}
+                              title={`${pts.length} 个测点`}
                               onClick={(e) => {
                                 e.stopPropagation()
                                 onViewSourcePoints(source.id)
@@ -633,12 +637,14 @@ const SourcesPanel: React.FC<SourcesPanelProps> = ({
             <div className="dx-data-manager__editor-title">
               <span>{mode === 'create' ? '新建数据源' : '编辑数据源'}</span>
               {mode === 'edit' && selectedSource && (
-                <span className="dx-data-manager__badge dx-data-manager__badge--blue">
+                <span className="dx-data-manager__badge dx-data-manager__badge--blue" title={KIND_LABELS[selectedSource.kind]}>
                   {KIND_SHORT[selectedSource.kind]}
                 </span>
               )}
               {isDirty && (
-                <span className="dx-data-manager__badge dx-data-manager__badge--orange">未保存</span>
+                <span className="dx-data-manager__badge dx-data-manager__badge--orange" title="当前存在未保存修改">
+                  未保存
+                </span>
               )}
             </div>
             {mode === 'edit' && selectedSource && (

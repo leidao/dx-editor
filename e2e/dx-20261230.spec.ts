@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { emptyProject } from '../src/monitor/model'
-import { blank, expect, fileMenu, load, test, type Page } from './fixtures'
+import { blank, expect, fileMenu, load, openEngineeringMenu, test, type Page } from './fixtures'
 
 const SPRITE_SVG = 'data:image/svg+xml,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" viewBox="0 0 80 40">' +
@@ -8,22 +8,22 @@ const SPRITE_SVG = 'data:image/svg+xml,' + encodeURIComponent(
 )
 
 async function downloadFullSvg(page: Page, bgLabel: '工程底色' | '白色背景' | '透明背景'): Promise<string> {
-  await page.locator('.dx-menu').getByRole('button', { name: '文件' }).click()
+  await openEngineeringMenu(page, '文件')
   await page.getByRole('menuitem', { name: '导出全图 SVG' }).click()
   const [svgDownload] = await Promise.all([
     page.waitForEvent('download', { timeout: 6000 }),
-    page.locator('[id$="-exportSvg-popup"]').getByRole('menuitem', { name: bgLabel }).click()
+    page.getByRole('group', { name: '全图 SVG 背景' }).getByRole('menuitem', { name: bgLabel }).click()
   ])
   expect(svgDownload.suggestedFilename()).toMatch(/\.svg$/)
   return readFile(await svgDownload.path(), 'utf8')
 }
 
 async function downloadFullPngBase64(page: Page, bgLabel: '工程底色' | '白色背景' | '透明背景'): Promise<string> {
-  await page.locator('.dx-menu').getByRole('button', { name: '文件' }).click()
+  await openEngineeringMenu(page, '文件')
   await page.getByRole('menuitem', { name: '导出全图 PNG' }).click()
   const [pngDownload] = await Promise.all([
     page.waitForEvent('download', { timeout: 6000 }),
-    page.locator('[id$="-exportPng-popup"]').getByRole('menuitem', { name: bgLabel }).click()
+    page.getByRole('group', { name: '全图 PNG 背景' }).getByRole('menuitem', { name: bgLabel }).click()
   ])
   expect(pngDownload.suggestedFilename()).toMatch(/\.png$/)
   return (await readFile(await pngDownload.path())).toString('base64')

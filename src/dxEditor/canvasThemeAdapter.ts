@@ -46,9 +46,11 @@ type ThemedContextCarrier = CanvasRenderingContext2D & {
 const followListeners = new Set<FollowListener>()
 
 function readInitialFollowTheme(): boolean {
-  if (typeof window === 'undefined' || !window.localStorage) return true
+  if (typeof window === 'undefined') return true
   try {
-    const raw = window.localStorage.getItem(CANVAS_FOLLOW_THEME_KEY)
+    const storage = window.localStorage
+    if (!storage) return true
+    const raw = storage.getItem(CANVAS_FOLLOW_THEME_KEY)
     if (raw === 'false') return false
     if (raw === 'true') return true
   } catch {
@@ -67,9 +69,9 @@ export function setCanvasFollowTheme(next: boolean): void {
   const normalized = Boolean(next)
   const changed = normalized !== followThemeEnabled
   followThemeEnabled = normalized
-  if (typeof window !== 'undefined' && window.localStorage) {
+  if (typeof window !== 'undefined') {
     try {
-      window.localStorage.setItem(CANVAS_FOLLOW_THEME_KEY, normalized ? 'true' : 'false')
+      window.localStorage?.setItem(CANVAS_FOLLOW_THEME_KEY, normalized ? 'true' : 'false')
     } catch {
       // 忽略受限环境写入错误，保留当前会话状态
     }
@@ -821,6 +823,161 @@ export function createThemedCanvasContext(
   })
 }
 
+type TrendNodeLike = {
+  tag?: string
+  visible?: boolean
+  enableCamera?: boolean
+  parent?: TrendNodeLike
+  children?: TrendNodeLike[]
+  width?: number
+  height?: number
+  style?: { strokeStyle?: unknown }
+  userData?: {
+    widget?: unknown
+    bindings?: Array<{ activeColor?: unknown }>
+  }
+  transform?: (ctx: CanvasRenderingContext2D) => void
+}
+
+const TREND_PLACEHOLDER_POINTS: ReadonlyArray<[number, number]> = [
+  [0, 0.64],
+  [0.16, 0.50],
+  [0.33, 0.57],
+  [0.50, 0.36],
+  [0.67, 0.44],
+  [0.84, 0.29],
+  [1, 0.34]
+]
+
+/**
+ * 在静态编辑画布中为趋势图矩形（widget === 'trend'）补绘精密图纸边框、参考虚线网格与占位基线波形：
+ * 仅在 Canvas 2D 帧后叠加绘制，绝不写回任何 Object2D.style、工程 JSON 或导出结果。
+ */
+export function paintTrendBlueprintPlaceholder(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  profile: CanvasThemeProfile,
+  options: { hasOwnBorder?: boolean; rawAccent?: string } = {}
+): void {
+  if (!profile.enabled || w < 24 || h < 18) return
+  const isLight = profile.theme === 'light'
+  const borderColor = isLight ? 'rgba(27, 46, 44, 0.24)' : 'rgba(142, 184, 174, 0.26)'
+  const gridColor = isLight ? 'rgba(27, 46, 44, 0.13)' : 'rgba(142, 184, 174, 0.14)'
+  const defaultAccent = isLight ? '#0F766E' : '#5EEAD4'
+  const accentHex = options.rawAccent ? mapCanvasColor(options.rawAccent, profile, 'stroke') : defaultAccent
+  const accentRgb = parseCssColor(accentHex) ?? (isLight ? { r: 15, g: 118, b: 110, a: 1 } : { r: 94, g: 234, b: 212, a: 1 })
+
+  ctx.save()
+  if (!options.hasOwnBorder) {
+    ctx.strokeStyle = borderColor
+    ctx.lineWidth = 1
+    ctx.setLineDash([])
+    ctx.strokeRect(0.5, 0.5, w - 1, h - 1)
+  }
+
+  const padX = Math.min(8, Math.max(4, w * 0.03))
+  const padY = Math.min(8, Math.max(4, h * 0.1))
+  const plotW = w - padX * 2
+  const plotH = h - padY * 2
+  if (plotW > 12 && plotH > 8) {
+    ctx.strokeStyle = gridColor
+    ctx.lineWidth = 0.85
+    ctx.setLineDash([3, 4])
+    ctx.beginPath()
+    for (const ratio of [0.25, 0.5, 0.75]) {
+      const gy = Math.round(padY + plotH * ratio) + 0.5
+      ctx.moveTo(padX, gy)
+      ctx.lineTo(w - padX, gy)
+    }
+    if (w >= 96) {
+      for (const ratio of [0.25, 0.5, 0.75]) {
+        const gx = Math.round(padX + plotW * ratio) + 0.5
+        ctx.moveTo(gx, padY)
+        ctx.lineTo(gx, h - padY)
+      }
+    }
+    ctx.stroke()
+    ctx.setLineDash([])
+
+    const coords = TREND_PLACEHOLDER_POINTS.map(([rx, ry]) => [
+      padX + plotW * rx,
+      padY + plotH * ry
+    ] as const)
+
+    if (typeof ctx.createLinearGradient === 'function') {
+      const grad = ctx.createLinearGradient(0, padY, 0, h - padY)
+      grad.addColorStop(0, `rgba(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}, ${isLight ? 0.16 : 0.2})`)
+      grad.addColorStop(1, `rgba(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}, 0.01)`)
+      ctx.fillStyle = grad
+      ctx.beginPath()
+      ctx.moveTo(coords[0][0], coords[0][1])
+      for (let i = 1; i < coords.length; i++) ctx.lineTo(coords[i][0], coords[i][1])
+      ctx.lineTo(coords[coords.length - 1][0], h - padY)
+      ctx.lineTo(coords[0][0], h - padY)
+      ctx.closePath()
+      ctx.fill()
+    }
+
+    ctx.strokeStyle = `rgba(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}, ${isLight ? 0.62 : 0.68})`
+    ctx.lineWidth = 1.45
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(coords[0][0], coords[0][1])
+    for (let i = 1; i < coords.length; i++) ctx.lineTo(coords[i][0], coords[i][1])
+    ctx.stroke()
+
+    const last = coords[coords.length - 1]
+    ctx.fillStyle = `rgba(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}, ${isLight ? 0.78 : 0.85})`
+    ctx.beginPath()
+    ctx.arc(last[0], last[1], 2.1, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+function paintSceneTrendPlaceholders(
+  scene: Scene,
+  rawCtx: CanvasRenderingContext2D,
+  profile: CanvasThemeProfile
+): void {
+  if (!profile.enabled) return
+  const rootNode = scene as unknown as TrendNodeLike
+  const visit = (node: TrendNodeLike, chain: TrendNodeLike[]) => {
+    if (node.visible === false) return
+    const nextChain = [...chain, node]
+    if (node.tag === 'Rect' && node.userData?.widget === 'trend') {
+      const w = Number(node.width ?? 0)
+      const h = Number(node.height ?? 0)
+      if (w >= 24 && h >= 18) {
+        rawCtx.save()
+        rawCtx.scale(scene.dpr, scene.dpr)
+        if (nextChain[0]?.enableCamera !== false) {
+          scene.camera.transformInvert(rawCtx)
+        }
+        for (const ancestor of nextChain) {
+          ancestor.transform?.(rawCtx)
+        }
+        const rawAccent = typeof node.userData.bindings?.[0]?.activeColor === 'string'
+          ? node.userData.bindings[0].activeColor
+          : undefined
+        paintTrendBlueprintPlaceholder(rawCtx, w, h, profile, {
+          hasOwnBorder: Boolean(node.style?.strokeStyle),
+          rawAccent
+        })
+        rawCtx.restore()
+      }
+    }
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) visit(child, nextChain)
+    }
+  }
+  if (Array.isArray(rootNode.children)) {
+    for (const child of rootNode.children) visit(child, [])
+  }
+}
+
 /**
  * 在不改动 dxCanvas/Scene 源码的前提下，为指定 Scene 挂载非破坏性主题绘制代理。
  */
@@ -845,6 +1002,7 @@ export function installSceneThemeAdapter(
     } finally {
       scene.ctx = rawCtx
     }
+    paintSceneTrendPlaceholders(scene, rawCtx, profile)
   }
   return () => {
     scene.ctx = rawCtx

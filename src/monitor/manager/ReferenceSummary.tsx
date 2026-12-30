@@ -22,11 +22,12 @@ export default function ReferenceSummary({ entries, entityId, onLocate }: Props)
       const relation = ref.entityId === entityId ? '' : ref.entityId ? '跨设备引用' : '通过测点关联'
       const effects = 'effects' in entry ? entry.effects.map(key => EFFECTS[key]).join('、') : ''
       const path = [ref.path || '画布', `局部 (${ref.position.join(', ')})`, ref.restriction].filter(Boolean).join(' · ')
+      const extra = [relation, effects].filter(Boolean).join(' · ')
       return <div key={ref.uuid} className="dx-data-manager__ref-item">
         <div className="dx-data-manager__ref-item-info">
-          <div title={ref.name}>{ref.kind} · {ref.name}</div>
+          <div title={`${ref.kind} · ${ref.name}`}>{ref.kind} · {ref.name}</div>
           <div title={path}>{path}</div>
-          {(relation || effects) && <div>{[relation, effects].filter(Boolean).join(' · ')}</div>}
+          {extra && <div title={extra}>{extra}</div>}
         </div>
         <button type="button" className="dx-data-manager__icon-btn" onClick={() => onLocate(ref.uuid)}>
           <AimOutlined />

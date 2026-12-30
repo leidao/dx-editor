@@ -485,9 +485,11 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
 
   const mapBackground = gridMap
     ? gridDimension === '25d'
-      ? gridTheme === 'light' ? '#CFDCEB' : '#030814'
-      : gridTheme === 'light' ? '#EDF2F7' : '#111D2E'
-    : boardThemeProfile.canvasBg
+      ? gridTheme === 'light' ? '#CFDCEB' : '#0E1716'
+      : gridTheme === 'light' ? '#EDF2F7' : '#0E1716'
+    : is25DPreview
+      ? '#0E1716'
+      : boardThemeProfile.canvasBg
   const isDarkMap = useMemo(() => {
     const hex = (mapBackground || '').trim().replace(/^#/, '')
     const full = hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex
@@ -497,6 +499,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     const b = parseInt(full.slice(4, 6), 16)
     return (0.299 * r + 0.587 * g + 0.114 * b) < 110
   }, [mapBackground])
+  const isLightFramedDarkStage = theme === 'light' && is25DPreview && isDarkMap
 
   const genericHoverSummary = useMemo(() => {
     if (gridMap || !hoverInfo) return undefined
@@ -595,8 +598,8 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     </header>
     <main className="dx-run-main">
       <div
-        className={`dx-run-map${gridMap && gridDimension === '25d' ? ' is-grid-25d' : ''}${gridMap && gridTheme === 'dark' ? ' is-grid-dark' : ''}`}
-        style={{ backgroundColor: mapBackground }}
+        className={`dx-run-map${gridMap && gridDimension === '25d' ? ' is-grid-25d' : ''}${gridMap && gridTheme === 'dark' ? ' is-grid-dark' : ''}${isLightFramedDarkStage ? ' is-light-framed-dark' : ''}`}
+        style={{ backgroundColor: isLightFramedDarkStage ? undefined : mapBackground }}
       >
         {study && <StudyBar runtime={runtime} points={project.points} live={live}
           dimension={cjDimension}

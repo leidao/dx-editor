@@ -146,10 +146,10 @@
   .dx-motion-try {
     display: flex;
     align-items: center;
-    gap: var(--dx-space-1);
+    gap: 3px;
 
     span {
-      margin-right: 2px;
+      margin-right: 1px;
       flex: none;
       color: var(--muted);
     }
@@ -161,11 +161,11 @@
       text-overflow: ellipsis;
       overflow: hidden;
       white-space: nowrap;
-      padding: 0 var(--dx-space-1);
+      padding: 0 2px;
     }
 
     input {
-      flex: 1.45;
+      flex: 1.25;
       text-align: center;
       appearance: textfield;
     }

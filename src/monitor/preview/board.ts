@@ -288,7 +288,12 @@ export class MonitorBoard extends Scene {
         const scale = Math.min(2, 2048 / Math.max(sx, sy))
         const pw = Math.max(1, Math.round(sx * scale))
         const ph = Math.max(1, Math.round(sy * scale))
-        const themeKey = !this.gridMode && this.canvasThemeProfile?.enabled ? this.canvasThemeProfile.cacheKey : 'raw'
+        const needsThemeRemap = Boolean(
+          !this.gridMode &&
+          this.canvasThemeProfile?.enabled &&
+          (this.canvasThemeProfile.theme === 'dark' || this.canvasThemeProfile.sourceIsDark)
+        )
+        const themeKey = needsThemeRemap ? this.canvasThemeProfile!.cacheKey : 'raw'
         const cacheKey = `${themeKey}|${node.src}|${pw}x${ph}`
         let bitmap = this.svgBitmaps.get(cacheKey)
         if (!bitmap) {
@@ -302,7 +307,7 @@ export class MonitorBoard extends Scene {
           }
           bctx.scale(pw / node.size.x, ph / node.size.y)
           bctx.translate(-node.offset.x, -node.offset.y)
-          const paintCtx = !this.gridMode && this.canvasThemeProfile?.enabled
+          const paintCtx = needsThemeRemap
             ? createThemedCanvasContext(bctx, () => this.canvasThemeProfile!, () => this.render())
             : bctx
           rawDraw(paintCtx)
@@ -530,14 +535,14 @@ export class MonitorBoard extends Scene {
   setGridTheme(theme: 'dark' | 'light') {
     this.gridThemeMode = theme
     const isLight = theme === 'light'
-    const haloStroke = isLight ? '#F8FAFC' : '#0D192B'
+    const haloStroke = isLight ? '#F8FAFC' : '#0E1716'
     const frame = this.getObjectById('nm-bg-frame')
     if (frame instanceof Rect) {
       const hiddenFrame = frame.style.globalAlpha === 0
       frame.style = {
         ...frame.style,
-        fillStyle: isLight ? '#F8FAFC' : '#16253B',
-        ...(hiddenFrame ? {} : { strokeStyle: isLight ? '#CBD5E1' : '#2A4365' })
+        fillStyle: isLight ? '#F8FAFC' : '#132220',
+        ...(hiddenFrame ? {} : { strokeStyle: isLight ? '#CBD5E1' : '#243F3B' })
       }
       frame._style.setOption(frame.style)
     }
@@ -1752,7 +1757,12 @@ export class MonitorBoard extends Scene {
     this.advanceClock()
     applyFrame(this.effects, this.elapsed / 1000)
     const rawCtx = this.ctx
-    if (!this.gridMode && this.canvasThemeProfile?.enabled) {
+    const needsThemeRemap = Boolean(
+      !this.gridMode &&
+      this.canvasThemeProfile?.enabled &&
+      (this.canvasThemeProfile.theme === 'dark' || this.canvasThemeProfile.sourceIsDark)
+    )
+    if (needsThemeRemap && this.canvasThemeProfile) {
       this.themedCtx ??= createThemedCanvasContext(
         rawCtx,
         () => this.canvasThemeProfile!,
@@ -1764,6 +1774,7 @@ export class MonitorBoard extends Scene {
       } finally {
         this.ctx = rawCtx
       }
+      this.paintThemedTrendFrames(rawCtx, this.canvasThemeProfile)
     } else {
       super.drawFrame()
     }
@@ -1796,6 +1807,28 @@ export class MonitorBoard extends Scene {
     }
     this.paintMonitorHighlight(ctx)
     ctx.restore()
+  }
+
+  /** 运行态下为无自带描边的趋势槽（如澄江 net-trend）补齐 1px 青墨细外框，不侵入内部趋势曲线绘制区 */
+  private paintThemedTrendFrames(ctx: CanvasRenderingContext2D, profile: CanvasThemeProfile) {
+    const borderColor = profile.theme === 'light' ? 'rgba(27, 46, 44, 0.24)' : 'rgba(142, 184, 174, 0.26)'
+    this.traverse(node => {
+      if (!(node instanceof Rect) || node.userData?.widget !== 'trend' || node.style?.strokeStyle) return
+      if (!shown(node) || node.width < 16 || node.height < 16) return
+      const chain: Object2D[] = []
+      for (let cur: Object2D | undefined = node; cur && cur !== (this as unknown as Object2D); cur = cur.parent) {
+        chain.unshift(cur)
+      }
+      ctx.save()
+      ctx.scale(this.dpr, this.dpr)
+      if (chain[0]?.enableCamera !== false) this.camera.transformInvert(ctx)
+      for (const item of chain) item.transform(ctx)
+      ctx.strokeStyle = borderColor
+      ctx.lineWidth = 1
+      ctx.setLineDash([])
+      ctx.strokeRect(0.5, 0.5, node.width - 1, node.height - 1)
+      ctx.restore()
+    })
   }
 
   private isIso25DNode(node: Object2D): boolean {

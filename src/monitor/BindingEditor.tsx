@@ -922,7 +922,7 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                       aria-label="新增规则测点"
                       showSearch
                       allowClear
-                      placeholder={addRequiresNumber ? '选择数值测点（搜索点名/路径/编码）' : '选择驱动测点（搜索点名/路径/编码）'}
+                      placeholder={addRequiresNumber ? '选择数值测点（点名 / 路径）' : '选择驱动测点（点名 / 路径）'}
                       value={nextPointId}
                       options={addPointOptions}
                       optionRender={renderPointOption}

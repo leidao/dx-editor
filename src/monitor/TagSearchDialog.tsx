@@ -174,6 +174,9 @@ export default function TagSearchDialog({ open, onClose, entries, mode, resetKey
               const isActive = idx === activeIndex
               const summary = summarizeBindings(entry)
               const locationInfo = [entry.location, entry.path].filter(Boolean).join(' · ')
+              const metaText = [summary, locationInfo, entry.restricted ? entry.restrictionText : '']
+                .filter(Boolean)
+                .join(' · ')
               return (
                 <button
                   key={entry.uuid}
@@ -196,10 +199,8 @@ export default function TagSearchDialog({ open, onClose, entries, mode, resetKey
                       {HEALTH_LABELS[entry.health]}
                     </span>
                   </div>
-                  <div className="dx-tag-search-meta" title={summary}>
-                    <span>{summary}</span>
-                    {locationInfo && <span>· {locationInfo}</span>}
-                    {entry.restricted && <span>· {entry.restrictionText}</span>}
+                  <div className="dx-tag-search-meta" title={metaText}>
+                    {metaText}
                   </div>
                   {entry.issues.length > 0 && (
                     <div className="dx-tag-search-issue" title={entry.issues.map(i => i.message).join('；')}>

@@ -38,17 +38,17 @@ const NUM_FONT = '"JetBrains Mono", "SF Mono", "DIN Alternate", "Inter", monospa
  * - 一次高温热源采用工业红铜/暖琥珀（#C85A32 / #E8955B），二次供暖采用冷青蓝（#1488AD / #38BDF8），软化补水采用钢蓝（#1D5B86）。
  */
 const C = {
-  stageBg: '#070C14',
-  panelBg: '#0B1424',
-  panelPlot: '#07101D',
-  cardBg: '#0D182B',
-  tagBg: '#0A1423',
-  border: '#1C3452',
-  borderSubtle: '#152840',
+  stageBg: '#0E1716',
+  panelBg: '#162725',
+  panelPlot: '#0C1514',
+  cardBg: '#182A28',
+  tagBg: '#12211F',
+  border: '#243E3B',
+  borderSubtle: '#1B302E',
   cornerAccent: '#7DD3FC',
-  text: '#E6F0FA',
-  muted: '#7F97B5',
-  unit: '#5E7694',
+  text: '#EFECE4',
+  muted: '#8BA8A2',
+  unit: '#7A9993',
   cyan: '#38BDF8',
   ice: '#BAE6FD',
   copper: '#E8955B',
@@ -472,7 +472,7 @@ export function heatStationDrawing(): Drawing {
         h,
         {
           fillStyle: C.tagBg,
-          strokeStyle: '#1E3859',
+          strokeStyle: '#24423E',
           lineWidth: 1.1
         },
         { entityId: firstPt.entityId },
@@ -566,8 +566,8 @@ export function heatStationDrawing(): Drawing {
         w,
         cardH,
         {
-          fillStyle: '#091322',
-          strokeStyle: '#24466E',
+          fillStyle: '#12201E',
+          strokeStyle: '#2A4F4A',
           lineWidth: 1.15
         },
         { entityId: firstPt.entityId },
@@ -599,7 +599,7 @@ export function heatStationDrawing(): Drawing {
     mode: 'actionOn' | 'actionOff' | 'actionToggle',
     when: 'on' | 'off',
     activeColor: string,
-    inactiveColor = '#101E33',
+    inactiveColor = '#162725',
     padding: [number, number] = [6, 18]
   ): IObject => ({
     tag: 'Box',
@@ -614,7 +614,7 @@ export function heatStationDrawing(): Drawing {
     cornerRadius: 3,
     style: {
       fillStyle: inactiveColor,
-      strokeStyle: '#27496E',
+      strokeStyle: '#2C4F4A',
       lineWidth: 1.2
     },
     hoverStyle: {
@@ -669,7 +669,7 @@ export function heatStationDrawing(): Drawing {
   hud.push(
     mkRect('scada-stage-bg', '组态大屏主底板', [12, 12], 1896, 1056, {
       fillStyle: C.stageBg,
-      strokeStyle: '#172C47',
+      strokeStyle: '#1E3633',
       lineWidth: 1.6
     }),
     mkImg('scada-header-crown', '大屏冠冕横梁', SCADA_HEADER_CROWN, [28, 18], [1864, 58], 'plc', [], false),
@@ -746,14 +746,14 @@ export function heatStationDrawing(): Drawing {
         368,
         9,
         {
-          fillStyle: '#102036',
-          strokeStyle: '#1A3150',
+          fillStyle: '#152826',
+          strokeStyle: '#213B38',
           lineWidth: 0.8
         },
         {
           entityId: 'plc',
           widget: 'bar',
-          bindings: [createBinding(row.pt, 'bar', { activeColor: row.color, inactiveColor: '#102036' })]
+          bindings: [createBinding(row.pt, 'bar', { activeColor: row.color, inactiveColor: '#152826' })]
         },
         true
       )
@@ -775,7 +775,7 @@ export function heatStationDrawing(): Drawing {
   for (const tile of tiles) {
     hud.push(
       mkRect(`tile-bg-${tile.id}`, tile.title, [tile.x, tile.y], 180, 70, {
-        fillStyle: '#081221',
+        fillStyle: '#0E1918',
         strokeStyle: C.borderSubtle,
         lineWidth: 1
       }),
@@ -834,8 +834,8 @@ export function heatStationDrawing(): Drawing {
 
   // 顶部控制栏：手动 / 自动切换 + 4 台水泵画布直点「开 / 关」控制卡 + 2 路变频故障闪烁告警牌
   hud.push(
-    mkActionBox('btn-mode-manual', '切换手动控制', '手 动', [526, 118], 'plc', 'sys-auto', 'actionOff', 'off', '#0369A1', '#0E1A2D', [12, 28]),
-    mkActionBox('btn-mode-auto', '切换自动联锁', '自 动', [526, 182], 'plc', 'sys-auto', 'actionOn', 'on', '#0284C7', '#0E1A2D', [12, 28])
+    mkActionBox('btn-mode-manual', '切换手动控制', '手 动', [526, 118], 'plc', 'sys-auto', 'actionOff', 'off', '#0369A1', '#132321', [12, 28]),
+    mkActionBox('btn-mode-auto', '切换自动联锁', '自 动', [526, 182], 'plc', 'sys-auto', 'actionOn', 'on', '#0284C7', '#132321', [12, 28])
   )
 
   const pumpCards: Array<{ entityId: string; title: string; runPt: string; freqPt: string; x: number }> = [
@@ -870,7 +870,7 @@ export function heatStationDrawing(): Drawing {
       mkText(`pcard-title-${card.entityId}`, card.title, card.title, [card.x + 34, 120], 17, '#F1F5F9', 'left', 700),
       mkReadout(`pcard-hz-${card.entityId}`, card.freqPt, [card.x + 222, 120], 13, '#7DD3FC', 'right'),
       mkLine(`pcard-div-${card.entityId}`, '分隔线', [[card.x + 14, 141], [card.x + 224, 141]], {
-        strokeStyle: '#1A3150',
+        strokeStyle: '#1F3734',
         lineWidth: 1
       }),
       mkActionBox(
@@ -883,7 +883,7 @@ export function heatStationDrawing(): Drawing {
         'actionOn',
         'on',
         '#0369A1',
-        '#111F34',
+        '#162826',
         [7, 24]
       ),
       mkActionBox(
@@ -896,7 +896,7 @@ export function heatStationDrawing(): Drawing {
         'actionOff',
         'off',
         '#9F1239',
-        '#111F34',
+        '#162826',
         [7, 24]
       )
     )
@@ -920,8 +920,8 @@ export function heatStationDrawing(): Drawing {
       padding: [13, 28],
       cornerRadius: 4,
       style: {
-        fillStyle: '#0D182A',
-        strokeStyle: '#233A57',
+        fillStyle: '#142422',
+        strokeStyle: '#284440',
         lineWidth: 1.3
       },
       hoverStyle: { strokeStyle: '#FB7185' },
@@ -930,7 +930,7 @@ export function heatStationDrawing(): Drawing {
         entityId: 'plc',
         widget: 'actionToggle',
         bindings: [
-          createBinding(fp.pt, 'color', { when: 'on', activeColor: '#E11D48', inactiveColor: '#0D182A' }),
+          createBinding(fp.pt, 'color', { when: 'on', activeColor: '#E11D48', inactiveColor: '#142422' }),
           createBinding(fp.pt, 'blink', { when: 'on', variant: 'breathe', activeColor: '#FB7185', speed: 1.3 })
         ]
       },

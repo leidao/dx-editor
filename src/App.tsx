@@ -231,7 +231,7 @@ function WorkbenchTopbar({
             type="button"
             className="dx-project-title"
             onClick={onOpenProjectProps}
-            title="查看工程属性"
+            title={project?.name ? `${project.name}（点击查看工程属性）` : '查看工程属性'}
           >
             <span>{project?.name}</span>
             {dirty && <i aria-label="未保存" title="有未保存的修改" />}

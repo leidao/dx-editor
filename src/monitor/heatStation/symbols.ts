@@ -16,12 +16,12 @@ export const SCADA_HEADER_CROWN = svgUri(`
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1864 58" fill="none">
   <defs>
     <linearGradient id="hcBg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#112036"/>
-      <stop offset="1" stop-color="#0A1322"/>
+      <stop offset="0" stop-color="#162927"/>
+      <stop offset="1" stop-color="#0F1B1A"/>
     </linearGradient>
     <linearGradient id="hcCenter" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#182E4D"/>
-      <stop offset="1" stop-color="#0D1A2E"/>
+      <stop offset="0" stop-color="#1E3734"/>
+      <stop offset="1" stop-color="#122220"/>
     </linearGradient>
     <linearGradient id="hcGlow" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#38BDF8" stop-opacity="0"/>
@@ -31,10 +31,10 @@ export const SCADA_HEADER_CROWN = svgUri(`
       <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <polygon points="0,8 14,0 1850,0 1864,8 1864,50 1852,56 12,56 0,50" fill="url(#hcBg)" stroke="#1E3A5F" stroke-width="1.2"/>
-  <line x1="24" y1="28" x2="620" y2="28" stroke="#1E3A5F" stroke-width="1" stroke-dasharray="3 5" stroke-opacity="0.55"/>
-  <line x1="1244" y1="28" x2="1840" y2="28" stroke="#1E3A5F" stroke-width="1" stroke-dasharray="3 5" stroke-opacity="0.55"/>
-  <polygon points="656,0 1208,0 1184,56 680,56" fill="url(#hcCenter)" stroke="#2E5B88" stroke-width="1.4"/>
+  <polygon points="0,8 14,0 1850,0 1864,8 1864,50 1852,56 12,56 0,50" fill="url(#hcBg)" stroke="#254440" stroke-width="1.2"/>
+  <line x1="24" y1="28" x2="620" y2="28" stroke="#254440" stroke-width="1" stroke-dasharray="3 5" stroke-opacity="0.55"/>
+  <line x1="1244" y1="28" x2="1840" y2="28" stroke="#254440" stroke-width="1" stroke-dasharray="3 5" stroke-opacity="0.55"/>
+  <polygon points="656,0 1208,0 1184,56 680,56" fill="url(#hcCenter)" stroke="#32635D" stroke-width="1.4"/>
   <polygon points="670,3 1194,3 1174,52 690,52" fill="none" stroke="#7DD3FC" stroke-opacity="0.22" stroke-width="1"/>
   <rect x="520" y="0" width="824" height="2" fill="url(#hcGlow)"/>
   <rect x="732" y="54" width="400" height="2" fill="url(#hcGlow)"/>
@@ -47,14 +47,14 @@ export const STAGE_AMBIENT_2D = svgUri(`
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1416 822" fill="none">
   <defs>
     <radialGradient id="amb2d" cx="0.52" cy="0.48" r="0.62">
-      <stop offset="0" stop-color="#1B3F6E" stop-opacity="0.26"/>
-      <stop offset="0.55" stop-color="#0D1E36" stop-opacity="0.12"/>
-      <stop offset="1" stop-color="#060B13" stop-opacity="0"/>
+      <stop offset="0" stop-color="#1F4A44" stop-opacity="0.26"/>
+      <stop offset="0.55" stop-color="#112624" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#0B1312" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect x="0.5" y="0.5" width="1415" height="821" fill="#070D17" stroke="#1A3352" stroke-width="1.2"/>
+  <rect x="0.5" y="0.5" width="1415" height="821" fill="#0C1514" stroke="#1F3835" stroke-width="1.2"/>
   <rect x="1" y="1" width="1414" height="820" fill="url(#amb2d)"/>
-  <g stroke="#94BBE9" stroke-opacity="0.055" stroke-width="1">
+  <g stroke="#8EB8AE" stroke-opacity="0.06" stroke-width="1">
     <line x1="120" y1="0" x2="120" y2="822"/><line x1="240" y1="0" x2="240" y2="822"/>
     <line x1="360" y1="0" x2="360" y2="822"/><line x1="480" y1="0" x2="480" y2="822"/>
     <line x1="600" y1="0" x2="600" y2="822"/><line x1="720" y1="0" x2="720" y2="822"/>
@@ -65,7 +65,7 @@ export const STAGE_AMBIENT_2D = svgUri(`
     <line x1="0" y1="354" x2="1416" y2="354"/><line x1="0" y1="472" x2="1416" y2="472"/>
     <line x1="0" y1="590" x2="1416" y2="590"/><line x1="0" y1="708" x2="1416" y2="708"/>
   </g>
-  <g stroke="#94BBE9" stroke-opacity="0.16" stroke-width="1">
+  <g stroke="#8EB8AE" stroke-opacity="0.16" stroke-width="1">
     <path d="M236,118 H244 M240,114 V122 M476,118 H484 M480,114 V122 M716,118 H724 M720,114 V122 M956,118 H964 M960,114 V122 M1196,118 H1204 M1200,114 V122"/>
     <path d="M236,354 H244 M240,350 V358 M476,354 H484 M480,350 V358 M716,354 H724 M720,350 V358 M956,354 H964 M960,350 V358 M1196,354 H1204 M1200,350 V358"/>
     <path d="M236,590 H244 M240,586 V594 M476,590 H484 M480,586 V594 M716,590 H724 M720,586 V594 M956,590 H964 M960,586 V594 M1196,590 H1204 M1200,586 V594"/>
@@ -335,35 +335,35 @@ export const ISO_PLATFORM_25D = svgUri(`
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1416 822" fill="none">
   <defs>
     <linearGradient id="deckTop" x1="0.15" y1="0.08" x2="0.85" y2="0.92">
-      <stop offset="0" stop-color="#162742"/>
-      <stop offset="0.52" stop-color="#101D33"/>
-      <stop offset="1" stop-color="#0A1322"/>
+      <stop offset="0" stop-color="#182C2A"/>
+      <stop offset="0.52" stop-color="#12211F"/>
+      <stop offset="1" stop-color="#0C1615"/>
     </linearGradient>
     <linearGradient id="wallLeft" x1="0" y1="0" x2="1" y2="0.5">
-      <stop offset="0" stop-color="#0F1E36"/>
-      <stop offset="1" stop-color="#0A1424"/>
+      <stop offset="0" stop-color="#132422"/>
+      <stop offset="1" stop-color="#0D1817"/>
     </linearGradient>
     <linearGradient id="wallRight" x1="0" y1="0.5" x2="1" y2="0">
-      <stop offset="0" stop-color="#08101E"/>
-      <stop offset="1" stop-color="#050A14"/>
+      <stop offset="0" stop-color="#0B1514"/>
+      <stop offset="1" stop-color="#070E0D"/>
     </linearGradient>
     <radialGradient id="isoSpot" cx="0.5" cy="0.45" r="0.52">
-      <stop offset="0" stop-color="#224E82" stop-opacity="0.24"/>
-      <stop offset="1" stop-color="#070D18" stop-opacity="0"/>
+      <stop offset="0" stop-color="#23524C" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#0B1312" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect x="0.5" y="0.5" width="1415" height="821" fill="#060B13" stroke="#182F4C" stroke-width="1.2"/>
+  <rect x="0.5" y="0.5" width="1415" height="821" fill="#0B1312" stroke="#1F3835" stroke-width="1.2"/>
   <rect x="1" y="1" width="1414" height="820" fill="url(#isoSpot)"/>
-  <polygon points="716,58 1398,402 708,808 20,452" fill="#010308" fill-opacity="0.42"/>
-  <polygon points="716,46 1388,390 708,794 30,440" fill="#02050C" fill-opacity="0.68"/>
-  <polygon points="36,404 708,754 708,784 36,434" fill="url(#wallLeft)" stroke="#1E3B5E" stroke-width="1"/>
-  <polygon points="708,754 1380,362 1380,392 708,784" fill="url(#wallRight)" stroke="#132742" stroke-width="1"/>
+  <polygon points="716,58 1398,402 708,808 20,452" fill="#020505" fill-opacity="0.42"/>
+  <polygon points="716,46 1388,390 708,794 30,440" fill="#030808" fill-opacity="0.68"/>
+  <polygon points="36,404 708,754 708,784 36,434" fill="url(#wallLeft)" stroke="#23403C" stroke-width="1"/>
+  <polygon points="708,754 1380,362 1380,392 708,784" fill="url(#wallRight)" stroke="#182D2B" stroke-width="1"/>
   <line x1="48" y1="421" x2="698" y2="760" stroke="#38BDF8" stroke-opacity="0.35" stroke-width="2"/>
   <line x1="718" y1="760" x2="1368" y2="381" stroke="#38BDF8" stroke-opacity="0.16" stroke-width="1.6"/>
-  <polygon points="716,24 1380,362 708,754 36,404" fill="url(#deckTop)" stroke="#2A4D78" stroke-width="1.4"/>
-  <polyline points="36,404 716,24 1380,362" stroke="#D2ECFF" stroke-opacity="0.24" stroke-width="1.3"/>
+  <polygon points="716,24 1380,362 708,754 36,404" fill="url(#deckTop)" stroke="#2B524D" stroke-width="1.4"/>
+  <polyline points="36,404 716,24 1380,362" stroke="#D4EFE9" stroke-opacity="0.24" stroke-width="1.3"/>
   <line x1="708" y1="754" x2="708" y2="784" stroke="#BAE6FD" stroke-opacity="0.28" stroke-width="1.4"/>
-  <g stroke="#8FB8E8" stroke-opacity="0.075" stroke-width="1">
+  <g stroke="#8EB8AE" stroke-opacity="0.078" stroke-width="1">
     <line x1="603" y1="87" x2="1267" y2="428"/><line x1="490" y1="150" x2="1154" y2="493"/>
     <line x1="376" y1="214" x2="1040" y2="558"/><line x1="263" y1="277" x2="927" y2="623"/>
     <line x1="150" y1="340" x2="814" y2="688"/>
@@ -371,14 +371,14 @@ export const ISO_PLATFORM_25D = svgUri(`
     <line x1="1048" y1="193" x2="372" y2="579"/><line x1="1159" y1="250" x2="484" y2="637"/>
     <line x1="1269" y1="306" x2="596" y2="695"/>
   </g>
-  <polygon points="714,54 1034,218 686,418 366,250" fill="#1E3A5F" fill-opacity="0.22" stroke="#38BDF8" stroke-opacity="0.26" stroke-width="1.1" stroke-dasharray="5 4"/>
-  <polygon points="1056,230 1338,374 1030,554 746,408" fill="#173657" fill-opacity="0.24" stroke="#38BDF8" stroke-opacity="0.24" stroke-width="1.1" stroke-dasharray="5 4"/>
-  <polygon points="344,268 724,466 534,580 152,378" fill="#153252" fill-opacity="0.24" stroke="#7DD3FC" stroke-opacity="0.24" stroke-width="1.1" stroke-dasharray="5 4"/>
-  <polygon points="734,424 1020,572 868,660 582,510" fill="#183454" fill-opacity="0.22" stroke="#60A5FA" stroke-opacity="0.24" stroke-width="1.1" stroke-dasharray="5 4"/>
+  <polygon points="714,54 1034,218 686,418 366,250" fill="#1B3D39" fill-opacity="0.22" stroke="#38BDF8" stroke-opacity="0.26" stroke-width="1.1" stroke-dasharray="5 4"/>
+  <polygon points="1056,230 1338,374 1030,554 746,408" fill="#183834" fill-opacity="0.24" stroke="#38BDF8" stroke-opacity="0.24" stroke-width="1.1" stroke-dasharray="5 4"/>
+  <polygon points="344,268 724,466 534,580 152,378" fill="#163431" fill-opacity="0.24" stroke="#7DD3FC" stroke-opacity="0.24" stroke-width="1.1" stroke-dasharray="5 4"/>
+  <polygon points="734,424 1020,572 868,660 582,510" fill="#193A36" fill-opacity="0.22" stroke="#60A5FA" stroke-opacity="0.24" stroke-width="1.1" stroke-dasharray="5 4"/>
   <polyline points="204,484 714,724 1286,390" stroke="#F59E0B" stroke-opacity="0.28" stroke-width="1.4" stroke-dasharray="6 5"/>
   <polyline points="222,474 714,706 1268,380" stroke="#F59E0B" stroke-opacity="0.18" stroke-width="1" stroke-dasharray="6 5"/>
-  <polygon points="694,720 1318,356 1334,364 710,728" fill="#050912"/>
-  <polygon points="694,720 1318,356 1318,361 694,725" fill="#1A2E4C" fill-opacity="0.72"/>
+  <polygon points="694,720 1318,356 1334,364 710,728" fill="#070D0C"/>
+  <polygon points="694,720 1318,356 1318,361 694,725" fill="#1E3835" fill-opacity="0.72"/>
   <polyline points="1,18 1,1 18,1" stroke="#7DD3FC" stroke-opacity="0.55" stroke-width="1.6"/>
   <polyline points="1415,18 1415,1 1398,1" stroke="#7DD3FC" stroke-opacity="0.55" stroke-width="1.6"/>
   <polyline points="1,804 1,821 18,821" stroke="#7DD3FC" stroke-opacity="0.55" stroke-width="1.6"/>

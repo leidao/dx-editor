@@ -226,9 +226,7 @@
 }
 
 .dx-tag-search-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--dx-space-2);
+  display: block;
   font-size: var(--dx-font-sm);
   color: var(--dx-text-2);
   overflow: hidden;

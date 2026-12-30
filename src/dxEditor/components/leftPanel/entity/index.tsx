@@ -94,7 +94,7 @@ const EntityList: React.FC<Props> = ({ editor, inspection, onManage, onLocate })
                   </div>
                   {entity.location && <span className="dx-library-entity-meta" title={entity.location}>{entity.location}</span>}
                   <div className="dx-library-entity-sub">
-                    <span className="dx-library-entity-meta" title={meta || '未分类'}>
+                    <span className="dx-library-entity-meta" title={`${meta || '设备'} · ${pointCount}点`}>
                       {meta || '设备'} · {pointCount}点
                     </span>
                     {linked ? (

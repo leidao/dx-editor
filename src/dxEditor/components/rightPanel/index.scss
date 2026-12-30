@@ -170,11 +170,12 @@
     min-height: 0;
     overflow: auto;
     scrollbar-width: thin;
+    scrollbar-gutter: stable;
     overscroll-behavior: contain;
   }
 
   .dx-property-section {
-    padding: 10px 12px;
+    padding: 10px 14px 10px 12px;
     border-bottom: 1px solid var(--dx-border);
 
     &:last-child {
@@ -286,6 +287,9 @@
 
       small {
         max-width: 104px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       em {

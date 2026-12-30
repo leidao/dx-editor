@@ -134,6 +134,7 @@
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-width: thin;
+    scrollbar-gutter: stable;
   }
 
   &-bay {
@@ -184,7 +185,7 @@
 
   &-section {
     border-bottom: 1px solid var(--dx-border);
-    padding: var(--dx-space-2);
+    padding: var(--dx-space-2) 12px var(--dx-space-2) 10px;
 
     &:last-child {
       border-bottom: none;
@@ -588,7 +589,7 @@
   }
 
   &-entity-row {
-    padding: var(--dx-space-2);
+    padding: var(--dx-space-2) 12px var(--dx-space-2) 10px;
     border-bottom: 1px solid var(--dx-border);
     transition: background-color var(--dx-transition-fast);
 

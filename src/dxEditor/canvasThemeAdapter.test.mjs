@@ -283,3 +283,34 @@ test('disabling follow-theme passes 100% of backgrounds, colors, SVGs and canvas
   // 确保全局工作台主题切回默认 light
   themeMod.setWorkbenchTheme('light')
 })
+
+test('static trend blueprint placeholder draws celadon border, dashed reference grid and baseline waveform', () => {
+  const { resolveCanvasThemeProfile, paintTrendBlueprintPlaceholder } = adapter
+  for (const mode of ['light', 'dark']) {
+    const profile = resolveCanvasThemeProfile('#0C1D31', mode, true)
+    const calls = []
+    const ctx = {
+      strokeStyle: '',
+      fillStyle: '',
+      lineWidth: 1,
+      save() { calls.push('save') },
+      restore() { calls.push('restore') },
+      setLineDash(d) { calls.push(['dash', d.length]) },
+      strokeRect(x, y, w, h) { calls.push(['strokeRect', this.strokeStyle, w, h]) },
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      closePath() {},
+      stroke() { calls.push(['stroke', this.strokeStyle, this.lineWidth]) },
+      fill() { calls.push(['fill']) },
+      arc() { calls.push(['arc']) },
+      createLinearGradient() {
+        return { addColorStop() {} }
+      }
+    }
+    paintTrendBlueprintPlaceholder(ctx, 324, 90, profile, { hasOwnBorder: false, rawAccent: '#64EDC6' })
+    assert.ok(calls.some(c => Array.isArray(c) && c[0] === 'strokeRect' && c[2] === 323 && c[3] === 89))
+    assert.ok(calls.some(c => Array.isArray(c) && c[0] === 'dash' && c[1] === 2))
+    assert.ok(calls.some(c => Array.isArray(c) && c[0] === 'arc'))
+  }
+})

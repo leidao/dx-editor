@@ -45,7 +45,7 @@ export function isHeatStation(project: Project): boolean {
 
 export function heatStationProject(): Project {
   const project = emptyProject('长洲智慧换热站 · 2D / 2.5D 远程工艺组态')
-  project.background = '#070C14'
+  project.background = '#0E1716'
   project.description =
     '融合换热站远程监控大屏与透明视窗动态波浪液位罐工艺组态，支持画布直点启停 4 台水泵、手自动切换、实时趋势报表与 2D / 2.5D 视角一键无缝切换。'
   project.sources[0] = {

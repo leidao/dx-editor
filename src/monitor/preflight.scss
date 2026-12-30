@@ -83,7 +83,15 @@
     display: flex;
     align-items: baseline;
     gap: var(--dx-space-2);
+    min-width: 0;
     color: var(--dx-text);
+
+    strong {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 
   .dx-check-target {

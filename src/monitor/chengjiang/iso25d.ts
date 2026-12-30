@@ -16,26 +16,26 @@ const CJ_ISO_STAGE_25D = svgUri(`
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1436 836" fill="none">
   <defs>
     <linearGradient id="cjDeck" x1="0.15" y1="0.08" x2="0.85" y2="0.92">
-      <stop offset="0" stop-color="#152640"/>
-      <stop offset="0.52" stop-color="#0F1C31"/>
-      <stop offset="1" stop-color="#0A1322"/>
+      <stop offset="0" stop-color="#172B29"/>
+      <stop offset="0.52" stop-color="#11201E"/>
+      <stop offset="1" stop-color="#0C1615"/>
     </linearGradient>
     <radialGradient id="cjGlow" cx="0.5" cy="0.46" r="0.54">
-      <stop offset="0" stop-color="#224D80" stop-opacity="0.24"/>
-      <stop offset="1" stop-color="#060B13" stop-opacity="0"/>
+      <stop offset="0" stop-color="#23524C" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#0A1413" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect x="0.5" y="0.5" width="1435" height="835" fill="#060B13" stroke="#182F4C" stroke-width="1.2"/>
+  <rect x="0.5" y="0.5" width="1435" height="835" fill="#0B1312" stroke="#1F3835" stroke-width="1.2"/>
   <rect x="1" y="1" width="1434" height="834" fill="url(#cjGlow)"/>
-  <polygon points="724,54 1418,406 716,822 18,460" fill="#010308" fill-opacity="0.44"/>
-  <polygon points="724,42 1408,394 716,808 28,448" fill="#02050C" fill-opacity="0.72"/>
-  <polygon points="34,410 716,768 716,798 34,440" fill="#0D182C" stroke="#1E3B5E" stroke-width="1"/>
-  <polygon points="716,768 1398,368 1398,398 716,798" fill="#070E1A" stroke="#132742" stroke-width="1"/>
+  <polygon points="724,54 1418,406 716,822 18,460" fill="#020505" fill-opacity="0.44"/>
+  <polygon points="724,42 1408,394 716,808 28,448" fill="#030808" fill-opacity="0.72"/>
+  <polygon points="34,410 716,768 716,798 34,440" fill="#11201E" stroke="#23403C" stroke-width="1"/>
+  <polygon points="716,768 1398,368 1398,398 716,798" fill="#0A1413" stroke="#182D2B" stroke-width="1"/>
   <line x1="46" y1="427" x2="706" y2="774" stroke="#38BDF8" stroke-opacity="0.34" stroke-width="2"/>
   <line x1="726" y1="774" x2="1386" y2="387" stroke="#38BDF8" stroke-opacity="0.16" stroke-width="1.6"/>
-  <polygon points="724,22 1398,368 716,768 34,410" fill="url(#cjDeck)" stroke="#2B4E78" stroke-width="1.4"/>
-  <polyline points="34,410 724,22 1398,368" stroke="#D2ECFF" stroke-opacity="0.24" stroke-width="1.3"/>
-  <g stroke="#8FB8E8" stroke-opacity="0.07" stroke-width="1">
+  <polygon points="724,22 1398,368 716,768 34,410" fill="url(#cjDeck)" stroke="#2B524D" stroke-width="1.4"/>
+  <polyline points="34,410 724,22 1398,368" stroke="#D4EFE9" stroke-opacity="0.24" stroke-width="1.3"/>
+  <g stroke="#8EB8AE" stroke-opacity="0.075" stroke-width="1">
     <line x1="609" y1="86" x2="1283" y2="435"/><line x1="494" y1="151" x2="1168" y2="502"/>
     <line x1="379" y1="215" x2="1053" y2="568"/><line x1="264" y1="280" x2="938" y2="635"/>
     <line x1="149" y1="345" x2="823" y2="701"/>
@@ -211,18 +211,18 @@ const FONT = '"Inter", "PingFang SC", "Microsoft YaHei", sans-serif'
 const NUM_FONT = '"JetBrains Mono", "SF Mono", "DIN Alternate", "Inter", monospace'
 
 const C = {
-  stageBg: '#070C14',
-  panelBg: '#0B1424',
-  panelPlot: '#07101D',
-  border: '#1C3452',
-  borderSubtle: '#152840',
-  text: '#E6F0FA',
-  muted: '#7F97B5',
+  stageBg: '#0E1716',
+  panelBg: '#152523',
+  panelPlot: '#0B1312',
+  border: '#233D3A',
+  borderSubtle: '#1A2F2C',
+  text: '#EFECE4',
+  muted: '#8BA8A2',
   kv110: '#E07A48',
   kv35: '#EAB308',
   kv10: '#38BDF8',
   green: '#34D399',
-  off: '#27364B'
+  off: '#263836'
 }
 
 type Align = 'left' | 'center' | 'right'
@@ -493,7 +493,7 @@ export function chengjiang25DDrawing(baseProject?: Project): Drawing {
         [cardX, cardY],
         w,
         cardH,
-        { fillStyle: '#091322', strokeStyle: '#24466E', lineWidth: 1.1 },
+        { fillStyle: '#12201E', strokeStyle: '#2A4F4A', lineWidth: 1.1 },
         { entityId: firstPt.entityId },
         true
       ),
@@ -513,7 +513,7 @@ export function chengjiang25DDrawing(baseProject?: Project): Drawing {
   children.push(
     mkRect('cj-25d-stage-bg', '澄江2.5D大屏底板', [12, 12], 1896, 1056, {
       fillStyle: C.stageBg,
-      strokeStyle: '#172C47',
+      strokeStyle: '#1E3633',
       lineWidth: 1.6
     }),
     mkImg('cj-25d-crown', '大屏冠冕', SCADA_HEADER_CROWN, [28, 18], [1864, 58], 'station', [], false),
@@ -563,7 +563,7 @@ export function chengjiang25DDrawing(baseProject?: Project): Drawing {
   for (const st of summaryTiles) {
     children.push(
       mkRect(`cj-tile-${st.id}`, st.label, [st.x, st.y], 180, 70, {
-        fillStyle: '#081221',
+        fillStyle: '#0E1918',
         strokeStyle: C.borderSubtle,
         lineWidth: 1
       }),
@@ -587,7 +587,7 @@ export function chengjiang25DDrawing(baseProject?: Project): Drawing {
         [48, by],
         372,
         116,
-        { fillStyle: '#081221', strokeStyle: C.borderSubtle, lineWidth: 1 },
+        { fillStyle: '#0E1918', strokeStyle: C.borderSubtle, lineWidth: 1 },
         { entityId: tid },
         true
       ),
@@ -600,12 +600,12 @@ export function chengjiang25DDrawing(baseProject?: Project): Drawing {
         [62, by + 44],
         344,
         10,
-        { fillStyle: '#112238' },
+        { fillStyle: '#182D2A' },
         {
           entityId: tid,
           widget: 'bar',
           bindings: [
-            createBinding(`${tid}-load`, 'bar', { activeColor: C.green, inactiveColor: '#112238' }),
+            createBinding(`${tid}-load`, 'bar', { activeColor: C.green, inactiveColor: '#182D2A' }),
             createBinding(`${tid}-load`, 'color', { when: 'alarm', activeColor: '#FB7185', inactiveColor: C.green })
           ]
         },
@@ -764,11 +764,11 @@ export function chengjiang25DDrawing(baseProject?: Project): Drawing {
           [bx + 18, by + 56],
           30,
           7,
-          { fillStyle: '#09192C', strokeStyle: '#38BDF8', lineWidth: 0.8 },
+          { fillStyle: '#102321', strokeStyle: '#38BDF8', lineWidth: 0.8 },
           {
             entityId: f.id,
             widget: 'bar',
-            bindings: [createBinding(`${f.id}-soc`, 'bar', { activeColor: C.green, inactiveColor: '#09192C' })]
+            bindings: [createBinding(`${f.id}-soc`, 'bar', { activeColor: C.green, inactiveColor: '#102321' })]
           },
           true
         )

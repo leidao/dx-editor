@@ -6,11 +6,11 @@ import { ImportDiagnosticsList } from '../ImportErrorPanel'
 import { stationExample } from '../example'
 import { GITHUB_REPO_URL, type Drawing } from '../model'
 import Preview from '../preview'
-import stationDiagram from './station.svg'
-import renewableDiagram from './renewable.svg'
-import chengjiangDiagram from './chengjiang.svg'
-import nodemapDiagram from './nodemap.svg'
-import heatstationDiagram from './heatstation.svg'
+import StationDiagram from './station.svg?react'
+import RenewableDiagram from './renewable.svg?react'
+import ChengjiangDiagram from './chengjiang.svg?react'
+import NodemapDiagram from './nodemap.svg?react'
+import HeatstationDiagram from './heatstation.svg?react'
 import './viewer.scss'
 
 export default function Viewer() {
@@ -167,7 +167,13 @@ export default function Viewer() {
             </button>
           </section>
           <section className="dx-viewer-example">
-            <img className="is-panorama-dark" alt="澄江枢纽站 110、35、10 kV 全站主变与十六路进出线全貌图" src={chengjiangDiagram} width={320} height={164} />
+            <ChengjiangDiagram
+              className="dx-viewer-cover is-panorama-dark"
+              role="img"
+              aria-label="澄江枢纽站 110、35、10 kV 全站主变与十六路进出线全貌图"
+              preserveAspectRatio="xMidYMid meet"
+              focusable="false"
+            />
             <div>
               <h2>澄江枢纽站 <span>7 工况 · 2D / 2.5D</span></h2>
               <p>110 / 35 / 10 kV · 转供故障与立体变电站</p>
@@ -177,7 +183,13 @@ export default function Viewer() {
             </div>
           </section>
           <section className="dx-viewer-example">
-            <img className="is-panorama-light" alt="东港配电室双主变、分段母联与四路 10kV 馈线完整全貌图" src={stationDiagram} width={320} height={164} />
+            <StationDiagram
+              className="dx-viewer-cover is-panorama-light"
+              role="img"
+              aria-label="东港配电室双主变、分段母联与四路 10kV 馈线完整全貌图"
+              preserveAspectRatio="xMidYMid meet"
+              focusable="false"
+            />
             <div>
               <h2>东港配电室 <span>本地模拟</span></h2>
               <p>10 kV · 双进线、母联与四路馈线</p>
@@ -188,7 +200,13 @@ export default function Viewer() {
             </div>
           </section>
           <section className="dx-viewer-example">
-            <img className="is-panorama-light" alt="云岚光储充站公共并网点与光伏、风电、储能、超充四支路完整全貌图" src={renewableDiagram} width={320} height={164} />
+            <RenewableDiagram
+              className="dx-viewer-cover is-panorama-light"
+              role="img"
+              aria-label="云岚光储充站公共并网点与光伏、风电、储能、超充四支路完整全貌图"
+              preserveAspectRatio="xMidYMid meet"
+              focusable="false"
+            />
             <div>
               <h2>云岚光储充站 <span>本地模拟</span></h2>
               <p>0.4 kV · 双向功率与开关分合</p>
@@ -198,12 +216,12 @@ export default function Viewer() {
             </div>
           </section>
           <section className="dx-viewer-example">
-            <img
-              className="is-nodemap-cover"
-              alt="跨江特高压交直流、燃机电源与多电压等级完整节点地图"
-              src={nodemapDiagram}
-              width={320}
-              height={164}
+            <NodemapDiagram
+              className="dx-viewer-cover is-nodemap-cover"
+              role="img"
+              aria-label="跨江特高压交直流、燃机电源与多电压等级完整节点地图"
+              preserveAspectRatio="xMidYMid meet"
+              focusable="false"
             />
             <div>
               <h2>长洲主网节点地图 <span>6 工况 · 2D / 2.5D</span></h2>
@@ -214,12 +232,12 @@ export default function Viewer() {
             </div>
           </section>
           <section className="dx-viewer-example">
-            <img
-              className="is-scada-cover"
-              alt="双线板式换热器、四泵直点控制与透明视窗动态波浪液位组态大屏"
-              src={heatstationDiagram}
-              width={320}
-              height={164}
+            <HeatstationDiagram
+              className="dx-viewer-cover is-scada-cover"
+              role="img"
+              aria-label="双线板式换热器、四泵直点控制与透明视窗动态波浪液位组态大屏"
+              preserveAspectRatio="xMidYMid meet"
+              focusable="false"
             />
             <div>
               <h2>长洲智慧换热站 <span>2D / 2.5D</span></h2>

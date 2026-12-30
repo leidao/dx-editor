@@ -772,9 +772,9 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
               <thead>
                 <tr>
                   <th>测点名称 / 字段路径</th>
-                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-108">所属设备</th>
+                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-120">所属设备</th>
                   <th className="dx-data-manager__col-optional dx-data-manager__col-w-124">数据源</th>
-                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-112">类型 / 范围</th>
+                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-132">类型 / 范围</th>
                   <th className="dx-data-manager__col-actions dx-data-manager__col-actions--points">操作</th>
                 </tr>
               </thead>
@@ -788,10 +788,11 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                   const depReason = getDependencyReason(point.id)
                   const isSelected = mode === 'edit' && selectedId === point.id
 
+                  const fmtLimit = (val: number) => String(Number(val.toPrecision(12)))
                   const rangeText =
                     point.type === 'number'
-                      ? `${point.low !== undefined ? point.low : '−∞'} ~ ${
-                          point.high !== undefined ? point.high : '+∞'
+                      ? `${point.low !== undefined ? fmtLimit(point.low) : '−∞'} ~ ${
+                          point.high !== undefined ? fmtLimit(point.high) : '+∞'
                         }${point.unit ? ` ${point.unit}` : ''}`
                       : point.type === 'boolean'
                       ? `${point.trueText} / ${point.falseText}`
@@ -820,7 +821,10 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                         {labels.size > 1 && <div className="dx-data-manager__compact-source" title={sourceLabel}>{summary}</div>}
                       </td>
                       <td className="dx-data-manager__col-optional">
-                        <div className="dx-data-manager__cell-primary dx-data-manager__mono" title={ent?.name}>
+                        <div
+                          className="dx-data-manager__cell-primary dx-data-manager__mono"
+                          title={ent ? `${ent.code} · ${ent.name}` : '未知设备'}
+                        >
                           {ent?.code ?? '未知设备'}
                         </div>
                         {ent?.name && (
@@ -843,9 +847,11 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                       </td>
                       <td className="dx-data-manager__col-optional">
                         <div className="dx-data-manager__badge-group">
-                          <span className="dx-data-manager__badge">{TYPE_LABELS[point.type]}</span>
+                          <span className="dx-data-manager__badge" title={TYPE_LABELS[point.type]}>
+                            {TYPE_LABELS[point.type]}
+                          </span>
                           {point.type === 'number' && point.unit && (
-                            <span className="dx-data-manager__mono dx-data-manager__unit-text">
+                            <span className="dx-data-manager__mono dx-data-manager__unit-text" title={point.unit}>
                               {point.unit}
                             </span>
                           )}
@@ -956,7 +962,9 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
               </button>
             )}
             {isDirty && (
-              <span className="dx-data-manager__badge dx-data-manager__badge--orange">未保存</span>
+              <span className="dx-data-manager__badge dx-data-manager__badge--orange" title="当前存在未保存修改">
+                未保存
+              </span>
             )}
           </div>
           {mode === 'edit' && selectedPoint && (

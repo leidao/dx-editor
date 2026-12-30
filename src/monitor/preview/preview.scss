@@ -312,6 +312,22 @@
   position: relative;
   display: flex;
   flex-direction: column;
+
+  /* 白日宣纸主题下展示 2.5D 暗色立体舞台时，以宣纸衬边 + 深黛细画框优雅过渡 */
+  &.is-light-framed-dark {
+    background-color: var(--dx-bg-canvas);
+
+    .dx-run-stage {
+      margin: 8px 10px 6px;
+      background-color: #0E1716;
+      border-radius: var(--dx-radius-lg);
+      border: 1px solid rgba(27, 46, 44, 0.34);
+      box-shadow:
+        inset 0 0 0 1px rgba(142, 184, 174, 0.2),
+        0 4px 16px rgba(22, 36, 35, 0.1);
+      overflow: hidden;
+    }
+  }
 }
 
 .dx-run-stage {

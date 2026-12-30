@@ -62,13 +62,13 @@ export default function GridEntityCard({
           )}
           <div className="dx-grid-endpoint-btns">
             {startNodeId && (
-              <button type="button" onClick={() => onFlyToEntity(startNodeId)}>
-                <AimOutlined aria-hidden /> 飞往首端：{edge.fromLabel}
+              <button type="button" title={`飞往首端：${edge.fromLabel}`} onClick={() => onFlyToEntity(startNodeId)}>
+                <AimOutlined aria-hidden /> <span>飞往首端：{edge.fromLabel}</span>
               </button>
             )}
             {endNodeId && endNodeId !== startNodeId && (
-              <button type="button" onClick={() => onFlyToEntity(endNodeId)}>
-                <AimOutlined aria-hidden /> 飞往末端：{edge.toLabel}
+              <button type="button" title={`飞往末端：${edge.toLabel}`} onClick={() => onFlyToEntity(endNodeId)}>
+                <AimOutlined aria-hidden /> <span>飞往末端：{edge.toLabel}</span>
               </button>
             )}
           </div>
@@ -141,10 +141,10 @@ export default function GridEntityCard({
             <div className="dx-grid-section-title">在册机组 / 主设备 ({node.units.length})</div>
             <div className="dx-grid-unit-chips">
               {node.units.map(unit => (
-                <span key={unit} className="dx-grid-unit-chip">{unit}</span>
+                <span key={unit} className="dx-grid-unit-chip" title={unit}>{unit}</span>
               ))}
               {node.maintenanceTags.map(tag => (
-                <span key={tag} className="dx-grid-unit-chip is-maint">检修 · {tag}</span>
+                <span key={tag} className="dx-grid-unit-chip is-maint" title={`检修 · ${tag}`}>检修 · {tag}</span>
               ))}
             </div>
           </div>
@@ -178,7 +178,7 @@ export default function GridEntityCard({
                       title={`飞往线路：${conn.edgeName}`}
                       onClick={() => onFlyToEntity(conn.edgeId)}
                     >
-                      <b>{conn.edgeName}</b>
+                      <b title={conn.edgeName}>{conn.edgeName}</b>
                       <small>{conn.voltageLabel}</small>
                     </button>
                     <span className="dx-grid-peer-mw">

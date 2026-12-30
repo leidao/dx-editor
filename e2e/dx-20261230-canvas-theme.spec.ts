@@ -191,3 +191,200 @@ test('DX-20261230-THEME: 白日宣纸青绿与黑夜深黛玄墨非破坏性适�
   await blank(page)
   expectRgbNear(await readStageBg(), [243, 239, 230], 2)
 })
+
+async function assertZeroHardClipWithoutEllipsis(page: Page, contextLabel: string) {
+  const violations = await page.evaluate(() => {
+    const out: string[] = []
+    const isVisible = (el: Element): el is HTMLElement => {
+      if (!(el instanceof HTMLElement)) return false
+      if (el.hidden || el.closest('[hidden]')) return false
+      const cs = getComputedStyle(el)
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false
+      if (el.classList.contains('ant-select-selection-search-mirror')) return false
+      const r = el.getBoundingClientRect()
+      return r.width > 0.5 && r.height > 0.5
+    }
+    for (const el of Array.from(document.querySelectorAll('*'))) {
+      if (!isVisible(el)) continue
+      if (['SCRIPT', 'STYLE', 'SVG', 'PATH', 'CANVAS', 'INPUT', 'TEXTAREA'].includes(el.tagName)) continue
+      const cs = getComputedStyle(el)
+      const clipsX = cs.overflowX === 'hidden' || cs.overflowX === 'clip'
+      const scrollableX = cs.overflowX === 'auto' || cs.overflowX === 'scroll'
+      if (!clipsX || scrollableX || el.scrollWidth <= el.clientWidth + 1) continue
+      const hasOverflowChild = Array.from(el.children).some(
+        c => c instanceof HTMLElement && c.scrollWidth > c.clientWidth + 1
+      )
+      if (hasOverflowChild || el.children.length > 3) continue
+      const text = (el.textContent || '').trim().replace(/\s+/g, ' ')
+      if (!text) continue
+      if (cs.textOverflow !== 'ellipsis') {
+        out.push(`NO_ELLIPSIS:${el.tagName}.${el.className}:${text.slice(0, 40)}`)
+      } else if (!el.closest('[title]')) {
+        out.push(`MISSING_TITLE:${el.tagName}.${el.className}:${text.slice(0, 40)}`)
+      }
+    }
+    return out
+  })
+  expect(violations, `${contextLabel} should have 0 hard-clipped elements or missing titles`).toEqual([])
+}
+
+test('DX-20261230-UI-SWEEP: 数据管理台 110/35/10 kV 完整无截断、顶栏省略号与右侧留白合规，且全站 1440/1280 扫描 0 硬裁切', async ({
+  page
+}) => {
+  for (const vp of [
+    { width: 1440, height: 900 },
+    { width: 1366, height: 768 },
+    { width: 1280, height: 800 }
+  ]) {
+    await page.setViewportSize(vp)
+    await openEditor(page)
+    await assertZeroHardClipWithoutEllipsis(page, `editor@${vp.width}x${vp.height}`)
+
+    // 验证左侧图元库截断图元名具备完整原生 title
+    const symbolLabel = page.locator('.dx-library-symbol-label', { hasText: '双绕组变压器' }).first()
+    await expect(symbolLabel).toHaveAttribute('title', '双绕组变压器')
+
+    // 验证底部三浮岛零重叠
+    const hudOverlap = await page.evaluate(() => {
+      const a = document.querySelector('.dx-status-capsule')!.getBoundingClientRect()
+      const b = document.querySelector('.dx-floating-dock')!.getBoundingClientRect()
+      const c = document.querySelector('.dx-zoom-capsule')!.getBoundingClientRect()
+      const ov = (r1: DOMRect, r2: DOMRect) =>
+        Math.max(0, Math.min(r1.right, r2.right) - Math.max(r1.left, r2.left)) > 1 &&
+        Math.max(0, Math.min(r1.bottom, r2.bottom) - Math.max(r1.top, r2.top)) > 1
+      return ov(a, b) || ov(b, c) || ov(a, c)
+    })
+    expect(hudOverlap, `HUD capsules should not overlap at ${vp.width}x${vp.height}`).toBe(false)
+
+    // 打开工程数据管理台，核查 3 处必修项 + 3 页签全量 DOM 零硬裁切
+    await page.getByRole('button', { name: '数据台账 · 数据管理' }).click()
+    const dm = page.getByRole('dialog', { name: '工程数据管理' })
+    await expect(dm).toBeVisible()
+
+    // 1) 顶栏工程名胶囊：块级容器使 text-overflow: ellipsis 真正生效且带完整 title
+    const metaMetrics = await dm.locator('.dx-data-manager__project-meta').evaluate(el => {
+      const cs = getComputedStyle(el)
+      return {
+        display: cs.display,
+        textOverflow: cs.textOverflow,
+        overflowX: cs.overflowX,
+        title: el.getAttribute('title')
+      }
+    })
+    expect(metaMetrics.display).toBe('block')
+    expect(metaMetrics.textOverflow).toBe('ellipsis')
+    expect(metaMetrics.overflowX).toBe('hidden')
+    expect(metaMetrics.title).toContain('澄江枢纽站 · 110 / 35 / 10 kV 一次接线图')
+
+    // 2) 设备台账 CJ / T1 / T2 行「110 / 35 / 10 kV」完整显示无硬裁，且所有徽标均带 title
+    const voltageChecks = await dm.evaluate(root => {
+      const targetCodes = new Set(['CJ', 'T1', 'T2'])
+      const results: Array<{ code: string; text: string; sw: number; cw: number; clipped: boolean; title: string | null }> = []
+      for (const tr of Array.from(root.querySelectorAll('.dx-data-manager__table tbody tr'))) {
+        const code = tr.querySelector('td:nth-child(1)')?.textContent?.trim() || ''
+        if (!targetCodes.has(code)) continue
+        const td = tr.querySelector('td:nth-child(3)')!
+        const tdRect = td.getBoundingClientRect()
+        const vBadge = Array.from(td.querySelectorAll('.dx-data-manager__badge')).find(b =>
+          (b.textContent || '').includes('110 / 35 / 10 kV')
+        ) as HTMLElement | undefined
+        if (vBadge) {
+          const bRect = vBadge.getBoundingClientRect()
+          results.push({
+            code,
+            text: (vBadge.textContent || '').trim(),
+            sw: vBadge.scrollWidth,
+            cw: vBadge.clientWidth,
+            clipped: vBadge.scrollWidth > vBadge.clientWidth + 1 || bRect.right > tdRect.right - 2,
+            title: vBadge.getAttribute('title')
+          })
+        }
+      }
+      return results
+    })
+    expect(voltageChecks).toHaveLength(3)
+    for (const row of voltageChecks) {
+      expect(row.text).toBe('110 / 35 / 10 kV')
+      expect(row.clipped, `${row.code} at ${vp.width} should not clip 110 / 35 / 10 kV`).toBe(false)
+      expect(row.title).toBe('110 / 35 / 10 kV')
+    }
+
+    // 3) 右侧编辑头顶部主键（station）与右边缘保持充足呼吸空间（>= 18px）
+    const rightGap = await dm.evaluate(root => {
+      const pane = root.querySelector('.dx-data-manager__editor-pane')!.getBoundingClientRect()
+      const idEl = root.querySelector('.dx-data-manager__editor-id')!.getBoundingClientRect()
+      return pane.right - idEl.right
+    })
+    expect(rightGap).toBeGreaterThanOrEqual(18)
+
+    await assertZeroHardClipWithoutEllipsis(page, `manager-entities@${vp.width}x${vp.height}`)
+
+    // 测点点表与数据源页签零浮点长尾且零无省略号硬裁切
+    await dm.getByRole('tab', { name: /测点点表/ }).click()
+    await assertZeroHardClipWithoutEllipsis(page, `manager-points@${vp.width}x${vp.height}`)
+    const tableText = await dm.locator('.dx-data-manager__table').innerText()
+    expect(tableText).not.toContain('0000000')
+
+    await dm.getByRole('tab', { name: /数据源/ }).click()
+    await assertZeroHardClipWithoutEllipsis(page, `manager-sources@${vp.width}x${vp.height}`)
+    await dm.getByRole('button', { name: '关闭工程数据管理' }).click()
+  }
+})
+
+test('DX-20261230-VIEWER-25D: 查看器 6 张封面随亮暗双主题实时切换配色，2.5D 变电站深黛玄墨底色融合且宣纸态带细边画框', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('./?mode=viewer')
+  await expect(page.getByRole('heading', { name: '选择运行工程' })).toBeVisible()
+
+  const readViewerCoverPalette = () =>
+    page.evaluate(() => {
+      const covers = Array.from(document.querySelectorAll('.dx-viewer-example svg.dx-viewer-cover'))
+      const bgFills = covers.map(svg => {
+        const firstRect = svg.querySelector('rect')
+        return firstRect ? getComputedStyle(firstRect).fill : ''
+      })
+      const dropBg = getComputedStyle(document.querySelector('.dx-viewer-drop')!).backgroundColor
+      const coverVar = getComputedStyle(document.querySelector('.dx-viewer')!).getPropertyValue('--dx-cover-bg').trim()
+      return { count: covers.length, bgFills, dropBg, coverVar }
+    })
+
+  // 1) 白日「宣纸青绿」态：5 张案例 SVG 封面 + 1 张上传卡统一呈现温润宣纸层次
+  const lightCovers = await readViewerCoverPalette()
+  expect(lightCovers.count).toBe(5)
+  expect(lightCovers.coverVar.toUpperCase()).toBe('#F3EFE6')
+  expectRgbNear(parseRgbString(lightCovers.dropBg), [251, 249, 244], 3)
+  for (let i = 0; i < 4; i++) {
+    expectRgbNear(parseRgbString(lightCovers.bgFills[i]), [243, 239, 230], 3)
+  }
+  await assertZeroHardClipWithoutEllipsis(page, 'viewer-light@1440x900')
+
+  // 2) 黑夜「深黛玄墨」态：封面立即联动切换为深黛青墨 #0E1716 / #152423
+  await page.getByRole('button', { name: '切换暗色主题' }).click()
+  await expect.poll(async () => parseRgbString((await readViewerCoverPalette()).dropBg)[0]).toBeLessThanOrEqual(24)
+  const darkCovers = await readViewerCoverPalette()
+  expect(darkCovers.coverVar.toUpperCase()).toBe('#0E1716')
+  expectRgbNear(parseRgbString(darkCovers.dropBg), [21, 36, 35], 3)
+  for (let i = 0; i < 4; i++) {
+    expectRgbNear(parseRgbString(darkCovers.bgFills[i]), [14, 23, 22], 3)
+  }
+  await assertZeroHardClipWithoutEllipsis(page, 'viewer-dark@1440x900')
+
+  // 3) 进入澄江枢纽站 -> 切换 2.5D 立体变电站：黑夜态下底色为 #0E1716 无框融合，白日宣纸态下呈现精致画框过渡
+  await page.getByRole('button', { name: '运行澄江示例' }).click()
+  const run = page.getByRole('dialog', { name: '运行预览' })
+  await expect(run).toBeVisible()
+  await run.getByRole('button', { name: /2\.5D/ }).click()
+
+  const dark25dMapBg = parseRgbString(await run.locator('.dx-run-map').evaluate(el => getComputedStyle(el).backgroundColor))
+  expectRgbNear(dark25dMapBg, [14, 23, 22], 2)
+  await expect(run.locator('.dx-run-map')).not.toHaveClass(/is-light-framed-dark/)
+
+  await run.getByRole('button', { name: '切换亮色主题' }).click()
+  await expect(run.locator('.dx-run-map')).toHaveClass(/is-light-framed-dark/)
+  const lightFramedOuterBg = parseRgbString(await run.locator('.dx-run-map').evaluate(el => getComputedStyle(el).backgroundColor))
+  const lightFramedStageBg = parseRgbString(await run.locator('.dx-run-stage').evaluate(el => getComputedStyle(el).backgroundColor))
+  expectRgbNear(lightFramedOuterBg, [243, 239, 230], 2)
+  expectRgbNear(lightFramedStageBg, [14, 23, 22], 2)
+})

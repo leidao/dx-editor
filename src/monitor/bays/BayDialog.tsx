@@ -217,8 +217,8 @@ export default function BayDialog({ project, onCancel, onPlace }: {
               >
                 <BaySchematic kind={kind} />
                 <span className="dx-bay-tpl-info">
-                  <strong>{bayTitles[kind]}</strong>
-                  <small>{item.device} · {item.summary}</small>
+                  <strong title={bayTitles[kind]}>{bayTitles[kind]}</strong>
+                  <small title={`${item.device} · ${item.summary}`}>{item.device} · {item.summary}</small>
                 </span>
               </button>
             )

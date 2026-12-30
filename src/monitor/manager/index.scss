@@ -69,6 +69,7 @@
     display: flex;
     align-items: center;
     gap: var(--dx-space-2);
+    flex: 1 1 auto;
     min-width: 0;
   }
 
@@ -102,9 +103,9 @@
   }
 
   &__project-meta {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--dx-space-1);
+    display: block;
+    min-width: 0;
+    flex: 0 1 auto;
     padding: 2px var(--dx-space-2);
     font-size: var(--dx-font-sm);
     line-height: var(--dx-lh-sm);
@@ -112,7 +113,7 @@
     background: var(--dx-bg-surface);
     border: 1px solid var(--dx-border);
     border-radius: var(--dx-radius-sm);
-    max-width: clamp(110px, 15vw, 230px);
+    max-width: clamp(120px, 15vw, 224px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -122,6 +123,7 @@
     display: flex;
     align-items: center;
     gap: 2px;
+    flex-shrink: 0;
     background: var(--dx-bg-control);
     padding: 2px;
     border-radius: var(--dx-radius-md);
@@ -189,6 +191,7 @@
     display: flex;
     align-items: center;
     gap: var(--dx-space-2);
+    flex-shrink: 0;
   }
 
   &__close-btn {
@@ -341,7 +344,7 @@
   }
 
   &__col-code {
-    width: 108px;
+    width: 100px;
   }
 
   &__col-source-name {
@@ -356,6 +359,10 @@
     width: 88px;
   }
 
+  &__col-w-104 {
+    width: 104px;
+  }
+
   &__col-w-108 {
     width: 108px;
   }
@@ -364,12 +371,24 @@
     width: 112px;
   }
 
+  &__col-w-120 {
+    width: 120px;
+  }
+
   &__col-w-122 {
     width: 122px;
   }
 
   &__col-w-124 {
     width: 124px;
+  }
+
+  &__col-w-132 {
+    width: 132px;
+  }
+
+  &__col-w-168 {
+    width: 168px;
   }
 
   &__col-actions {
@@ -401,7 +420,7 @@
     user-select: text;
   }
 
-  &__table &__source-label {
+  &__table &__source-label:not(.dx-data-manager__badge) {
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -597,6 +616,8 @@
     display: flex;
     align-items: center;
     gap: var(--dx-space-1);
+    min-width: 0;
+    max-width: 100%;
 
     &--wrap {
       flex-wrap: wrap;
@@ -604,9 +625,9 @@
   }
 
   &__badge {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--dx-space-1);
+    display: inline-block;
+    vertical-align: middle;
+    max-width: 100%;
     padding: 1px 6px;
     font-size: var(--dx-font-sm);
     line-height: 18px;
@@ -615,7 +636,13 @@
     background: var(--dx-bg-panel);
     color: var(--dx-text-2);
     font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
+
+    .anticon {
+      margin-right: 3px;
+    }
 
     &--clickable {
       cursor: pointer;
@@ -716,7 +743,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--dx-space-2);
-    padding: var(--dx-space-2) var(--dx-space-3);
+    padding: var(--dx-space-2) 20px var(--dx-space-2) var(--dx-space-4);
     min-height: var(--dx-panel-header-h);
     background: var(--dx-bg-panel);
     border-bottom: 1px solid var(--dx-border);
@@ -757,7 +784,8 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: var(--dx-space-3);
+    scrollbar-gutter: stable;
+    padding: var(--dx-space-3) 20px var(--dx-space-4) var(--dx-space-4);
     background: var(--dx-bg-surface);
   }
 
@@ -766,7 +794,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--dx-space-2);
-    padding: var(--dx-space-2) var(--dx-space-3);
+    padding: var(--dx-space-2) 20px var(--dx-space-2) var(--dx-space-4);
     border-top: 1px solid var(--dx-border);
     background: var(--dx-bg-panel);
     flex-shrink: 0;

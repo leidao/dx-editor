@@ -6,11 +6,11 @@ import type { WireConnection } from '@/dxEditor/wireConnections'
 export type Position = [number, number]
 export type Terminal = { at: Position, ref: WireConnection }
 export const ink = '#183452'
-export const muted = '#617895'
+export const muted = '#4B627D'
 export const left = '#1B68D7'
-export const right = '#008879'
+export const right = '#007568'
 export const stopped = '#9DAABD'
-export const open = '#B76822'
+export const open = '#9C5410'
 
 // Keep all XML local. Device names and field values are drawn as text.
 const paths = {

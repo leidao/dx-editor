@@ -482,8 +482,8 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
                 <tr>
                   <th className="dx-data-manager__col-code">设备编码</th>
                   <th>设备名称 / 位置</th>
-                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-112">类型 / 电压</th>
-                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-88">关联统计</th>
+                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-168">类型 / 电压</th>
+                  <th className="dx-data-manager__col-optional dx-data-manager__col-w-104">关联统计</th>
                   <th className="dx-data-manager__col-actions dx-data-manager__col-actions--entities">操作</th>
                 </tr>
               </thead>
@@ -501,7 +501,7 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
                       onClick={() => selectEntity(entity)}
                     >
                       <td>
-                        <span className="dx-data-manager__cell-primary dx-data-manager__mono">
+                        <span className="dx-data-manager__cell-primary dx-data-manager__mono" title={entity.code}>
                           {entity.code}
                         </span>
                       </td>
@@ -518,14 +518,17 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
                       <td className="dx-data-manager__col-optional">
                         <div className="dx-data-manager__badge-group dx-data-manager__badge-group--wrap">
                           {entity.kind ? (
-                            <span className="dx-data-manager__badge">{entity.kind}</span>
+                            <span className="dx-data-manager__badge" title={entity.kind}>{entity.kind}</span>
                           ) : (
-                            <span className="dx-data-manager__badge dx-data-manager__badge--muted">
+                            <span className="dx-data-manager__badge dx-data-manager__badge--muted" title="未分类">
                               未分类
                             </span>
                           )}
                           {entity.voltage && (
-                            <span className="dx-data-manager__badge dx-data-manager__badge--blue dx-data-manager__mono">
+                            <span
+                              className="dx-data-manager__badge dx-data-manager__badge--blue dx-data-manager__mono"
+                              title={entity.voltage}
+                            >
                               {entity.voltage}
                             </span>
                           )}
@@ -538,6 +541,7 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
                               className={`dx-data-manager__badge dx-data-manager__badge--clickable dx-data-manager__mono ${
                                 pts.length > 0 ? 'dx-data-manager__badge--teal' : 'dx-data-manager__badge--muted'
                               }`}
+                              title={`${pts.length} 个测点`}
                               onClick={(e) => {
                                 e.stopPropagation()
                                 onViewEntityPoints(entity.id)
@@ -550,6 +554,7 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
                             className={`dx-data-manager__badge dx-data-manager__mono ${
                               objs.length > 0 ? 'dx-data-manager__badge--blue' : 'dx-data-manager__badge--muted'
                             }`}
+                            title={`已关联 ${objs.length} 个画布图形`}
                           >
                             {objs.length}图
                           </span>
@@ -651,12 +656,17 @@ const EntitiesPanel: React.FC<EntitiesPanelProps> = ({
           <div className="dx-data-manager__editor-title">
             <span>{mode === 'create' ? '新建设备' : '编辑设备'}</span>
             {mode === 'edit' && selectedEntity && (
-              <span className="dx-data-manager__badge dx-data-manager__badge--blue dx-data-manager__mono">
+              <span
+                className="dx-data-manager__badge dx-data-manager__badge--blue dx-data-manager__mono"
+                title={selectedEntity.code}
+              >
                 {selectedEntity.code}
               </span>
             )}
             {isDirty && (
-              <span className="dx-data-manager__badge dx-data-manager__badge--orange">未保存</span>
+              <span className="dx-data-manager__badge dx-data-manager__badge--orange" title="当前存在未保存修改">
+                未保存
+              </span>
             )}
           </div>
           {mode === 'edit' && selectedEntity && (

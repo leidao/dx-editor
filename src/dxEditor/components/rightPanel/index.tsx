@@ -155,10 +155,10 @@ export default function RightPanel(props: ProjectSettingsProps & {
     <header className="dx-inspector-hero" aria-hidden="true">
       <div className="dx-inspector-hero-top">
         <span className="dx-inspector-kicker">{heroKicker}</span>
-        {linkedEntity?.code && <code className="dx-inspector-entity-code">{linkedEntity.code}</code>}
+        {linkedEntity?.code && <code className="dx-inspector-entity-code" title={linkedEntity.code}>{linkedEntity.code}</code>}
       </div>
       <div className="dx-inspector-hero-title" title={heroTitle}>{heroTitle}</div>
-      {heroMeta && <div className="dx-inspector-hero-meta">{heroMeta}</div>}
+      {heroMeta && <div className="dx-inspector-hero-meta" title={heroMeta}>{heroMeta}</div>}
     </header>
     <nav className="dx-inspector-tabs" aria-label="属性面板">
       {labels.map((label, index) => <button key={label} aria-label={label} disabled={index === 1 && selected.length > 1}

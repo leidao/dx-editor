@@ -119,12 +119,18 @@
     font-weight: 600;
     line-height: var(--dx-lh-md);
     color: var(--dx-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   small {
     font-size: var(--dx-font-sm);
     line-height: var(--dx-lh-sm);
     color: var(--dx-text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 

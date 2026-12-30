@@ -1242,6 +1242,20 @@
   }
 }
 
+@container stage (max-width: 860px) {
+  .dx-stage-hud {
+    left: 6px;
+    right: 6px;
+    gap: 5px;
+    grid-template-columns: minmax(0, 1.24fr) auto minmax(0, 0.76fr);
+  }
+
+  .dx-floating-dock .dx-tool-cluster .ant-btn {
+    width: 24px;
+    min-width: 24px;
+  }
+}
+
 @container stage (max-width: 800px) {
   .dx-stage-hud {
     display: grid;

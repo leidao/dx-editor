@@ -109,10 +109,11 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                   key={widget.kind}
                   type="button"
                   className="dx-library-widget-btn"
+                  title={widget.label}
                   onClick={() => onWidget?.(widget.kind)}
                 >
                   <span className="dx-library-widget-icon" aria-hidden="true">{widget.icon}</span>
-                  <span className="dx-library-widget-label">{widget.label}</span>
+                  <span className="dx-library-widget-label" title={widget.label}>{widget.label}</span>
                 </button>
               ))}
             </div>
@@ -132,7 +133,7 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                 <span className="dx-library-group-caret">
                   {isCollapsed ? <RightOutlined /> : <DownOutlined />}
                 </span>
-                <span className="dx-library-group-name">{group.name}</span>
+                <span className="dx-library-group-name" title={group.name}>{group.name}</span>
                 <span className="dx-library-group-count">{group.children.length}</span>
               </button>
               {!isCollapsed && (
@@ -157,7 +158,7 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                           className="dx-library-symbol-icon"
                         />
                       </span>
-                      <span className="dx-library-symbol-label">{img.name}</span>
+                      <span className="dx-library-symbol-label" title={img.name}>{img.name}</span>
                     </button>
                   ))}
                 </div>
