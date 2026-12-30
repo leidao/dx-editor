@@ -11,6 +11,7 @@ import { extractImportDiagnostics, type ImportProblemDetail } from '@/monitor/op
 import { EditorImportErrorCard } from '@/monitor/ImportErrorPanel'
 import { stationExample } from '@/monitor/example'
 import { chengjiangStation } from '@/monitor/chengjiang/drawing'
+import { buildDemoMultiPageDrawing } from '@/monitor/pages'
 
 import 新建 from '@/dxEditor/components/toolbar/icons/新建.svg?react'
 import 打开 from '@/dxEditor/components/toolbar/icons/打开.svg?react'
@@ -117,6 +118,10 @@ export function useFileController() {
       if (!editor || !await editor.documentSession.confirmDiscard()) return
       if (key === 'chengjiang') {
         editor.importJson(chengjiangStation())
+        return
+      }
+      if (key === 'multipageDemo') {
+        editor.importJson(buildDemoMultiPageDrawing())
         return
       }
       if (key === 'nodemapCase') {
@@ -320,6 +325,7 @@ export type FileController = ReturnType<typeof useFileController>
 
 const EXAMPLES = [
   { key: 'chengjiang', label: '澄江枢纽站 · 三电压等级与转供' },
+  { key: 'multipageDemo', label: '东港配电示范 · 多画面下钻（2 页）' },
   { key: 'nodemapCase', label: '长洲主网节点地图 · 燃机 / 换流站 / 六工况潮流' },
   { key: 'heatStation', label: '长洲智慧换热站 · 2D / 2.5D 工艺组态' },
   { key: 'station', label: '东港配电室 · 实时监控' },

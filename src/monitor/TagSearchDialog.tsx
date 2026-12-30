@@ -179,17 +179,21 @@ export default function TagSearchDialog({ open, onClose, entries, mode, resetKey
                 .join(' · ')
               return (
                 <button
-                  key={entry.uuid}
+                  key={entry.pageId ? `${entry.pageId}:${entry.uuid}` : entry.uuid}
                   type="button"
                   role="option"
                   aria-selected={isActive}
                   data-uuid={entry.uuid}
+                  data-page-id={entry.pageId}
                   data-health={entry.health}
                   className={`dx-tag-search-item ${isActive ? 'is-active' : ''}`}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => triggerLocate(entry)}
                 >
                   <div className="dx-tag-search-row-top">
+                    {entry.pageName && (
+                      <span className="dx-tag-search-page" title={entry.pageName}>{entry.pageName}</span>
+                    )}
                     <span className="dx-tag-search-name" title={entry.name}>{entry.name}</span>
                     {entry.entityCode && (
                       <span className="dx-tag-search-code" title={entry.entityId}>{entry.entityCode}</span>

@@ -9,8 +9,9 @@ import {
 import type { IObject } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
 import { EditorEvent } from '@/dxEditor/event'
-import type { Drawing, Project } from '../model'
-import { buildReferenceIndex } from '../references'
+import type { Drawing, DrawingPage, Project } from '../model'
+import { getAllDrawingPages, isMultiPageDrawing } from '../pages'
+import { buildMultiPageReferenceIndex, buildReferenceIndex } from '../references'
 export type { CanvasRef, PointBindingRef, ReferenceIndex } from '../references'
 import { assertBindings, assertProject } from '../validation'
 import EntitiesPanel from './EntitiesPanel'
@@ -34,11 +35,18 @@ export type DataManagerProps = {
 
 export type CommitResult = { ok: true } | { ok: false; error: string }
 
-function readEditorSnapshot(editor: EditorView): { project: Project; children: IObject[] } {
+function readEditorSnapshot(editor: EditorView): {
+  project: Project
+  children: IObject[]
+  pages: DrawingPage[]
+  multiPage: boolean
+} {
   const doc: Drawing = editor.getDocument()
   return {
     project: editor.project ?? doc.project,
     children: doc.children ?? [],
+    pages: getAllDrawingPages(doc),
+    multiPage: isMultiPageDrawing(doc),
   }
 }
 
@@ -127,22 +135,38 @@ const DataManager: React.FC<DataManagerProps> = ({
     syncFromEditor()
     const handleSync = () => syncFromEditor()
     editor.addEventListener(EditorEvent.HISTORY_CHANGE, handleSync)
+    editor.addEventListener(EditorEvent.PAGE_CHANGE, handleSync)
     return () => {
       editor.removeEventListener(EditorEvent.HISTORY_CHANGE, handleSync)
+      editor.removeEventListener(EditorEvent.PAGE_CHANGE, handleSync)
     }
   }, [editor, syncFromEditor])
 
   const refs = useMemo(
-    () => buildReferenceIndex(snapshot.project, snapshot.children),
-    [snapshot.project, snapshot.children]
+    () =>
+      snapshot.multiPage
+        ? buildMultiPageReferenceIndex(snapshot.project, snapshot.pages)
+        : buildReferenceIndex(snapshot.project, snapshot.children),
+    [snapshot.multiPage, snapshot.pages, snapshot.project, snapshot.children]
   )
 
   const commitProject = useCallback(
     (next: Project): CommitResult => {
       try {
         assertProject(next)
-        const latestChildren = editor.getDocument().children ?? []
-        assertBindings(latestChildren, next)
+        const latestDoc = editor.getDocument()
+        const latestPages = getAllDrawingPages(latestDoc)
+        const multi = isMultiPageDrawing(latestDoc)
+        for (const page of latestPages) {
+          try {
+            assertBindings(page.children ?? [], next)
+          } catch (err) {
+            if (multi && err instanceof Error) {
+              throw new Error(`页面「${page.name}」${err.message}`)
+            }
+            throw err
+          }
+        }
         editor.updateProject(next)
         return { ok: true }
       } catch (err) {

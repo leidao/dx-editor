@@ -3,7 +3,7 @@ import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
 import type { Locate } from '@/dxEditor/layerAccess'
 import TagSearchDialog from '@/monitor/TagSearchDialog'
-import { buildDeviceTagIndex, type DeviceTagEntry } from '@/monitor/tagSearch'
+import { buildDrawingDeviceTagIndex, type DeviceTagEntry } from '@/monitor/tagSearch'
 
 const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
   const editor = useContext(EditorContext)
@@ -17,7 +17,7 @@ const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
     const rebuild = () => {
       syncDocKey()
       const doc = editor.getDocument()
-      setEntries(buildDeviceTagIndex(doc.project, doc.children))
+      setEntries(buildDrawingDeviceTagIndex(doc))
     }
     const show = () => {
       rebuild()
@@ -29,12 +29,14 @@ const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
     }
     editor.addEventListener(EditorEvent.FIND, show)
     editor.addEventListener(EditorEvent.HISTORY_CHANGE, update)
+    editor.addEventListener(EditorEvent.PAGE_CHANGE, update)
     editor.addEventListener(EditorEvent.UPDATE, update)
     editor.addEventListener(EditorEvent.ADD, update)
     editor.addEventListener(EditorEvent.REMOVE, update)
     return () => {
       editor.removeEventListener(EditorEvent.FIND, show)
       editor.removeEventListener(EditorEvent.HISTORY_CHANGE, update)
+      editor.removeEventListener(EditorEvent.PAGE_CHANGE, update)
       editor.removeEventListener(EditorEvent.UPDATE, update)
       editor.removeEventListener(EditorEvent.ADD, update)
       editor.removeEventListener(EditorEvent.REMOVE, update)

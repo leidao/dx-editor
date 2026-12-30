@@ -26,8 +26,8 @@ function ReferenceList({ targets, entityId, onLocate }: Pick<ReferencePickerProp
   const filtered = useMemo(() => {
     const term = normalize(query)
     if (!term) return targets
-    return targets.filter(({ name, kind, path, position }) =>
-      normalize(`${path || '画布'} / ${name} · ${kind} · 局部 (${position.join(', ')})`).includes(term)
+    return targets.filter(({ name, kind, path, position, pageName }) =>
+      normalize(`${pageName || ''} ${path || '画布'} / ${name} · ${kind} · 局部 (${position.join(', ')})`).includes(term)
     )
   }, [query, targets])
   const current = Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)))
@@ -45,8 +45,11 @@ function ReferenceList({ targets, entityId, onLocate }: Pick<ReferencePickerProp
     <div className="dx-reference-results" ref={list}>
       {!filtered.length && <p>没有匹配的图形，请尝试其他关键词。</p>}
       {filtered.slice(start, start + PAGE_SIZE).map(target => (
-        <button type="button" key={target.uuid} onClick={() => onLocate(target.uuid)}>
+        <button type="button" key={target.pageId ? `${target.pageId}:${target.uuid}` : target.uuid} onClick={() => onLocate(target.uuid)}>
           <span className="dx-reference-heading">
+            {target.pageName && (
+              <span className="dx-reference-page" title={target.pageName}>{target.pageName}</span>
+            )}
             <span className="dx-reference-kind">{target.kind}</span>
             <strong>{target.name}</strong>
             <span className="dx-reference-action">

@@ -1,13 +1,15 @@
 import { Bounds, Box, Group, Line, type Object2D, type Scene, Vector2 } from '@/dxCanvas'
 import { distancePointToLineSegment } from '@/dxCanvas/objects/ObjectUtils'
-import type { Binding, Drawing } from '../model'
+import type { Binding, Drawing, PageLink } from '../model'
 import { hasInk } from '../ink'
+import { getActiveDrawingPage, getAllDrawingPages, isMultiPageDrawing, readObjectPageLink } from '../pages'
 import { bindingPoints, buildReferenceIndex, type ReferenceIndex } from '../references'
 
 export type PreviewSelection = {
   entityId: string
   pointId?: string
   relatedPoints?: string[]
+  pageLink?: PageLink
 }
 
 export function shown(node: Object2D) {
@@ -66,20 +68,46 @@ export class PreviewTargets {
   private readonly nodes = new Map<string, Object2D>()
   private readonly selections = new Map<Object2D, PreviewSelection>()
   private readonly surfaces: { shape: Object2D, target: Object2D }[] = []
+  readonly pageLinkNodes: Object2D[] = []
 
   constructor(root: Group, drawing: Drawing) {
     this.refs = buildReferenceIndex(drawing.project, drawing.children)
     const owners = new Map(drawing.project.points.map(point => [point.id, point.entityId]))
+    const multi = isMultiPageDrawing(drawing)
+    const validPageIds = multi ? new Set(getAllDrawingPages(drawing).map(page => page.id)) : null
+    const currentPageId = multi ? getActiveDrawingPage(drawing).id : ''
     root.traverse(node => {
       if (node === root) return
       const bindings: Binding[] = node.userData.bindings ?? []
       const primary = bindings.find(b => b.effect === 'value') ?? bindings.find(b => b.effect === 'bar') ??
         bindings.find(b => b.effect === 'color') ?? bindings[0]
       const entityId = node.userData.entityId || (primary && owners.get(primary.pointId))
-      if (entityId) {
-        const relatedPoints = [...new Set(bindings.flatMap(bindingPoints).filter(id => owners.get(id) !== entityId))]
+      const rawLink = multi ? readObjectPageLink(node) : null
+      const directLink =
+        rawLink && validPageIds?.has(rawLink.targetPageId) && rawLink.targetPageId !== currentPageId
+          ? rawLink
+          : undefined
+      if (directLink) {
+        this.pageLinkNodes.push(node)
+      }
+      let effectiveLink = directLink
+      if (multi && !effectiveLink) {
+        for (let anc = node.parent; anc && anc !== root; anc = anc.parent) {
+          const ancLink = this.selections.get(anc)?.pageLink
+          if (ancLink) {
+            effectiveLink = ancLink
+            break
+          }
+        }
+      }
+      if (entityId || effectiveLink) {
+        const relatedPoints = entityId
+          ? [...new Set(bindings.flatMap(bindingPoints).filter(id => owners.get(id) !== entityId))]
+          : []
         this.nodes.set(node.uuid, node)
-        this.selections.set(node, { entityId, pointId: primary?.pointId, relatedPoints })
+        const sel: PreviewSelection = { entityId: entityId || '', pointId: primary?.pointId, relatedPoints }
+        if (effectiveLink) sel.pageLink = effectiveLink
+        this.selections.set(node, sel)
       }
       if (node.tag === 'Group') return
       // Group.isPointInGraph enforces editor locks. In read-only mode test

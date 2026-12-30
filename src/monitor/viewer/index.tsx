@@ -68,16 +68,36 @@ export default function Viewer() {
     }
   }
 
+  async function openMultiPageDemo() {
+    setError(null)
+    setLoading(true)
+    try {
+      const { buildDemoMultiPageDrawing } = await import('../pages')
+      setDrawing(buildDemoMultiPageDrawing())
+    } catch (cause) {
+      const detail = extractImportDiagnostics(cause)
+      setError({ ...detail, summary: '无法打开多页示范工程，' + detail.summary })
+    } finally {
+      setLoading(false)
+    }
+  }
+
   // A single bookmark for the built-in, local-only case. Never read a URL
   // or an arbitrary project name from the fragment.
   useEffect(() => {
     if (window.location.hash === '#chengjiang') void openExample(true)
     else if (window.location.hash === '#nodemap') void openNodeMap()
     else if (window.location.hash === '#heatstation') void openHeatStation()
+    else if (window.location.hash === '#multipage') void openMultiPageDemo()
   }, [])
 
   function back() {
-    if (window.location.hash === '#chengjiang' || window.location.hash === '#nodemap' || window.location.hash === '#heatstation') {
+    if (
+      window.location.hash === '#chengjiang' ||
+      window.location.hash === '#nodemap' ||
+      window.location.hash === '#heatstation' ||
+      window.location.hash === '#multipage'
+    ) {
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
     }
     setDrawing(undefined)
@@ -247,6 +267,16 @@ export default function Viewer() {
               </button>
             </div>
           </section>
+        </div>
+        <div className="dx-viewer-subcases">
+          <div className="dx-viewer-subcase-info">
+            <strong>东港配电示范 · 多画面下钻（2 页）</strong>
+            <span className="dx-viewer-subcase-tag">多页工程 · 下钻聚焦</span>
+            <p>主接线总图下钻至 1 号主变细部子画面，支持返回面包屑与跨页共享实时测点</p>
+          </div>
+          <button type="button" className="dx-viewer-subcase-btn" disabled={loading} onClick={() => void openMultiPageDemo()}>
+            运行多页下钻示范 <ArrowRightOutlined aria-hidden />
+          </button>
         </div>
         {error && (
           <div role="alert" className="dx-viewer-alert">

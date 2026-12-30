@@ -40,6 +40,7 @@ type TelemetryProps = PanelProps & {
   gridRegime?: TideRegimeKey
   onGridRegimeChange?: (next: TideRegimeKey) => void
   onGridFlyTo?: (entityId: string) => void
+  drilldown?: { targetPageName: string; onEnter: () => void }
 }
 
 function Trace({ point, samples }: { point: Point, samples: Sample[] }) {
@@ -222,6 +223,19 @@ export default function Telemetry(props: TelemetryProps) {
           <b>{entity.name}</b><code>{entity.code}</code><AimOutlined />
         </button>
         {selected && <div className="dx-asset-meta">{[entity.kind, entity.voltage, entity.location].filter(Boolean).join(' · ')}</div>}
+        {selected && entity.id === selected && props.drilldown && (
+          <div className="dx-telemetry-drilldown">
+            <button
+              type="button"
+              className="dx-telemetry-drilldown-btn"
+              onClick={props.drilldown.onEnter}
+              title={`进入子画面：${props.drilldown.targetPageName}`}
+            >
+              <span className="dx-telemetry-drilldown-label">进入子画面：{props.drilldown.targetPageName}</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        )}
         {selected && entity.id === selected && props.gridMeta && props.gridRegime && props.onGridFlyTo && (
           <GridEntityCard
             entityId={entity.id}

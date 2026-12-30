@@ -2,6 +2,20 @@
   display: contents;
 }
 
+.dx-data-manager__ref-item-info .dx-data-manager__ref-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+
+  > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 .dx-reference-picker {
   display: flex;
   flex-direction: column;
@@ -71,6 +85,20 @@
       font-size: var(--dx-font-lg);
       line-height: var(--dx-lh-lg);
     }
+  }
+
+  .dx-reference-page {
+    flex: none;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 1px 6px;
+    border-radius: var(--dx-radius-sm);
+    color: var(--dx-text-2);
+    background: var(--dx-bg-panel);
+    border: 1px solid var(--dx-border-strong);
+    font-weight: 500;
   }
 
   .dx-reference-kind {

@@ -1,4 +1,4 @@
-import { Bounds, Box, Group, Img, Line, Rect, Text, Vector2, Object2D, OrbitControler, OrbitEvent, Scene } from '@/dxCanvas'
+import { Bounds, Box, Group, Img, Line, Rect, Text, Vector2, Object2D, OrbitControler, OrbitEvent, Scene, type FitPadding } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
 import {
   MAX_SVG_RASTER_CACHE,
@@ -15,7 +15,8 @@ import {
 import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
 import type { GridLabelLodEntry } from '@/nodemap/dxDrawingCase'
 import type { Grid25DVfxMeta } from '@/nodemap/iso25d'
-import type { Binding, Drawing, RuntimeSnapshot } from '../model'
+import type { Binding, Drawing, PageLink, RuntimeSnapshot } from '../model'
+import { isMultiPageDrawing } from '../pages'
 import { paintFlow } from './flow'
 import { applyFrame, Presentation } from './presentation'
 import { drawBadge } from './readout'
@@ -30,6 +31,7 @@ export type MapLocation = {
 export type HoverPreviewInfo = {
   entityId: string
   pointId?: string
+  pageLink?: PageLink
   objectName: string
   kind: string
   clientX: number
@@ -72,6 +74,7 @@ export class MonitorBoard extends Scene {
   private animate?: number
   private flyFrame?: number
   private pulseUntil = 0
+  private pulseDuration = 1600
   private pulseFrame?: number
   private lastFrame = -Infinity
   private elapsed = 0
@@ -85,6 +88,7 @@ export class MonitorBoard extends Scene {
 
   // 大规模节点地图与全场景视野限位/性能加速状态
   private gridMode = false
+  private multiPageStage = false
   private boundsLimitEnabled = true
   private rawBackground = '#F6F9FD'
   private darkSurface = false
@@ -124,10 +128,12 @@ export class MonitorBoard extends Scene {
     private onHover?: (info?: HoverPreviewInfo) => void,
     private onCoLocated?: (state?: CoLocatedState) => void,
     private onControlAction?: (pointId: string, mode: 'on' | 'off' | 'toggle') => void,
-    initialBoundsLimit = true
+    initialBoundsLimit = true,
+    private onPageLink?: (link: PageLink) => void
   ) {
     super({ container })
     this.boundsLimitEnabled = initialBoundsLimit
+    this.multiPageStage = isMultiPageDrawing(drawing)
     this.rawBackground = drawing.project.background
     this.darkSurface = isDarkHex(drawing.project.background)
     this.controls = new OrbitControler(this, { minZoom: 0.04, maxZoom: 16, zoomSpeed: 3 })
@@ -147,7 +153,7 @@ export class MonitorBoard extends Scene {
     this.refreshContentBounds()
     const reframe = () => {
       this.syncGridCameraLimits()
-      if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.activeFitGraph, this.fitPadding, 2.5)
+      if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.activeFitGraph, this.fitBoxPadding, 2.5)
       else if (this.pinned && this.pointed) {
         const bounds = visibleBounds(this.pointed)
         if (bounds) this.centerOn(bounds)
@@ -260,7 +266,7 @@ export class MonitorBoard extends Scene {
 
     this.refreshContentBounds()
     this.syncGridCameraLimits()
-    if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.activeFitGraph, this.fitPadding, 2.5)
+    if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.activeFitGraph, this.fitBoxPadding, 2.5)
     if (this.boundsLimitEnabled) this.clampGridCamera()
 
     this.syncFlowSuppression()
@@ -272,6 +278,12 @@ export class MonitorBoard extends Scene {
   private get fitPadding(): number {
     const w = this.viewPort.viewportWidth
     return w > 0 && w < 460 ? 16 : 30
+  }
+
+  private get fitBoxPadding(): FitPadding {
+    const base = this.fitPadding
+    if (!this.multiPageStage) return base
+    return { top: base + 34, right: base, bottom: base, left: base }
   }
 
   private get isTinyContentFixture(): boolean {
@@ -982,7 +994,7 @@ export class MonitorBoard extends Scene {
       this.flyBoundsList(fitTargets)
       return
     }
-    this.controls.zoomGraph(fitTargets, this.fitPadding, 2.5)
+    this.controls.zoomGraph(fitTargets, this.fitBoxPadding, 2.5)
     if (this.gridMode) this.updateLabelLod()
     this.render()
   }
@@ -1000,7 +1012,7 @@ export class MonitorBoard extends Scene {
       this.flyBoundsList(nodes)
       return true
     }
-    this.controls.zoomGraph(nodes, this.fitPadding, 2.5)
+    this.controls.zoomGraph(nodes, this.fitBoxPadding, 2.5)
     if (this.gridMode) this.updateLabelLod()
     this.render()
     return true
@@ -1062,7 +1074,9 @@ export class MonitorBoard extends Scene {
 
   private startPulse(durationMs = 1600) {
     this.stopPulse()
-    this.pulseUntil = performance.now() + Math.max(200, durationMs)
+    const dur = Math.max(200, durationMs)
+    this.pulseDuration = dur
+    this.pulseUntil = performance.now() + dur
     const step = () => {
       this.pulseFrame = undefined
       if (!this.pointed || performance.now() >= this.pulseUntil) {
@@ -1099,7 +1113,7 @@ export class MonitorBoard extends Scene {
     this.render()
   }
 
-  focusEntity(entityId: string, pointId?: string, step = 0, minZoom = 0, smooth = false) {
+  focusEntity(entityId: string, pointId?: string, step = 0, minZoom = 0, smooth = false, pulseMs = 0) {
     const { status, nodes, fallback } = this.targets.resolve(entityId, pointId)
     if (!nodes.length) return status
     const previous = this.pointed ? nodes.indexOf(this.pointed) : -1
@@ -1131,7 +1145,7 @@ export class MonitorBoard extends Scene {
       } else {
         desiredZoom = Math.max(this.camera.zoom, minZoom || 0.72)
       }
-      this.startPulse()
+      this.startPulse(pulseMs || 1600)
       this.animateCameraTo(
         desiredZoom,
         bounds.x * desiredZoom - viewportWidth / 2,
@@ -1141,6 +1155,7 @@ export class MonitorBoard extends Scene {
       return 'ready'
     }
 
+    if (pulseMs > 0) this.startPulse(pulseMs)
     if (this.camera.zoom < minZoom) this.controls.zoom(minZoom / this.camera.zoom)
     this.centerOn(bounds)
     return 'ready'
@@ -1285,11 +1300,12 @@ export class MonitorBoard extends Scene {
       this.flushRender()
     }
     if (this.onHover) {
-      if (target && sel?.entityId) {
+      if (target && (sel?.entityId || sel?.pageLink)) {
         const rect = this.container.getBoundingClientRect()
         this.onHover({
           entityId: sel.entityId,
           pointId: sel.pointId,
+          pageLink: sel.pageLink,
           objectName: target.name || kindOf(target),
           kind: kindOf(target),
           clientX: pending.clientX,
@@ -1384,6 +1400,19 @@ export class MonitorBoard extends Scene {
 
       if (this.pointed) {
         const w = this.pointed.userData?.widget
+        const sel = this.targets.selection(this.pointed)!
+        const isSwitchControl =
+          w === 'breaker' || w === 'tie' || w === 'actionOn' || w === 'actionOff' || w === 'actionToggle'
+        if (sel.pageLink && !isSwitchControl && this.onPageLink) {
+          this.pointed = undefined
+          this.hoveredNode = undefined
+          this.hoveredEntityId = ''
+          this.onHover?.(undefined)
+          this.onCoLocated?.(undefined)
+          this.cancelPan()
+          this.onPageLink(sel.pageLink)
+          return
+        }
         if (this.onControlAction && (w === 'actionOn' || w === 'actionOff' || w === 'actionToggle')) {
           const actionRule = ((this.pointed.userData?.bindings ?? []) as Binding[]).find(b => Boolean(b.pointId))
           if (actionRule) {
@@ -1393,7 +1422,6 @@ export class MonitorBoard extends Scene {
             )
           }
         }
-        const sel = this.targets.selection(this.pointed)!
         this.selectEntity(sel)
         if (this.onCoLocated) {
           if (candidates.length > 1) {
@@ -1608,7 +1636,7 @@ export class MonitorBoard extends Scene {
 
     const primaryEid = this.targets.selection(selected)?.entityId ?? ''
     const remaining = this.pulseUntil - performance.now()
-    const pulseProgress = remaining > 0 ? Math.min(1, Math.max(0, 1 - remaining / 1100)) : -1
+    const pulseProgress = remaining > 0 ? Math.min(1, Math.max(0, 1 - remaining / this.pulseDuration)) : -1
     const pulseFade = pulseProgress >= 0 ? 1 - pulseProgress * pulseProgress : 0
     const slateRing = isLight ? '#334155' : '#CBD5E1'
 
@@ -2093,9 +2121,61 @@ export class MonitorBoard extends Scene {
       ctx.restore()
     }
 
-    // 1. 悬停态微反馈
+    const drawDrilldownCornerBadge = (rightX: number, topY: number, emphasized: boolean) => {
+      const size = emphasized ? 16 : 14
+      const bx = rightX - size * 0.55
+      const by = topY - size * 0.45
+      ctx.save()
+      ctx.setLineDash([])
+      ctx.fillStyle = isDark
+        ? emphasized ? '#245850' : 'rgba(25, 58, 53, 0.88)'
+        : emphasized ? '#2C5E58' : 'rgba(44, 94, 88, 0.86)'
+      ctx.strokeStyle = isDark ? 'rgba(142, 212, 196, 0.85)' : 'rgba(251, 249, 244, 0.92)'
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.roundRect(bx, by, size, size, 4)
+      ctx.fill()
+      ctx.stroke()
+
+      const cx = bx + size / 2
+      const cy = by + size / 2
+      const d = size * 0.22
+      ctx.strokeStyle = '#FBF9F4'
+      ctx.lineWidth = 1.35
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.beginPath()
+      ctx.moveTo(cx - d, cy + d)
+      ctx.lineTo(cx + d, cy - d)
+      ctx.moveTo(cx - d * 0.25, cy - d)
+      ctx.lineTo(cx + d, cy - d)
+      ctx.lineTo(cx + d, cy + d * 0.25)
+      ctx.stroke()
+      ctx.restore()
+    }
+
+    // 0. 移动端/触控屏可下钻图元角落轻量 ↗ 提示标
+    const showTouchDrillHint =
+      this.targets.pageLinkNodes.length > 0 &&
+      (this.viewPort.viewportWidth < 768 ||
+        (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches)))
+    if (showTouchDrillHint) {
+      for (const linkNode of this.targets.pageLinkNodes) {
+        if (!shown(linkNode) || linkNode === this.hoveredNode) continue
+        const lb = visibleBounds(linkNode)
+        if (!lb) continue
+        const pMin = this.getPageByWorld(lb.minX, lb.minY)
+        const pw = lb.width * zoom
+        const ph = lb.height * zoom
+        if (pw < 10 && ph < 10) continue
+        drawDrilldownCornerBadge(pMin.x + pw, pMin.y, false)
+      }
+    }
+
+    // 1. 悬停态微反馈（带有效 pageLink 时呈现宋韵青绿微描边高亮）
     const hovered = this.hoveredNode
-    if (hovered && hovered !== this.pointed && shown(hovered)) {
+    const hoverHasPageLink = Boolean(hovered && this.targets.selection(hovered)?.pageLink)
+    if (hovered && (hovered !== this.pointed || hoverHasPageLink) && shown(hovered)) {
       ctx.save()
       ctx.setLineDash([])
       ctx.lineCap = 'round'
@@ -2104,7 +2184,9 @@ export class MonitorBoard extends Scene {
         const pts = this.getLinePagePoints(hovered)
         const basePx = Math.max(1.8, Number(hovered.style.lineWidth ?? 2.4) * zoom)
         const rawStroke = typeof hovered.style.strokeStyle === 'string' ? hovered.style.strokeStyle : '#64748B'
-        ctx.strokeStyle = isDark ? 'rgba(186, 230, 253, 0.38)' : 'rgba(15, 23, 42, 0.18)'
+        ctx.strokeStyle = hoverHasPageLink
+          ? isDark ? 'rgba(126, 200, 183, 0.46)' : 'rgba(44, 94, 88, 0.28)'
+          : isDark ? 'rgba(186, 230, 253, 0.38)' : 'rgba(15, 23, 42, 0.18)'
         ctx.lineWidth = Math.min(14, basePx + 3.2)
         this.strokePagePolyline(ctx, pts)
 
@@ -2121,6 +2203,16 @@ export class MonitorBoard extends Scene {
             const rx = Math.max(18, pw * 0.56)
             const ry = Math.max(10, rx * 0.52)
             drawIsoFootprint(pMin.x + pw / 2, pMin.y + ph - Math.min(14, ph * 0.14), rx, ry, 'hover', -1)
+          } else if (hoverHasPageLink) {
+            const pad = 4
+            ctx.fillStyle = isDark ? 'rgba(126, 200, 183, 0.11)' : 'rgba(44, 94, 88, 0.07)'
+            ctx.strokeStyle = isDark ? 'rgba(126, 200, 183, 0.88)' : 'rgba(44, 94, 88, 0.82)'
+            ctx.lineWidth = 1.65
+            ctx.beginPath()
+            ctx.roundRect(pMin.x - pad, pMin.y - pad, pw + pad * 2, ph + pad * 2, 6)
+            ctx.fill()
+            ctx.stroke()
+            drawDrilldownCornerBadge(pMin.x + pw + pad * 0.5, pMin.y - pad * 0.5, true)
           } else {
             const pad = 3.5
             ctx.strokeStyle = isDark ? 'rgba(148, 197, 245, 0.50)' : 'rgba(71, 85, 105, 0.46)'
@@ -2140,7 +2232,7 @@ export class MonitorBoard extends Scene {
     if (!selected || !target) return
 
     const remaining = this.pulseUntil - performance.now()
-    const pulseProgress = remaining > 0 ? Math.min(1, Math.max(0, 1 - remaining / 1100)) : -1
+    const pulseProgress = remaining > 0 ? Math.min(1, Math.max(0, 1 - remaining / this.pulseDuration)) : -1
     const pulseFade = pulseProgress >= 0 ? 1 - pulseProgress * pulseProgress : 0
     const primaryAccent = isDark ? '#BAE6FD' : '#334155'
     const backingColor = isDark ? 'rgba(4, 10, 20, 0.88)' : 'rgba(255, 255, 255, 0.94)'

@@ -7,7 +7,7 @@ import {
 import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, ExpandOutlined, GithubOutlined, LockOutlined,
+  ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, DownOutlined, ExpandOutlined, GithubOutlined, LockOutlined,
   MinusOutlined, PauseOutlined, PlusOutlined, RightOutlined, LeftOutlined, SearchOutlined, StarFilled, UnlockOutlined
 } from '@ant-design/icons'
 import { App as AntApp } from 'antd'
@@ -23,7 +23,9 @@ import {
 } from '@/nodemap/dxDrawingCase'
 import { buildGridNodeMap25DDrawing } from '@/nodemap/iso25d'
 import type { TideRegimeKey } from '@/nodemap/types'
-import { GITHUB_REPO_URL, type Drawing } from '../model'
+import { GITHUB_REPO_URL, type Drawing, type PageLink } from '../model'
+import { getActiveDrawingPage, getAllDrawingPages, isMultiPageDrawing } from '../pages'
+import { buildMultiPageReferenceIndex } from '../references'
 import { visitObjects } from '../validation'
 import { MonitorRuntime } from '../runtime'
 import { isChengjiang, sampler } from '../chengjiang/plant'
@@ -42,9 +44,23 @@ import { readingLabel } from './readout'
 import { Alarms, Sources } from './Events'
 import RecordExport from './RecordExport'
 import TagSearchDialog from '../TagSearchDialog'
-import { buildDeviceTagIndex, type DeviceTagEntry } from '../tagSearch'
+import { buildDeviceTagIndex, buildDrawingDeviceTagIndex, type DeviceTagEntry } from '../tagSearch'
 import './preview.scss'
 import './gridPreview.scss'
+
+const MAX_DRILLDOWN_DEPTH = 10
+
+function pushDrilldownPath(stack: string[], targetPageId: string): string[] {
+  const existingIdx = stack.indexOf(targetPageId)
+  if (existingIdx >= 0) {
+    return stack.slice(0, existingIdx + 1)
+  }
+  const next = [...stack, targetPageId]
+  if (next.length > MAX_DRILLDOWN_DEPTH) {
+    return next.slice(next.length - MAX_DRILLDOWN_DEPTH)
+  }
+  return next
+}
 
 function Clock() {
   const [now, setNow] = useState(Date.now)
@@ -85,6 +101,27 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const [coLocated, setCoLocated] = useState<CoLocatedState>()
   const [batchFocus, setBatchFocus] = useState<{ ids: ReadonlySet<string>; label: string } | null>(null)
 
+  const multiPage = useMemo(() => isMultiPageDrawing(drawing), [drawing])
+  const pages = useMemo(() => getAllDrawingPages(drawing), [drawing])
+  const pageById = useMemo(() => new Map(pages.map(page => [page.id, page])), [pages])
+  const [currentPageId, setCurrentPageId] = useState(() => getActiveDrawingPage(drawing).id)
+  const [navStack, setNavStack] = useState<string[]>(() => [getActiveDrawingPage(drawing).id])
+  const [pageMenuOpen, setPageMenuOpen] = useState(false)
+  const pageNavRef = useRef<HTMLDivElement>(null)
+  const pendingPostMountRef = useRef<
+    | { kind: 'entity'; entityId: string; pointId?: string; pulseMs?: number }
+    | { kind: 'object'; entry: DeviceTagEntry }
+    | null
+  >(null)
+  const currentPage = useMemo(
+    () => pageById.get(currentPageId) ?? pages[0],
+    [pageById, currentPageId, pages]
+  )
+  const multiPageRefs = useMemo(
+    () => (multiPage ? buildMultiPageReferenceIndex(project, pages) : null),
+    [multiPage, project, pages]
+  )
+
   // 预览会话启动时固化路由配置快照，防止父组件跨断点重渲染导致 MonitorBoard/runtime 意外重建与停机
   const [sessionRouting] = useState(() => routing)
   const [runtime] = useState(() => {
@@ -104,8 +141,15 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const activeDrawing = useMemo(() => {
     if (gridMap && gridDimension === '25d' && grid25DBundle) return grid25DBundle.drawing
     if (study && cjDimension === '25d') return chengjiang25DDrawing(project)
+    if (multiPage && currentPage) {
+      return {
+        ...drawing,
+        children: currentPage.children,
+        activePageId: currentPage.id,
+      }
+    }
     return drawing
-  }, [gridMap, gridDimension, grid25DBundle, study, cjDimension, project, drawing])
+  }, [gridMap, gridDimension, grid25DBundle, study, cjDimension, project, multiPage, currentPage, drawing])
   const activeGridLabelEntries = useMemo(
     () => (grid25DBundle ? grid25DBundle.labelLodEntries : gridMeta?.labelLodEntries),
     [grid25DBundle, gridMeta]
@@ -149,9 +193,25 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const [key, setKey] = useState(0)
   const [searchOpen, setSearchOpen] = useState(false)
   const searchEntries = useMemo(
-    () => (searchOpen || gridMap ? buildDeviceTagIndex(project, activeDrawing.children) : []),
-    [searchOpen, gridMap, project, activeDrawing.children]
+    () =>
+      searchOpen || gridMap
+        ? multiPage
+          ? buildDrawingDeviceTagIndex(drawing)
+          : buildDeviceTagIndex(project, activeDrawing.children)
+        : [],
+    [searchOpen, gridMap, multiPage, drawing, project, activeDrawing.children]
   )
+
+  useEffect(() => {
+    if (!pageMenuOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (!pageNavRef.current?.contains(event.target as Node | null)) {
+        setPageMenuOpen(false)
+      }
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    return () => window.removeEventListener('pointerdown', onPointerDown, true)
+  }, [pageMenuOpen])
 
   useEffect(() => {
     if (!gridMap || gridMeta) return
@@ -193,6 +253,24 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     const smooth = Boolean(gridMap && motion)
     const minZ = study ? 0.92 : gridMap ? 0.72 : 0
     const result = board.current?.focusEntity(entityId, pointId, step, minZ, smooth)
+    if (result === 'missing' && multiPage && multiPageRefs) {
+      const candidateRefs =
+        (pointId ? multiPageRefs.pointObjects.get(pointId)?.map(item => item.ref) : undefined) ??
+        multiPageRefs.entityObjects.get(entityId) ??
+        []
+      const hitPageId = candidateRefs.find(ref => ref.pageId && ref.pageId !== currentPageId)?.pageId
+      if (hitPageId) {
+        pendingPostMountRef.current = { kind: 'entity', entityId, pointId, pulseMs: 1600 }
+        setPageMenuOpen(false)
+        setHoverInfo(undefined)
+        lastHoverIdentityRef.current = ''
+        setCoLocated(undefined)
+        setLocation(undefined)
+        setNavStack([hitPageId])
+        setCurrentPageId(hitPageId)
+        return
+      }
+    }
     if (result !== 'ready') {
       const content = result === 'hidden' ? '关联图形已隐藏，请检查图层或显隐条件'
         : result === 'empty' ? '此设备没有可定位的图形，请检查组合内容' : '此设备尚未关联可见图形'
@@ -215,9 +293,20 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     }
     if (tab !== 'values' || intent) select({ entityId, pointId })
     if (window.innerWidth < 850 && !gridMap) setSide(false)
-  }, [gridMap, motion, study, message, tab, select, show, setSide])
+  }, [gridMap, motion, study, multiPage, multiPageRefs, currentPageId, message, tab, select, show, setSide])
 
   const locateFromSearch = useCallback((entry: DeviceTagEntry) => {
+    if (multiPage && entry.pageId && entry.pageId !== currentPageId && pageById.has(entry.pageId)) {
+      pendingPostMountRef.current = { kind: 'object', entry }
+      setPageMenuOpen(false)
+      setHoverInfo(undefined)
+      lastHoverIdentityRef.current = ''
+      setCoLocated(undefined)
+      setLocation(undefined)
+      setNavStack([entry.pageId])
+      setCurrentPageId(entry.pageId)
+      return
+    }
     const pointId = entry.bindings[0]?.pointId
     const smooth = Boolean(gridMap && motion)
     const result = board.current?.focusObjectById(entry.uuid, entry.entityId, pointId, study ? 0.92 : gridMap ? 0.78 : 0.9, smooth)
@@ -234,7 +323,70 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       if (window.innerWidth >= 850 || gridMap) show('values')
     }
     if (window.innerWidth < 850 && !gridMap) setSide(false)
-  }, [gridMap, motion, study, message, show, setSide])
+  }, [multiPage, currentPageId, pageById, gridMap, motion, study, message, show, setSide])
+
+  const handleDrilldown = useCallback((link: PageLink) => {
+    const targetPage = pageById.get(link.targetPageId)
+    if (!targetPage) return
+    setPageMenuOpen(false)
+    setHoverInfo(undefined)
+    lastHoverIdentityRef.current = ''
+    setCoLocated(undefined)
+    setLocation(undefined)
+    const validFocusEid =
+      link.focusEntityId && project.entities.some(entity => entity.id === link.focusEntityId)
+        ? link.focusEntityId
+        : undefined
+    if (targetPage.id === currentPageId) {
+      if (validFocusEid) {
+        board.current?.focusEntity(validFocusEid, undefined, 0, 0.95, false, 2000)
+        select({ entityId: validFocusEid })
+      }
+      return
+    }
+    if (validFocusEid) {
+      pendingPostMountRef.current = { kind: 'entity', entityId: validFocusEid, pulseMs: 2000 }
+    } else {
+      pendingPostMountRef.current = null
+      setSelection({ entityId: '' })
+    }
+    setNavStack(prev => pushDrilldownPath(prev, targetPage.id))
+    setCurrentPageId(targetPage.id)
+  }, [pageById, project.entities, currentPageId, select])
+
+  const handleDirectPageSelect = useCallback((pageId: string) => {
+    setPageMenuOpen(false)
+    if (!pageById.has(pageId)) return
+    setNavStack([pageId])
+    if (pageId === currentPageId) return
+    pendingPostMountRef.current = null
+    setHoverInfo(undefined)
+    lastHoverIdentityRef.current = ''
+    setCoLocated(undefined)
+    setLocation(undefined)
+    setSelection({ entityId: '' })
+    setCurrentPageId(pageId)
+  }, [pageById, currentPageId])
+
+  const handleNavigateToCrumb = useCallback((index: number) => {
+    setPageMenuOpen(false)
+    const targetId = navStack[index]
+    if (!targetId || index === navStack.length - 1 || !pageById.has(targetId)) return
+    pendingPostMountRef.current = null
+    setHoverInfo(undefined)
+    lastHoverIdentityRef.current = ''
+    setCoLocated(undefined)
+    setLocation(undefined)
+    setSelection({ entityId: '' })
+    setNavStack(navStack.slice(0, index + 1))
+    setCurrentPageId(targetId)
+  }, [navStack, pageById])
+
+  const handleNavigateBack = useCallback(() => {
+    if (navStack.length > 1) {
+      handleNavigateToCrumb(navStack.length - 2)
+    }
+  }, [navStack.length, handleNavigateToCrumb])
 
   const handleGridDimensionChange = useCallback((next: '2d' | '25d') => {
     setGridDimension(next)
@@ -325,7 +477,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       }
       return
     }
-    const identity = `${info.entityId}|${info.pointId ?? ''}|${info.objectName}|${info.candidateCount}`
+    const identity = `${info.entityId}|${info.pointId ?? ''}|${info.pageLink?.targetPageId ?? ''}|${info.objectName}|${info.candidateCount}`
     if (!gridMap && identity === lastHoverIdentityRef.current && genericTooltipRef.current) {
       const { left, top } = computeTooltipPos(info)
       genericTooltipRef.current.style.left = `${left}px`
@@ -375,16 +527,43 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       handleBoardHover,
       setCoLocated,
       handleCanvasControlAction,
-      boundsLimitedRef.current
+      boundsLimitedRef.current,
+      handleDrilldown
     )
     viewport.setCanvasThemeProfile(boardThemeProfileRef.current)
     board.current = viewport
     viewport.update(runtime.getSnapshot(), motionRef.current, rateRef.current)
+    const pending = pendingPostMountRef.current
+    if (pending) {
+      pendingPostMountRef.current = null
+      if (pending.kind === 'entity') {
+        viewport.focusEntity(pending.entityId, pending.pointId, 0, 0.95, false, pending.pulseMs ?? 2000)
+        setBatchFocus(null)
+        setSelection({ entityId: pending.entityId, pointId: pending.pointId })
+        setKey(value => value + 1)
+        setTab('values')
+        setSide(true)
+      } else {
+        const entry = pending.entry
+        const pointId = entry.bindings[0]?.pointId
+        viewport.focusObjectById(entry.uuid, entry.entityId, pointId, 0.9, false)
+        setBatchFocus(null)
+        if (entry.entityId) {
+          setSelection({ entityId: entry.entityId, pointId })
+          setKey(value => value + 1)
+          if (window.innerWidth >= 850 || gridMap) {
+            setTab('values')
+            setSide(true)
+          }
+        }
+        if (window.innerWidth < 850 && !gridMap) setSide(false)
+      }
+    }
     return () => {
       viewport.destroy()
       board.current = undefined
     }
-  }, [activeDrawing, runtime, select, handleZoomChanged, sessionRouting, handleBoardHover, handleCanvasControlAction])
+  }, [activeDrawing, runtime, select, handleZoomChanged, sessionRouting, handleBoardHover, handleCanvasControlAction, handleDrilldown, gridMap, setSide])
 
   useLayoutEffect(() => {
     board.current?.setCanvasThemeProfile(boardThemeProfile)
@@ -453,7 +632,21 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         setSearchOpen(true)
         return
       }
+      if (multiPage && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'ArrowLeft') {
+        if (occupiedKey(event) || searchOpen) return
+        if (navStack.length > 1) {
+          event.preventDefault()
+          handleNavigateBack()
+        }
+        return
+      }
       if (event.key === 'Escape') {
+        if (pageMenuOpen) {
+          event.preventDefault()
+          event.stopPropagation()
+          setPageMenuOpen(false)
+          return
+        }
         if (searchOpen) {
           event.preventDefault()
           event.stopPropagation()
@@ -481,7 +674,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('pagehide', leave)
     }
-  }, [onExit, runtime, searchOpen, gridMap, batchFocus, selection.entityId, clear])
+  }, [onExit, runtime, searchOpen, pageMenuOpen, multiPage, navStack.length, handleNavigateBack, gridMap, batchFocus, selection.entityId, clear])
 
   const mapBackground = gridMap
     ? gridDimension === '25d'
@@ -503,8 +696,8 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
 
   const genericHoverSummary = useMemo(() => {
     if (gridMap || !hoverInfo) return undefined
-    const entity = project.entities.find(e => e.id === hoverInfo.entityId)
-    const entityPoints = project.points.filter(p => p.entityId === hoverInfo.entityId)
+    const entity = hoverInfo.entityId ? project.entities.find(e => e.id === hoverInfo.entityId) : undefined
+    const entityPoints = hoverInfo.entityId ? project.points.filter(p => p.entityId === hoverInfo.entityId) : []
     const primaryPoint = hoverInfo.pointId
       ? project.points.find(p => p.id === hoverInfo.pointId)
       : entityPoints[0]
@@ -516,13 +709,30 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     }
     const r1 = read(primaryPoint)
     const r2 = read(secondaryPoint)
+    const targetPage = hoverInfo.pageLink ? pageById.get(hoverInfo.pageLink.targetPageId) : undefined
+    const focusEntity = hoverInfo.pageLink?.focusEntityId
+      ? project.entities.find(e => e.id === hoverInfo.pageLink?.focusEntityId)
+      : undefined
     return {
       title: entity?.name || hoverInfo.objectName,
-      badge: entity?.code || entity?.kind || hoverInfo.kind,
+      badge: entity?.code || entity?.kind || (targetPage ? '页面下钻' : hoverInfo.kind),
       sub: [entity?.location, entity?.voltage && entity.voltage !== '—' ? entity.voltage : ''].filter(Boolean).join(' · '),
-      readings: [r1, r2].filter((x): x is { name: string; val: string } => Boolean(x))
+      readings: [r1, r2].filter((x): x is { name: string; val: string } => Boolean(x)),
+      drilldownTarget: targetPage?.name,
+      drilldownFocus: focusEntity ? `${focusEntity.name} (${focusEntity.code})` : undefined,
     }
-  }, [gridMap, hoverInfo, project.entities, project.points, live.samples])
+  }, [gridMap, hoverInfo, project.entities, project.points, live.samples, pageById])
+
+  const selectedDrilldown = useMemo(() => {
+    if (!multiPage || !selection.pageLink) return undefined
+    const targetPage = pageById.get(selection.pageLink.targetPageId)
+    if (!targetPage || targetPage.id === currentPageId) return undefined
+    const link = selection.pageLink
+    return {
+      targetPageName: targetPage.name,
+      onEnter: () => handleDrilldown(link),
+    }
+  }, [multiPage, selection.pageLink, pageById, currentPageId, handleDrilldown])
 
   const panel = { project, live, runtime, locate, labels }
   return <div className="dx-run" role="dialog" aria-modal="true" aria-label="运行预览">
@@ -667,6 +877,99 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           />
         )}
         <div className="dx-run-stage">
+          {multiPage && currentPage && (
+            <div className="dx-run-page-nav" ref={pageNavRef} data-testid="preview-page-nav">
+              {navStack.length <= 1 ? (
+                <button
+                  type="button"
+                  className="dx-run-page-switcher"
+                  aria-label="切换运行页面"
+                  aria-haspopup="listbox"
+                  aria-expanded={pageMenuOpen}
+                  title={`当前页面：${currentPage.name}（点击切换页面）`}
+                  onClick={() => setPageMenuOpen(open => !open)}
+                >
+                  <span className="dx-run-page-current">{currentPage.name}</span>
+                  <span className="dx-run-page-count">
+                    ({Math.max(1, pages.findIndex(p => p.id === currentPage.id) + 1)}/{pages.length})
+                  </span>
+                  <DownOutlined aria-hidden />
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="dx-run-page-back"
+                    aria-label="返回上一页"
+                    title="返回上一级画面 (Alt+←)"
+                    onClick={handleNavigateBack}
+                  >
+                    <span aria-hidden="true">←</span>
+                    <span>返回</span>
+                  </button>
+                  <nav className="dx-run-breadcrumbs" aria-label="画面路径面包屑">
+                    {navStack.map((pid, idx) => {
+                      const pageItem = pageById.get(pid)
+                      const label = pageItem?.name ?? pid
+                      const isLast = idx === navStack.length - 1
+                      return (
+                        <span key={`${pid}-${idx}`} style={{ display: 'inline-flex', alignItems: 'center', minWidth: 0 }}>
+                          {idx > 0 && <span className="dx-run-crumb-sep" aria-hidden="true">/</span>}
+                          {isLast ? (
+                            <span className="dx-run-crumb is-current" aria-current="page" title={label}>
+                              {label}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="dx-run-crumb"
+                              title={`返回至：${label}`}
+                              onClick={() => handleNavigateToCrumb(idx)}
+                            >
+                              <span>{label}</span>
+                            </button>
+                          )}
+                        </span>
+                      )
+                    })}
+                  </nav>
+                  <button
+                    type="button"
+                    className="dx-run-page-menu-btn"
+                    aria-label="切换运行页面"
+                    aria-haspopup="listbox"
+                    aria-expanded={pageMenuOpen}
+                    title="直接切换页面（清空返回路径）"
+                    onClick={() => setPageMenuOpen(open => !open)}
+                  >
+                    <DownOutlined aria-hidden />
+                  </button>
+                </>
+              )}
+              {pageMenuOpen && (
+                <div className="dx-run-page-popover" role="listbox" aria-label="运行页面列表">
+                  {pages.map((p, idx) => {
+                    const active = p.id === currentPage.id
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        className={`dx-run-page-option${active ? ' is-active' : ''}`}
+                        title={p.name}
+                        onClick={() => handleDirectPageSelect(p.id)}
+                      >
+                        <span className="dx-run-page-option-idx">{String(idx + 1).padStart(2, '0')}</span>
+                        <span className="dx-run-page-option-name">{p.name}</span>
+                        {idx === 0 && <span className="dx-run-page-option-home">首页</span>}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           {gridMap && (
             <GridOverlay
               project={project}
@@ -720,10 +1023,18 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
                   <b>{item.val}</b>
                 </div>
               ))}
+              {genericHoverSummary.drilldownTarget && (
+                <div className="dx-grid-tooltip-drilldown">
+                  <span>点击进入：{genericHoverSummary.drilldownTarget}</span>
+                  {genericHoverSummary.drilldownFocus && (
+                    <small>自动聚焦：{genericHoverSummary.drilldownFocus}</small>
+                  )}
+                </div>
+              )}
             </div>
           )
         })()}
-        {!drawing.children.length && <div className="dx-empty-map">图纸为空，请返回编辑添加图元。</div>}
+        {!activeDrawing.children.length && <div className="dx-empty-map">图纸为空，请返回编辑添加图元。</div>}
         <div className="dx-map-tools">
           {!gridMap && location && targetLabel && <nav className="dx-map-location" aria-label="关联图形">
             <span>
@@ -794,6 +1105,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             gridRegime={gridMap ? gridRegime : undefined}
             onGridRegimeChange={gridMap ? handleRegimeChange : undefined}
             onGridFlyTo={gridMap ? eid => locate(eid, undefined, 0, 'grid') : undefined}
+            drilldown={selectedDrilldown}
           />
         )}
         {tab === 'alarms' && <Alarms {...panel} />}

@@ -172,6 +172,21 @@
   min-width: 0;
 }
 
+.dx-tag-search-page {
+  flex: none;
+  max-width: 128px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dx-font-sm);
+  font-weight: 500;
+  color: var(--dx-accent-text);
+  background: var(--dx-accent-soft);
+  border: 1px solid var(--dx-accent-border);
+  padding: 1px 6px;
+  border-radius: var(--dx-radius-sm);
+}
+
 .dx-tag-search-name {
   font-size: var(--dx-font-md);
   font-weight: 600;

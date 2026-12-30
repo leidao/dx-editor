@@ -115,6 +115,14 @@ function shouldIndexNode(node: IObject, hasEntityId: boolean, hasBindings: boole
   const data = node.userData && typeof node.userData === 'object' ? node.userData : {}
   if (hasBindings) return true
   if (safeString(data.widget)) return true
+  if (
+    data.pageLink &&
+    typeof data.pageLink === 'object' &&
+    !Array.isArray(data.pageLink) &&
+    Boolean(safeString((data.pageLink as { targetPageId?: unknown }).targetPageId))
+  ) {
+    return true
+  }
   if (node.tag === 'Img') {
     if (data.junction === true) return hasEntityId
     if (node.hittable === false && !hasEntityId) return false

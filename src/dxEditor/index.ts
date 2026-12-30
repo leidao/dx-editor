@@ -82,6 +82,12 @@ export type PageCameraState = {
   fitToWindow: boolean
 }
 
+export type EditorPageSummary = {
+  id: string
+  name: string
+  objectCount: number
+}
+
 export type EditorPageSlot = {
   id: string
   name: string
@@ -1078,6 +1084,24 @@ export class EditorView extends EventDispatcher {
     }))
   }
 
+  getPageSummaries(): EditorPageSummary[] {
+    const slots = this.ensurePageSlots()
+    const activeId = this.activePageId
+    let activeCount = 0
+    const countNode = (node: Object2D) => {
+      activeCount++
+      if (node instanceof Group) {
+        for (const child of node.children) countNode(child)
+      }
+    }
+    for (const top of designChildren(this)) countNode(top)
+    return slots.map(slot => ({
+      id: slot.id,
+      name: slot.name,
+      objectCount: slot.id === activeId ? activeCount : slot.cachedObjectCount
+    }))
+  }
+
   getActivePageId(): string {
     this.ensurePageSlots()
     return this.activePageId
@@ -1746,7 +1770,14 @@ export class EditorView extends EventDispatcher {
     const stageRect =
       dom && typeof dom.getBoundingClientRect === 'function' ? dom.getBoundingClientRect() : null
     const stageWidth = Number(stageRect?.width) || 0
-    const isCompactMobile = base === undefined && stageWidth > 0 && stageWidth < 480
+    const isDesktopMouseWindow =
+      typeof window !== 'undefined' &&
+      typeof navigator !== 'undefined' &&
+      (navigator.maxTouchPoints ?? 0) === 0 &&
+      typeof window.matchMedia === 'function' &&
+      !window.matchMedia('(pointer: coarse)').matches
+    const isCompactMobile =
+      base === undefined && stageWidth > 0 && stageWidth < 480 && !isDesktopMouseWindow
 
     const safeBase =
       base !== undefined ? (Number.isFinite(base) ? Math.max(0, base) : 48) : isCompactMobile ? 12 : 48

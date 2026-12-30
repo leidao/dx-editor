@@ -105,6 +105,21 @@
     }
   }
 
+  .dx-check-page-badge {
+    flex: none;
+    max-width: 136px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 1px 6px;
+    border-radius: var(--dx-radius-sm);
+    font-size: var(--dx-font-sm);
+    font-weight: 500;
+    color: var(--dx-accent-text);
+    background: var(--dx-accent-soft);
+    border: 1px solid var(--dx-accent-border);
+  }
+
   .dx-check-badge {
     flex: none;
     padding: 1px 6px;

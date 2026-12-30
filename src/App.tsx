@@ -10,6 +10,7 @@ import {
 } from '@ant-design/icons'
 import { OrbitEvent, Rect, Text, Group, type Object2D } from '@/dxCanvas'
 import CanvasContextMenu from '@/dxEditor/components/CanvasContextMenu'
+import PageTabsBar from '@/dxEditor/components/pageTabs/PageTabsBar'
 import TableDialog, { type TableRequest } from '@/dxEditor/components/TableDialog'
 import {
   allocateUniqueSymbolName,
@@ -39,6 +40,7 @@ import 重做 from '@/dxEditor/components/toolbar/icons/重做.svg?react'
 import { inspectDrawing, type Inspection } from '@/monitor/inspection'
 import { normalizeDocument } from '@/monitor/document'
 import { GITHUB_REPO_URL, type Binding, type Drawing } from '@/monitor/model'
+import { findObjectPage } from '@/monitor/pages'
 import { insertWidget } from '@/monitor/widgets'
 import DataManager, { type ManagerTab } from '@/monitor/manager'
 import BayDialog from '@/monitor/bays/BayDialog'
@@ -515,6 +517,7 @@ export default function App() {
     })
     setEditor(view)
     view.addEventListener(EditorEvent.HISTORY_CHANGE, revise)
+    view.addEventListener(EditorEvent.PAGE_CHANGE, revise)
     view.addEventListener(EditorEvent.SELECTION_CHANGE, refresh)
     view.addEventListener(EditorEvent.SAVED, refresh)
     view.addEventListener(EditorEvent.VIEW_CHANGE, refresh)
@@ -630,7 +633,14 @@ export default function App() {
 
   const locate: Locate = (uuid, destination) => {
     if (!editor) return
-    const target = editor.tree.getObjectById(uuid)
+    let target = editor.tree.getObjectById(uuid)
+    if (!target) {
+      const targetPage = findObjectPage(editor.getDocument(), uuid)
+      if (targetPage && targetPage.id !== editor.getActivePageId()) {
+        editor.switchPage(targetPage.id)
+        target = editor.tree.getObjectById(uuid)
+      }
+    }
     if (!target) {
       message.info('该图形已不存在，请重新选择')
       return
@@ -880,7 +890,9 @@ export default function App() {
               }}
             />
 
-            {inspection && !inspection.objects && editor?.tool.getActiveToolName() === 'operationGraph' && (
+            <PageTabsBar editor={editor} />
+
+            {inspection && editor && editor.getActivePageSnapshot().children.length === 0 && editor.tool.getActiveToolName() === 'operationGraph' && (
               <div className="dx-blank">
                 <b>开始绘制接线图</b>
                 <span>从左侧图元库拖入设备，或选择底部工具岛绘制线路。</span>

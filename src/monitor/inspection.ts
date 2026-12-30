@@ -144,14 +144,14 @@ export function inspectDrawing(drawing: Drawing) {
       if (pageLink && typeof pageLink === 'object' && !Array.isArray(pageLink)) {
         const targetPageId = typeof pageLink.targetPageId === 'string' ? pageLink.targetPageId : ''
         if (!targetPageId || !pageIds.has(targetPageId)) {
-          issues.push({ level: 'warning', reason: '子画面下钻目标页不存在' })
+          issues.push({ level: 'warning', action: 'binding', reason: '子画面下钻目标页不存在' })
         } else if (targetPageId === page.id) {
-          issues.push({ level: 'warning', reason: '子画面下钻目标页不能指向当前页自身' })
+          issues.push({ level: 'warning', action: 'binding', reason: '子画面下钻目标页不能指向当前页自身' })
         }
         if (pageLink.focusEntityId !== undefined) {
           const focusEntityId = typeof pageLink.focusEntityId === 'string' ? pageLink.focusEntityId : ''
           if (!focusEntityId || !entities.has(focusEntityId)) {
-            issues.push({ level: 'warning', reason: '子画面下钻聚焦的目标设备实体不存在' })
+            issues.push({ level: 'warning', action: 'binding', reason: '子画面下钻聚焦的目标设备实体不存在' })
           }
         }
       }

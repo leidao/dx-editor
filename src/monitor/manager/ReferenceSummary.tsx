@@ -23,9 +23,16 @@ export default function ReferenceSummary({ entries, entityId, onLocate }: Props)
       const effects = 'effects' in entry ? entry.effects.map(key => EFFECTS[key]).join('、') : ''
       const path = [ref.path || '画布', `局部 (${ref.position.join(', ')})`, ref.restriction].filter(Boolean).join(' · ')
       const extra = [relation, effects].filter(Boolean).join(' · ')
-      return <div key={ref.uuid} className="dx-data-manager__ref-item">
+      return <div key={ref.pageId ? `${ref.pageId}:${ref.uuid}` : ref.uuid} className="dx-data-manager__ref-item">
         <div className="dx-data-manager__ref-item-info">
-          <div title={`${ref.kind} · ${ref.name}`}>{ref.kind} · {ref.name}</div>
+          <div className="dx-data-manager__ref-head" title={`${ref.pageName ? `[${ref.pageName}] ` : ''}${ref.kind} · ${ref.name}`}>
+            {ref.pageName && (
+              <span className="dx-data-manager__badge dx-data-manager__badge--blue" title={ref.pageName}>
+                {ref.pageName}
+              </span>
+            )}
+            <span>{ref.kind} · {ref.name}</span>
+          </div>
           <div title={path}>{path}</div>
           {extra && <div title={extra}>{extra}</div>}
         </div>
