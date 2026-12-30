@@ -199,9 +199,12 @@ export function measureInkBounds(
     const dx = radius * Math.hypot(a, c)
     const dy = radius * Math.hypot(b, d)
     // Canvas shadows are specified in output pixels, independent of the transform.
-    const blur = 3 * Math.max(0, shadow?.shadowBlur || 0)
-    const sx = shadow?.shadowOffsetX || 0
-    const sy = shadow?.shadowOffsetY || 0
+    const rawBlur = shadow?.shadowBlur
+    const blur = typeof rawBlur === 'number' && Number.isFinite(rawBlur) && rawBlur > 0 ? 3 * rawBlur : 0
+    const rawSx = shadow?.shadowOffsetX
+    const sx = typeof rawSx === 'number' && Number.isFinite(rawSx) ? rawSx : 0
+    const rawSy = shadow?.shadowOffsetY
+    const sy = typeof rawSy === 'number' && Number.isFinite(rawSy) ? rawSy : 0
     const min = new Vector2(ink.minX - dx, ink.minY - dy)
     const max = new Vector2(ink.maxX + dx, ink.maxY + dy)
     drawing.expand(min, max)

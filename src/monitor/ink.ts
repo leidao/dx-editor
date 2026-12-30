@@ -4,7 +4,7 @@ export function hasInk(value: StandStyleType['fillStyle']) {
   if (!value) return false
   if (typeof value !== 'string') return true
   const color = value.trim().toLowerCase()
-  if (color === 'transparent' || /^#(?:[\da-f]{3}0|[\da-f]{6}00)$/.test(color)) return false
+  if (!color || color === 'none' || color === 'transparent' || /^#(?:[\da-f]{3}0|[\da-f]{6}00)$/.test(color)) return false
   // CSS allows both comma-separated rgba() and space-separated rgb(... / alpha).
   const components = color.match(/^(?:rgba?|hsla?)\((.*)\)$/)?.[1]
   if (!components) return true
