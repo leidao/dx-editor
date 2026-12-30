@@ -6,6 +6,7 @@ import {
   type ImportDiagnosticIssue
 } from './importDiagnostics'
 import { MAX_FILE_BYTES, type Drawing } from './model'
+import { getAllDrawingPages } from './pages'
 import { visitObjects } from './validation'
 
 function decodeText(buffer: ArrayBuffer) {
@@ -23,16 +24,18 @@ function decodeText(buffer: ArrayBuffer) {
 // the embedded-resource checks. A valid header alone does not mean an image renders.
 async function checkBitmaps(drawing: Drawing, signal?: AbortSignal) {
   const sources = new Map<string, string>()
-  visitObjects(drawing.children, item => {
-    if (item.tag !== 'Img') return
-    const name = (item.name?.trim() || item.uuid).slice(0, 60)
-    const add = (src: string | undefined, state: string) => {
-      if (src && !sources.has(src)) sources.set(src, `图形「${name}」的${state}图片`)
-    }
-    add(item.src, '默认')
-    add(item.hoverStyle?.src, '悬停')
-    add(item.selectStyle?.src, '选中')
-  })
+  for (const page of getAllDrawingPages(drawing)) {
+    visitObjects(page.children, item => {
+      if (item.tag !== 'Img') return
+      const name = (item.name?.trim() || item.uuid).slice(0, 60)
+      const add = (src: string | undefined, state: string) => {
+        if (src && !sources.has(src)) sources.set(src, `图形「${name}」的${state}图片`)
+      }
+      add(item.src, '默认')
+      add(item.hoverStyle?.src, '悬停')
+      add(item.selectStyle?.src, '选中')
+    })
+  }
   if (!sources.size) return
 
   const queue = sources.entries()

@@ -275,15 +275,17 @@ export function validateBindings(
   children: IObject[],
   project: Project,
   collector: DiagnosticCollector,
-  basePath = 'children'
+  basePath = 'children',
+  pageName?: string
 ) {
   const entities = new Set((Array.isArray(project.entities) ? project.entities : []).filter(record).map(entity => entity.id))
   const points = new Map((Array.isArray(project.points) ? project.points : []).filter(record).map(point => [point.id, point]))
+  const pagePrefix = pageName ? `页面「${pageName}」中的` : ''
 
   visitObjectsWithPath(children, basePath, (item, itemPath) => {
     if (collector.full) return false
     const data = item.userData || {}
-    const title = `图形「${item.name || item.tag}」`
+    const title = `${pagePrefix}图形「${item.name || item.tag}」`
     const userDataPath = joinPath(itemPath, 'userData')
     if (data.entityId !== undefined && !entities.has(data.entityId)) {
       collector.add(joinPath(userDataPath, 'entityId'), 'ORPHAN_ENTITY_REF', `${title}仍关联该实体，请先解除关联`)
@@ -362,8 +364,8 @@ export function validateBindings(
   })
 }
 
-export function assertBindings(children: IObject[], project: Project) {
+export function assertBindings(children: IObject[], project: Project, pageName?: string) {
   const collector = new DiagnosticCollector()
-  validateBindings(children, project, collector)
+  validateBindings(children, project, collector, 'children', pageName)
   collector.throwIfAny('schema')
 }

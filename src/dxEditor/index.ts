@@ -26,13 +26,33 @@ import { occupiedKey } from './keybord/focus'
 import { MyPointerEvent, MyDragEvent, KeyEvent, EditorEvent } from './event'
 import ToolManager from './tools/toolManager'
 import KeybordManger from './keybord/keybordManger'
-import HistoryManager from './history/historyManager'
+import HistoryManager, { type HistorySlotState } from './history/historyManager'
 import CursorManger from './cursor/cursorManager'
 import { Creator } from '@/dxCanvas/utils'
-import { assertFileSize, copyProject, normalizeDocument } from '@/monitor/document'
+import { assertFileSize, assertObjectCount, copyProject, normalizeDocument } from '@/monitor/document'
+import { ImportDiagnosticError } from '@/monitor/importDiagnostics'
 import { readDrawingFile } from '@/monitor/openFile'
-import { emptyProject, SCHEMA_VERSION, type Drawing, type Project } from '@/monitor/model'
-import { assertBindings } from '@/monitor/validation'
+import {
+  emptyProject,
+  MAX_FILE_BYTES,
+  MAX_PAGE_NAME_LENGTH,
+  MAX_PAGES,
+  newId,
+  SCHEMA_VERSION,
+  type Drawing,
+  type DrawingPage,
+  type Project
+} from '@/monitor/model'
+import {
+  clonePageWithFreshUuids,
+  DEFAULT_MAIN_PAGE_ID,
+  DEFAULT_MAIN_PAGE_NAME,
+  getActiveDrawingPage,
+  getAllDrawingPages,
+  normalizePageName,
+  stripDeletedPageLinks
+} from '@/monitor/pages'
+import { assertBindings, visitObjects } from '@/monitor/validation'
 import { chengjiangStation } from '@/monitor/chengjiang/drawing'
 import { syncWireConnections } from './wireConnections'
 import {
@@ -54,9 +74,64 @@ type Option = {
   reportError?: (message: string) => void
   requestDiscard: (backupName?: string) => Promise<boolean>
 }
+
+export type PageCameraState = {
+  x: number
+  y: number
+  zoom: number
+  fitToWindow: boolean
+}
+
+export type EditorPageSlot = {
+  id: string
+  name: string
+  children: IObject[]
+  camera?: PageCameraState
+  historySlot?: HistorySlotState
+  cachedPageJson: string
+  cachedBytes: number
+  cachedObjectCount: number
+}
+
+function utf8ByteLength(text: string): number {
+  return new Blob([text]).size
+}
+
+function countTreeObjects(children: IObject[]): number {
+  let count = 0
+  visitObjects(children, () => { count++ })
+  return count
+}
+
+function buildPageSlotCache(id: string, name: string, children: IObject[]) {
+  const cachedPageJson = JSON.stringify({ id, name, children })
+  return {
+    cachedPageJson,
+    cachedBytes: utf8ByteLength(cachedPageJson),
+    cachedObjectCount: countTreeObjects(children)
+  }
+}
+
+function captureActiveTreeChildren(editor: EditorView): IObject[] {
+  const active = editor.selector?.editing ? editor.selector.element : null
+  const editing = active && 'uuid' in active ? active.children?.[0] ?? active : null
+  return snapshotChildren(designChildren(editor), editing?.uuid)
+}
+
+function captureActivePageSnapshot(editor: EditorView): { schemaVersion: 2; project: Project; children: IObject[] } {
+  const children = captureActiveTreeChildren(editor)
+  return { schemaVersion: SCHEMA_VERSION, project: _.cloneDeep(editor.project ?? emptyProject()), children }
+}
+
 export class EditorView extends EventDispatcher {
   suspended = false
   fitToWindow = false
+  pages: EditorPageSlot[] = []
+  activePageId: string = DEFAULT_MAIN_PAGE_ID
+  projectRevision = 0
+  private inactivePagesBytes = 0
+  private inactiveObjectCount = 0
+  private stagedPages = new WeakMap<Object2D[], DrawingPage[]>()
   private resizeWorkspace?: ResizeObserver
   private generation = 0
   /** 仅在导入/新建/切换工程时自增，用于通知检索弹窗等只读辅助层重置跨工程过滤状态 */
@@ -847,20 +922,556 @@ export class EditorView extends EventDispatcher {
     return !(event.target instanceof HTMLElement && event.target.closest('[role="dialog"]'))
   }
 
+  private snapshotActiveTreeChildren(): IObject[] {
+    return captureActiveTreeChildren(this)
+  }
+
+  private ensurePageSlots(): EditorPageSlot[] {
+    if (this.projectRevision === undefined) this.projectRevision = 0
+    if (this.inactivePagesBytes === undefined) this.inactivePagesBytes = 0
+    if (this.inactiveObjectCount === undefined) this.inactiveObjectCount = 0
+    if (!Array.isArray(this.pages) || this.pages.length === 0) {
+      const children = this.snapshotActiveTreeChildren()
+      const slot: EditorPageSlot = {
+        id: DEFAULT_MAIN_PAGE_ID,
+        name: DEFAULT_MAIN_PAGE_NAME,
+        children,
+        ...buildPageSlotCache(DEFAULT_MAIN_PAGE_ID, DEFAULT_MAIN_PAGE_NAME, children)
+      }
+      this.pages = [slot]
+      this.activePageId = DEFAULT_MAIN_PAGE_ID
+      this.inactivePagesBytes = 0
+      this.inactiveObjectCount = 0
+    } else if (!this.activePageId || !this.pages.some(slot => slot.id === this.activePageId)) {
+      this.activePageId = this.pages[0].id
+      this.recomputeInactiveTotals()
+    }
+    return this.pages
+  }
+
+  private recomputeInactiveTotals() {
+    const slots = Array.isArray(this.pages) ? this.pages : []
+    let bytes = 0
+    let count = 0
+    for (const slot of slots) {
+      if (slot.id === this.activePageId) continue
+      bytes += slot.cachedBytes
+      count += slot.cachedObjectCount
+    }
+    this.inactivePagesBytes = bytes
+    this.inactiveObjectCount = count
+  }
+
+  private shouldSerializeMultiPage(): boolean {
+    const slots = this.ensurePageSlots()
+    if (slots.length > 1) return true
+    const only = slots[0]
+    return Boolean(only && (only.id !== DEFAULT_MAIN_PAGE_ID || only.name !== DEFAULT_MAIN_PAGE_NAME))
+  }
+
+  isMultiPageMode(): boolean {
+    return this.shouldSerializeMultiPage()
+  }
+
+  getInactivePagesBytes(): number {
+    this.ensurePageSlots()
+    return this.inactivePagesBytes ?? 0
+  }
+
+  getInactiveObjectCount(): number {
+    this.ensurePageSlots()
+    return this.inactiveObjectCount ?? 0
+  }
+
+  bumpProjectRevision() {
+    this.projectRevision = (this.projectRevision ?? 0) + 1
+  }
+
+  assertInactivePagesBindings(nextProject: Project) {
+    const slots = this.ensurePageSlots()
+    for (const slot of slots) {
+      if (slot.id === this.activePageId) continue
+      assertBindings(slot.children, nextProject, slot.name)
+    }
+  }
+
+  /** 仅快照当前激活页 { schemaVersion: 2, project, children }，供每页独立 HistoryManager diff 使用 */
+  getActivePageSnapshot(): { schemaVersion: 2; project: Project; children: IObject[] } {
+    return captureActivePageSnapshot(this)
+  }
+
+  /**
+   * 结合后台非激活页 O(1) 缓存字节与缓存 JSON 校验 16MB 文件上限并输出完整工程 JSON 字符串。
+   */
+  serializeWithActiveSnapshot(activeSnapshot: { schemaVersion: 2; project: Project; children: IObject[] }): string {
+    if (!this.shouldSerializeMultiPage()) {
+      const json = JSON.stringify(activeSnapshot)
+      assertFileSize(json)
+      return json
+    }
+    const slots = this.ensurePageSlots()
+    const activeId = this.activePageId
+    const activeSlot = slots.find(slot => slot.id === activeId) ?? slots[0]
+    const projectJson = JSON.stringify(activeSnapshot.project)
+    const childrenJson = JSON.stringify(activeSnapshot.children)
+    const activePageJson = `{"id":${JSON.stringify(activeSlot.id)},"name":${JSON.stringify(activeSlot.name)},"children":${childrenJson}}`
+    const envelopeOverhead =
+      `{"schemaVersion":${SCHEMA_VERSION},"project":,"children":,"pages":[],"activePageId":${JSON.stringify(activeId)}}`.length +
+      Math.max(0, slots.length - 1)
+    const activeUpperUtf8 = (projectJson.length + childrenJson.length + activePageJson.length + envelopeOverhead) * 3
+    if (activeUpperUtf8 + (this.inactivePagesBytes ?? 0) > MAX_FILE_BYTES) {
+      const exactActiveBytes =
+        utf8ByteLength(projectJson) +
+        utf8ByteLength(childrenJson) +
+        utf8ByteLength(activePageJson) +
+        envelopeOverhead
+      if (exactActiveBytes + (this.inactivePagesBytes ?? 0) > MAX_FILE_BYTES) {
+        const message = '工程文件超过 16 MB，请减少内嵌图片或图形数量'
+        throw new ImportDiagnosticError(message, [{ code: 'FILE_TOO_LARGE', path: '$', message }], 'size')
+      }
+    }
+    const pagesJson = slots
+      .map(slot => (slot.id === activeSlot.id ? activePageJson : slot.cachedPageJson))
+      .join(',')
+    const fullJson = `{"schemaVersion":${SCHEMA_VERSION},"project":${projectJson},"children":${childrenJson},"pages":[${pagesJson}],"activePageId":${JSON.stringify(activeId)}}`
+    assertFileSize(fullJson)
+    return fullJson
+  }
+
   getDocument(): Drawing {
-    const active = this.selector?.editing ? this.selector.element : null
-    const editing = active && 'uuid' in active ? active.children?.[0] ?? active : null
-    const children = snapshotChildren(designChildren(this), editing?.uuid)
-    return { schemaVersion: SCHEMA_VERSION, project: _.cloneDeep(this.project ?? emptyProject()), children }
+    const activeSnapshot = captureActivePageSnapshot(this)
+    if (!Array.isArray(this.pages) || this.pages.length === 0) {
+      return activeSnapshot
+    }
+    if (
+      this.pages.length === 1 &&
+      this.pages[0].id === DEFAULT_MAIN_PAGE_ID &&
+      this.pages[0].name === DEFAULT_MAIN_PAGE_NAME
+    ) {
+      return activeSnapshot
+    }
+    const slots = this.pages
+    const activeId =
+      this.activePageId && slots.some(slot => slot.id === this.activePageId) ? this.activePageId : slots[0].id
+    const pages: DrawingPage[] = slots.map(slot => ({
+      id: slot.id,
+      name: slot.name,
+      children: slot.id === activeId ? _.cloneDeep(activeSnapshot.children) : _.cloneDeep(slot.children)
+    }))
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      project: activeSnapshot.project,
+      children: activeSnapshot.children,
+      pages,
+      activePageId: activeId
+    }
+  }
+
+  getPages(): DrawingPage[] {
+    const slots = this.ensurePageSlots()
+    const activeId = this.activePageId
+    const activeChildren = this.snapshotActiveTreeChildren()
+    return slots.map(slot => ({
+      id: slot.id,
+      name: slot.name,
+      children: slot.id === activeId ? _.cloneDeep(activeChildren) : _.cloneDeep(slot.children)
+    }))
+  }
+
+  getActivePageId(): string {
+    this.ensurePageSlots()
+    return this.activePageId
+  }
+
+  private allocatePageId(): string {
+    const slots = this.ensurePageSlots()
+    const existing = new Set(slots.map(slot => slot.id))
+    let candidate = newId('page')
+    while (existing.has(candidate)) {
+      candidate = newId('page')
+    }
+    return candidate
+  }
+
+  private collectAllPageUuids(activeChildren?: IObject[]): Set<string> {
+    const slots = this.ensurePageSlots()
+    const currentChildren = activeChildren ?? this.snapshotActiveTreeChildren()
+    const uuids = new Set<string>()
+    for (const slot of slots) {
+      const list = slot.id === this.activePageId ? currentChildren : slot.children
+      visitObjects(list, item => {
+        if (typeof item.uuid === 'string' && item.uuid) uuids.add(item.uuid)
+      })
+    }
+    return uuids
+  }
+
+  private makeDefaultPageName(): string {
+    const slots = this.ensurePageSlots()
+    const usedNames = new Set(slots.map(slot => slot.name))
+    let n = slots.length + 1
+    while (usedNames.has(`页面 ${n}`)) n++
+    return `页面 ${n}`
+  }
+
+  private makeDuplicatePageName(sourceName: string): string {
+    const slots = this.ensurePageSlots()
+    const usedNames = new Set(slots.map(slot => slot.name))
+    const trimBase = (base: string, suffix: string) => {
+      const maxBase = Math.max(1, MAX_PAGE_NAME_LENGTH - suffix.length)
+      return base.slice(0, maxBase).trimEnd() + suffix
+    }
+    const first = trimBase(sourceName, ' 副本')
+    if (!usedNames.has(first)) return first
+    let index = 2
+    while (true) {
+      const candidate = trimBase(sourceName, ` 副本 ${index}`)
+      if (!usedNames.has(candidate)) return candidate
+      index++
+    }
+  }
+
+  private dispatchPageMutationEvents() {
+    this.dispatchEvent(EditorEvent.PAGE_CHANGE, new EditorEvent('page'))
+    this.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
+    this.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('page'))
+  }
+
+  /**
+   * 7 步安全切页：
+   * 1) 结束在途输入（先提交正在编辑文本防丢字，再取消指针/工具/拖拽图元/定位高亮并推进 generation）；
+   * 2) 采集当前页 A 快照 + 相机 + 历史槽；
+   * 3) 离屏预构建目标页 B（prepareChildren 失败即中止，页 A 0 损）；
+   * 4) 清理选区/悬停并销毁旧 tree.children 挂载新页节点（保留 pasteData 支持跨页复制粘贴）；
+   * 5) 恢复页 B 记忆相机（首次进入有图元调 showAll()，空页归零 zoom = 1）；
+   * 6) 恢复或重锚定页 B 历史栈；
+   * 7) 派发页面变化与视图刷新事件。
+   */
+  switchPage(nextPageId: string): boolean {
+    const slots = this.ensurePageSlots()
+    const targetSlot = slots.find(slot => slot.id === nextPageId)
+    if (!targetSlot) {
+      const message = `页面「${nextPageId}」不存在`
+      throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'activePageId', message }], 'schema')
+    }
+    if (nextPageId === this.activePageId) return true
+
+    // 1) 结束在途输入（先提交内联文本编辑防丢字，再中断指针手势与绘制工具）
+    if (this.selector?.editing) {
+      this.selector.closeInnerEditor(false)
+    }
+    if (
+      this.downing ||
+      this.resizing ||
+      (this.touchPointers?.size ?? 0) > 0 ||
+      this.touchPendingPanOrTap ||
+      this.touchPanning ||
+      (this.pendingTouchMoves?.size ?? 0) > 0
+    ) {
+      this.cancelPointer()
+    }
+    this.lastTap = undefined
+    if (typeof this.finishTool === 'function') this.finishTool()
+    if (typeof this.endSymbolDrag === 'function') this.endSymbolDrag()
+    this.locateHighlight?.clear()
+    this.generation = (this.generation ?? 0) + 1
+
+    // 2) 采集当前页 A 快照 + 相机 + 历史槽（在步骤 3 成功前暂不落盘，确保失败时页 A 0 损）
+    const currentSlot = slots.find(slot => slot.id === this.activePageId) ?? slots[0]
+    const pageAChildren = this.snapshotActiveTreeChildren()
+    const pageACamera: PageCameraState | undefined = this.camera
+      ? {
+          x: this.camera.position.x,
+          y: this.camera.position.y,
+          zoom: this.camera.zoom,
+          fitToWindow: Boolean(this.fitToWindow)
+        }
+      : currentSlot.camera
+    const pageAHistory = this.history?.exportSlot(this.projectRevision ?? 0)
+
+    // 3) 离屏预构建目标页 B（失败则直接抛错中止，当前页 A 0 损）
+    const prepared = this.prepareChildren(targetSlot.children)
+
+    currentSlot.children = pageAChildren
+    currentSlot.camera = pageACamera
+    currentSlot.historySlot = pageAHistory
+    Object.assign(currentSlot, buildPageSlotCache(currentSlot.id, currentSlot.name, pageAChildren))
+
+    // 4) 清理选区/悬停并销毁旧 tree.children 挂载新页节点（保留 pasteData 支持跨页复制粘贴）
+    this.vertexEditor?.cancel?.()
+    this.selector?.cancel?.()
+    if (this.selector) this.selector.hoverTarget = null
+    this.replaceChildren(prepared)
+    this.activePageId = targetSlot.id
+    this.recomputeInactiveTotals()
+
+    // 5) 恢复页 B 记忆相机（首次进入有图元调 showAll()，空页归零 zoom = 1）
+    if (this.camera) {
+      if (targetSlot.camera) {
+        this.fitToWindow = targetSlot.camera.fitToWindow
+        this.camera.zoom = targetSlot.camera.zoom
+        this.camera.position.set(targetSlot.camera.x, targetSlot.camera.y)
+        this.orbitControler?.dispatchEvent(OrbitEvent.CHANGE, new OrbitEvent('change'))
+      } else if (prepared.length > 0 && this.keybord?.hotkeys) {
+        this.keybord.hotkeys.showAll()
+      } else {
+        this.fitToWindow = false
+        this.camera.zoom = 1
+        this.camera.position.set(0, 0)
+        this.orbitControler?.dispatchEvent(OrbitEvent.CHANGE, new OrbitEvent('change'))
+      }
+    }
+
+    // 6) 恢复或重锚定页 B 历史栈
+    if (this.history) {
+      this.history.restoreSlot(targetSlot.historySlot, this.projectRevision ?? 0)
+    }
+
+    // 7) 渲染并派发页面切换与状态刷新事件
+    this.render?.()
+    this.dispatchEvent(EditorEvent.PAGE_CHANGE, new EditorEvent('page'))
+    this.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
+    return true
+  }
+
+  addPage(name?: string): DrawingPage {
+    const slots = this.ensurePageSlots()
+    if (slots.length >= MAX_PAGES) {
+      const message = `工程页面数量不能超过 ${MAX_PAGES} 页`
+      throw new ImportDiagnosticError(message, [{ code: 'TOO_MANY_PAGES', path: 'pages', message }], 'schema')
+    }
+    let pageName: string
+    if (name === undefined) {
+      pageName = this.makeDefaultPageName()
+    } else {
+      const normalized = normalizePageName(name)
+      if (!normalized) {
+        const message = `页面名称必填，最长 ${MAX_PAGE_NAME_LENGTH} 字且不能包含控制字符`
+        throw new ImportDiagnosticError(message, [{ code: 'INVALID_PAGE_NAME', path: 'pages.name', message }], 'schema')
+      }
+      pageName = normalized
+    }
+    const newPageId = this.allocatePageId()
+    const newSlot: EditorPageSlot = {
+      id: newPageId,
+      name: pageName,
+      children: [],
+      ...buildPageSlotCache(newPageId, pageName, [])
+    }
+    const activeSnapshot = this.getActivePageSnapshot()
+    const previewPages: DrawingPage[] = [
+      ...slots.map(slot => ({
+        id: slot.id,
+        name: slot.name,
+        children: slot.id === this.activePageId ? activeSnapshot.children : slot.children
+      })),
+      { id: newPageId, name: pageName, children: [] }
+    ]
+    assertFileSize(
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        project: activeSnapshot.project,
+        children: [],
+        pages: previewPages,
+        activePageId: newPageId
+      })
+    )
+    slots.push(newSlot)
+    this.recomputeInactiveTotals()
+    this.switchPage(newPageId)
+    this.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('page'))
+    return { id: newPageId, name: pageName, children: [] }
+  }
+
+  renamePage(pageId: string, name: string): DrawingPage {
+    const slots = this.ensurePageSlots()
+    const slot = slots.find(item => item.id === pageId)
+    if (!slot) {
+      const message = `页面「${pageId}」不存在`
+      throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'pages', message }], 'schema')
+    }
+    const validName = normalizePageName(name)
+    if (!validName) {
+      const message = `页面名称必填，最长 ${MAX_PAGE_NAME_LENGTH} 字且不能包含控制字符`
+      throw new ImportDiagnosticError(message, [{ code: 'INVALID_PAGE_NAME', path: 'pages.name', message }], 'schema')
+    }
+    const currentChildren = slot.id === this.activePageId ? this.snapshotActiveTreeChildren() : slot.children
+    if (slot.name === validName) {
+      return { id: slot.id, name: slot.name, children: _.cloneDeep(currentChildren) }
+    }
+    const prevName = slot.name
+    slot.name = validName
+    Object.assign(slot, buildPageSlotCache(slot.id, validName, currentChildren))
+    this.recomputeInactiveTotals()
+    try {
+      this.serializeWithActiveSnapshot(this.getActivePageSnapshot())
+    } catch (error) {
+      slot.name = prevName
+      Object.assign(slot, buildPageSlotCache(slot.id, prevName, currentChildren))
+      this.recomputeInactiveTotals()
+      throw error
+    }
+    this.dispatchPageMutationEvents()
+    return { id: slot.id, name: slot.name, children: _.cloneDeep(currentChildren) }
+  }
+
+  duplicatePage(pageId: string): DrawingPage {
+    const slots = this.ensurePageSlots()
+    if (slots.length >= MAX_PAGES) {
+      const message = `工程页面数量不能超过 ${MAX_PAGES} 页`
+      throw new ImportDiagnosticError(message, [{ code: 'TOO_MANY_PAGES', path: 'pages', message }], 'schema')
+    }
+    const sourceIdx = slots.findIndex(slot => slot.id === pageId)
+    if (sourceIdx < 0) {
+      const message = `页面「${pageId}」不存在`
+      throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'pages', message }], 'schema')
+    }
+    if (pageId === this.activePageId && this.selector?.editing) {
+      this.selector.closeInnerEditor(false)
+    }
+    const sourceSlot = slots[sourceIdx]
+    const activeChildren = this.snapshotActiveTreeChildren()
+    const sourceChildren = pageId === this.activePageId ? activeChildren : sourceSlot.children
+    const currentTotalObjects = countTreeObjects(activeChildren) + (this.inactiveObjectCount ?? 0)
+    assertObjectCount(sourceChildren, currentTotalObjects)
+
+    const existingUuids = this.collectAllPageUuids(activeChildren)
+    const newPageId = this.allocatePageId()
+    const copyName = this.makeDuplicatePageName(sourceSlot.name)
+    const cloned = clonePageWithFreshUuids(
+      { id: sourceSlot.id, name: sourceSlot.name, children: sourceChildren },
+      existingUuids,
+      newPageId,
+      copyName
+    )
+    const sourceCamera: PageCameraState | undefined =
+      pageId === this.activePageId && this.camera
+        ? {
+            x: this.camera.position.x,
+            y: this.camera.position.y,
+            zoom: this.camera.zoom,
+            fitToWindow: Boolean(this.fitToWindow)
+          }
+        : sourceSlot.camera
+          ? { ...sourceSlot.camera }
+          : undefined
+
+    const newSlot: EditorPageSlot = {
+      id: cloned.id,
+      name: cloned.name,
+      children: cloned.children,
+      camera: sourceCamera,
+      ...buildPageSlotCache(cloned.id, cloned.name, cloned.children)
+    }
+
+    const activeSnapshot = this.getActivePageSnapshot()
+    const previewPages: DrawingPage[] = slots.map(slot => ({
+      id: slot.id,
+      name: slot.name,
+      children: slot.id === this.activePageId ? activeSnapshot.children : slot.children
+    }))
+    previewPages.splice(sourceIdx + 1, 0, { id: cloned.id, name: cloned.name, children: cloned.children })
+    assertFileSize(
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        project: activeSnapshot.project,
+        children: cloned.children,
+        pages: previewPages,
+        activePageId: cloned.id
+      })
+    )
+
+    slots.splice(sourceIdx + 1, 0, newSlot)
+    this.recomputeInactiveTotals()
+    this.switchPage(newSlot.id)
+    this.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('page'))
+    return { id: cloned.id, name: cloned.name, children: _.cloneDeep(cloned.children) }
+  }
+
+  setHomePage(pageId: string): void {
+    const slots = this.ensurePageSlots()
+    const idx = slots.findIndex(slot => slot.id === pageId)
+    if (idx < 0) {
+      const message = `页面「${pageId}」不存在`
+      throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'pages', message }], 'schema')
+    }
+    if (idx === 0) return
+    const [target] = slots.splice(idx, 1)
+    slots.unshift(target)
+    this.dispatchPageMutationEvents()
+  }
+
+  deletePage(pageId: string): void {
+    const slots = this.ensurePageSlots()
+    if (slots.length <= 1) {
+      const message = '工程至少需要保留 1 个页面，无法删除最后一页'
+      throw new ImportDiagnosticError(message, [{ code: 'LAST_PAGE_PROTECTED', path: 'pages', message }], 'schema')
+    }
+    const idx = slots.findIndex(slot => slot.id === pageId)
+    if (idx < 0) {
+      const message = `页面「${pageId}」不存在`
+      throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'pages', message }], 'schema')
+    }
+    if (pageId === this.activePageId) {
+      const fallback = slots[idx > 0 ? idx - 1 : 1]
+      this.switchPage(fallback.id)
+    }
+    const removeIdx = this.pages.findIndex(slot => slot.id === pageId)
+    if (removeIdx >= 0) {
+      this.pages.splice(removeIdx, 1)
+    }
+
+    // 清理其余所有页面（含当前激活画布与历史基线）中指向被删页面的 pageLink
+    let activeStripped = false
+    if (typeof this.tree?.traverse === 'function') {
+      this.tree.traverse(node => {
+        if (node === this.tree) return
+        const rawLink = node.userData?.pageLink
+        if (rawLink && typeof rawLink === 'object' && rawLink.targetPageId === pageId) {
+          const nextUserData = { ...node.userData }
+          delete nextUserData.pageLink
+          node.userData = nextUserData
+          activeStripped = true
+        }
+      })
+    }
+    const activeChildrenNow = this.snapshotActiveTreeChildren()
+    for (const slot of this.pages) {
+      if (slot.id === this.activePageId) {
+        slot.children = activeChildrenNow
+        Object.assign(slot, buildPageSlotCache(slot.id, slot.name, activeChildrenNow))
+      } else {
+        const stripped = stripDeletedPageLinks(slot.children, pageId)
+        if (stripped !== slot.children) {
+          slot.children = stripped
+          slot.historySlot = undefined
+          Object.assign(slot, buildPageSlotCache(slot.id, slot.name, stripped))
+        }
+      }
+    }
+    this.recomputeInactiveTotals()
+    if (activeStripped) {
+      this.history?.reset()
+    }
+    this.render?.()
+    this.dispatchPageMutationEvents()
   }
 
   updateProject(next: Project) {
     const project = copyProject(next)
     if (_.isEqual(project, this.project)) return
-    const snapshot = this.getDocument()
-    assertBindings(snapshot.children, project)
-    assertFileSize(JSON.stringify({ ...snapshot, project }))
+    const activeSnapshot = this.getActivePageSnapshot()
+    const slots = this.ensurePageSlots()
+    const multi = slots.length > 1
+    const activeSlot = slots.find(slot => slot.id === this.activePageId) ?? slots[0]
+    assertBindings(activeSnapshot.children, project, multi ? activeSlot?.name : undefined)
+    for (const slot of slots) {
+      if (slot.id === activeSlot?.id) continue
+      assertBindings(slot.children, project, slot.name)
+    }
+    this.serializeWithActiveSnapshot({ ...activeSnapshot, project })
     this.project = project
+    this.projectRevision = (this.projectRevision ?? 0) + 1
     this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
   }
 
@@ -872,8 +1483,9 @@ export class EditorView extends EventDispatcher {
       const staging = new Group()
       staging.add(...prepared)
       syncWireConnections(staging)
+      const ordered = [...staging.children]
       staging.clear()
-      return prepared
+      return ordered
     } catch (error) {
       for (const node of prepared) node.destroy()
       throw error
@@ -905,7 +1517,7 @@ export class EditorView extends EventDispatcher {
     if (stale()) return
     const prepared = this.stageDocument(drawing)
     if (await this.documentSession.confirmDiscard() && !stale()) {
-      this.applyDocument(prepared, drawing.project)
+      this.applyDocument(prepared, drawing.project, drawing)
     } else {
       for (const node of prepared) node.destroy()
     }
@@ -913,15 +1525,56 @@ export class EditorView extends EventDispatcher {
 
   importJson(data: unknown) {
     const drawing = normalizeDocument(data)
-    this.applyDocument(this.stageDocument(drawing), drawing.project)
+    this.applyDocument(this.stageDocument(drawing), drawing.project, drawing)
   }
 
-  private stageDocument({ children, project }: Drawing) {
-    const prepared = this.prepareChildren(children)
+  private stageDocument(drawing: Drawing) {
+    const { project } = drawing
+    const hasExplicitPages = Array.isArray(drawing.pages) && drawing.pages.length > 0
+    if (!hasExplicitPages) {
+      const prepared = this.prepareChildren(drawing.children)
+      try {
+        // Legacy files can grow during migration. Refuse before disturbing the
+        // active drawing if the resulting v2 file could not be saved and reopened.
+        assertFileSize(JSON.stringify({ schemaVersion: SCHEMA_VERSION, project, children: snapshotChildren(prepared) }))
+        return prepared
+      } catch (error) {
+        for (const node of prepared) node.destroy()
+        throw error
+      }
+    }
+
+    const activePage = getActiveDrawingPage(drawing)
+    const prepared = this.prepareChildren(activePage.children)
     try {
-      // Legacy files can grow during migration. Refuse before disturbing the
-      // active drawing if the resulting v2 file could not be saved and reopened.
-      assertFileSize(JSON.stringify({ schemaVersion: SCHEMA_VERSION, project, children: snapshotChildren(prepared) }))
+      const activeCanonical = snapshotChildren(prepared)
+      const allPages = getAllDrawingPages(drawing)
+      const canonicalPages: DrawingPage[] = allPages.map(page => {
+        if (page.id === activePage.id) {
+          return { id: page.id, name: page.name, children: activeCanonical }
+        }
+        const tempNodes = this.prepareChildren(page.children)
+        try {
+          return { id: page.id, name: page.name, children: snapshotChildren(tempNodes) }
+        } finally {
+          for (const node of tempNodes) node.destroy()
+        }
+      })
+      const isDefaultSingle =
+        canonicalPages.length === 1 &&
+        canonicalPages[0].id === DEFAULT_MAIN_PAGE_ID &&
+        canonicalPages[0].name === DEFAULT_MAIN_PAGE_NAME
+      const candidate: Drawing = isDefaultSingle
+        ? { schemaVersion: SCHEMA_VERSION, project, children: activeCanonical }
+        : {
+            schemaVersion: SCHEMA_VERSION,
+            project,
+            children: activeCanonical,
+            pages: canonicalPages,
+            activePageId: activePage.id
+          }
+      assertFileSize(JSON.stringify(candidate))
+      ;(this.stagedPages ??= new WeakMap()).set(prepared, canonicalPages)
       return prepared
     } catch (error) {
       for (const node of prepared) node.destroy()
@@ -929,7 +1582,7 @@ export class EditorView extends EventDispatcher {
     }
   }
 
-  private applyDocument(prepared: Object2D[], project: Project) {
+  private applyDocument(prepared: Object2D[], project: Project, drawing?: Drawing) {
     if (this.downing || this.resizing) this.cancelPointer()
     this.locateHighlight?.clear()
     this.endSymbolDrag()
@@ -949,6 +1602,48 @@ export class EditorView extends EventDispatcher {
       this.dispatchEvent(EditorEvent.PASTE_CHANGE, new EditorEvent('reset'))
     }
     this.project = project
+    this.projectRevision = (this.projectRevision ?? 0) + 1
+
+    const stagedCanonical = this.stagedPages?.get(prepared)
+    this.stagedPages?.delete(prepared)
+    const activeChildren = snapshotChildren(prepared)
+    if (stagedCanonical && stagedCanonical.length > 0) {
+      const resolvedActiveId =
+        drawing?.activePageId && stagedCanonical.some(page => page.id === drawing.activePageId)
+          ? drawing.activePageId
+          : stagedCanonical[0].id
+      this.pages = stagedCanonical.map(page => ({
+        id: page.id,
+        name: page.name,
+        children: page.children,
+        ...buildPageSlotCache(page.id, page.name, page.children)
+      }))
+      this.activePageId = resolvedActiveId
+    } else if (drawing && Array.isArray(drawing.pages) && drawing.pages.length > 0) {
+      const activePage = getActiveDrawingPage(drawing)
+      this.pages = drawing.pages.map(page => {
+        const children = page.id === activePage.id ? activeChildren : _.cloneDeep(page.children)
+        return {
+          id: page.id,
+          name: page.name,
+          children,
+          ...buildPageSlotCache(page.id, page.name, children)
+        }
+      })
+      this.activePageId = activePage.id
+    } else {
+      this.pages = [
+        {
+          id: DEFAULT_MAIN_PAGE_ID,
+          name: DEFAULT_MAIN_PAGE_NAME,
+          children: activeChildren,
+          ...buildPageSlotCache(DEFAULT_MAIN_PAGE_ID, DEFAULT_MAIN_PAGE_NAME, activeChildren)
+        }
+      ]
+      this.activePageId = DEFAULT_MAIN_PAGE_ID
+    }
+    this.recomputeInactiveTotals()
+
     this.replaceChildren(prepared)
     this.documentSession?.markSaved()
     this.history.reset()
@@ -962,6 +1657,7 @@ export class EditorView extends EventDispatcher {
       }
     }
     this.render()
+    this.dispatchEvent(EditorEvent.PAGE_CHANGE, new EditorEvent('page'))
   }
 
   moveSelectionToEdge(edge: 'top' | 'bottom') {

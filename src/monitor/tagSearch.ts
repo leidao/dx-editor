@@ -1,6 +1,6 @@
 import type { IObject } from '@/dxCanvas'
 import { buildPinyinTokens, normalizeGridText } from '@/nodemap/pinyin'
-import { EFFECTS, getAllowedConditions, type Binding, type Entity, type Point, type Project } from './model'
+import { EFFECTS, getAllowedConditions, type Binding, type Drawing, type DrawingPage, type Entity, type Point, type Project } from './model'
 import { kindOf, restrictions } from './references'
 
 export type BindingHealth = 'bound' | 'unbound' | 'issue'
@@ -49,6 +49,8 @@ export type DeviceTagEntry = {
   restricted: boolean
   restrictionText: string
   searchText: string
+  pageId?: string
+  pageName?: string
 }
 
 export type HealthCounts = {
@@ -134,11 +136,28 @@ function shouldIndexNode(node: IObject, hasEntityId: boolean, hasBindings: boole
  */
 export function buildDeviceTagIndex(
   project?: Partial<Project> | null,
-  children?: IObject[] | null
+  children?: IObject[] | null,
+  pages?: DrawingPage[] | null
 ): DeviceTagEntry[] {
   const entities = Array.isArray(project?.entities) ? project.entities : []
   const points = Array.isArray(project?.points) ? project.points : []
-  const roots = Array.isArray(children) ? children : []
+  const multiPage = Array.isArray(pages) && pages.length > 1
+  const pageList: Array<{ id?: string; name?: string; children: unknown }> = multiPage
+    ? pages.map(page => ({
+        id: safeString(page?.id),
+        name: safeString(page?.name),
+        children: page?.children
+      }))
+    : [
+        {
+          children:
+            Array.isArray(pages) && pages.length === 1 && Array.isArray(pages[0]?.children)
+              ? pages[0].children
+              : Array.isArray(children)
+                ? children
+                : []
+        }
+      ]
 
   const entityMap = new Map<string, Entity>()
   for (const entity of entities) {
@@ -172,6 +191,8 @@ export function buildDeviceTagIndex(
     bindings: IndexedBinding[]
     issues: BindingIssue[]
     duplicateKeys: Array<{ key: string; pointId: string; pointLabel: string }>
+    pageId?: string
+    pageName?: string
   }
 
   const drafts: DraftRecord[] = []
@@ -179,7 +200,12 @@ export function buildDeviceTagIndex(
   const seenUuids = new Set<string>()
   let order = 0
 
-  function visit(nodes: unknown, parentNames: string[], inheritedRestriction: string) {
+  function visit(
+    nodes: unknown,
+    parentNames: string[],
+    inheritedRestriction: string,
+    pageScope: { id?: string; name?: string }
+  ) {
     if (!Array.isArray(nodes)) return
     for (const raw of nodes) {
       if (!raw || typeof raw !== 'object') continue
@@ -275,9 +301,10 @@ export function buildDeviceTagIndex(
               localSeen.add(localKey)
             }
 
-            // 跨图元重复绑定检测：同类别设备/组件（排除共享状态变色或潮流的导线）绑定同一 (pointId, effect) 视为重复配置
+            // 跨图元重复绑定检测：同一页面内同类别设备/组件（排除共享状态变色或潮流的导线）绑定同一 (pointId, effect) 视为重复配置
             if (point && category !== 'wire') {
-              const globalKey = `${category}::${pointId}::${effect}`
+              const scopePrefix = pageScope.id ? `${pageScope.id}::` : ''
+              const globalKey = `${scopePrefix}${category}::${pointId}::${effect}`
               let owners = categoryPointOwners.get(globalKey)
               if (!owners) {
                 owners = new Set()
@@ -322,17 +349,21 @@ export function buildDeviceTagIndex(
           textContent,
           bindings: indexedBindings,
           issues,
-          duplicateKeys
+          duplicateKeys,
+          pageId: pageScope.id,
+          pageName: pageScope.name
         })
       }
 
       if (Array.isArray(node.children) && node.children.length > 0) {
-        visit(node.children, [...parentNames, nodeName], restrictionText)
+        visit(node.children, [...parentNames, nodeName], restrictionText, pageScope)
       }
     }
   }
 
-  visit(roots, [], '')
+  for (const page of pageList) {
+    visit(page.children, [], '', multiPage ? { id: page.id, name: page.name } : {})
+  }
 
   // 合并跨图元重复绑定诊断并生成最终索引项
   const entries: DeviceTagEntry[] = drafts.map(draft => {
@@ -364,6 +395,7 @@ export function buildDeviceTagIndex(
       draft.entity?.kind ?? '',
       draft.entity?.voltage ?? '',
       draft.entity?.location ?? '',
+      draft.pageName ?? '',
       draft.path,
       draft.textContent,
       ...draft.bindings.flatMap(b => [
@@ -382,7 +414,8 @@ export function buildDeviceTagIndex(
       ...buildPinyinTokens(draft.name),
       ...buildPinyinTokens(draft.entity?.name ?? ''),
       ...buildPinyinTokens(draft.entity?.kind ?? ''),
-      ...buildPinyinTokens(draft.entity?.location ?? '')
+      ...buildPinyinTokens(draft.entity?.location ?? ''),
+      ...buildPinyinTokens(draft.pageName ?? '')
     ]
     const rawJoined = tokens.filter(Boolean).join(' ').toLocaleLowerCase()
     const normalizedJoined = normalizeGridText(rawJoined)
@@ -405,7 +438,8 @@ export function buildDeviceTagIndex(
       issues,
       restricted: Boolean(draft.restrictionText),
       restrictionText: draft.restrictionText,
-      searchText
+      searchText,
+      ...(multiPage && draft.pageId ? { pageId: draft.pageId, pageName: draft.pageName ?? '' } : {})
     }
   })
 
@@ -419,6 +453,12 @@ export function buildDeviceTagIndex(
   })
 
   return entries
+}
+
+/** 面向 Drawing 的便捷检索索引入口：单页工程保持原样，多页工程跨全页索引并附带 pageId / pageName。 */
+export function buildDrawingDeviceTagIndex(drawing?: Partial<Drawing> | null): DeviceTagEntry[] {
+  if (!drawing || typeof drawing !== 'object') return []
+  return buildDeviceTagIndex(drawing.project, drawing.children, drawing.pages)
 }
 
 function emptyCounts(): HealthCounts {

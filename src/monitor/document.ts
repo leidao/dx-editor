@@ -2,7 +2,19 @@ import type { IObject } from '@/dxCanvas'
 import { MAX_CURVE_KNOTS } from '../dxCanvas/objects/drawingPath'
 import { TABLE_LIMITS } from '../dxCanvas/objects/drawingTable'
 import { DiagnosticCollector, ImportDiagnosticError, joinPath } from './importDiagnostics'
-import { emptyProject, MAX_DRAWING_NUMBER, MAX_FILE_BYTES, newId, SCHEMA_VERSION, type Drawing, type Project } from './model'
+import {
+  emptyProject,
+  MAX_DRAWING_NUMBER,
+  MAX_FILE_BYTES,
+  MAX_PAGE_NAME_LENGTH,
+  MAX_PAGES,
+  newId,
+  SCHEMA_VERSION,
+  type Drawing,
+  type DrawingPage,
+  type Project
+} from './model'
+import { DEFAULT_MAIN_PAGE_ID, DEFAULT_MAIN_PAGE_NAME, isValidPageId, normalizePageName } from './pages'
 import { assertBindings, validateBindings, validateProject, visitObjects } from './validation'
 
 const MAX_DEPTH = 24
@@ -29,7 +41,15 @@ export function assertObjectCount(children: IObject[], extra = 0) {
 /** Validate the resulting file before committing a batch of additions. */
 export function assertAppend(drawing: Drawing, additions: IObject[]) {
   const children = drawing.children.concat(additions)
-  assertObjectCount(children)
+  let inactiveCount = 0
+  if (Array.isArray(drawing.pages) && drawing.pages.length > 0) {
+    const activeId = drawing.activePageId ?? drawing.pages[0].id
+    for (const page of drawing.pages) {
+      if (page.id === activeId) continue
+      visitObjects(page.children, () => { inactiveCount++ })
+    }
+  }
+  assertObjectCount(children, inactiveCount)
   const checked = new Set<string>()
   const collector = new DiagnosticCollector()
   visitObjects(additions, item => {
@@ -37,13 +57,19 @@ export function assertAppend(drawing: Drawing, additions: IObject[]) {
   })
   collector.throwIfAny('schema')
   assertBindings(additions, drawing.project)
-  assertFileSize(JSON.stringify({ ...drawing, children }))
+  if (Array.isArray(drawing.pages) && drawing.pages.length > 0) {
+    const activeId = drawing.activePageId ?? drawing.pages[0].id
+    const pages = drawing.pages.map(page => (page.id === activeId ? { ...page, children } : page))
+    assertFileSize(JSON.stringify({ ...drawing, children, pages }))
+  } else {
+    assertFileSize(JSON.stringify({ ...drawing, children }))
+  }
 }
 
 /** Check a committed canvas snapshot in a single pass. Existing image sources
  * were vetted on entry and need no second decode during pointer edits. */
-export function assertEditGeometry(children: IObject[]) {
-  let count = 0
+export function assertEditGeometry(children: IObject[], extraCount = 0) {
+  let count = extraCount
   const collector = new DiagnosticCollector()
   visitObjects(children, item => {
     if (collector.full) return
@@ -361,7 +387,7 @@ function checkGeometry(item: IObject, checked: Set<string>, path: string, collec
 }
 
 function checkMetadata(item: IObject, path: string, collector: DiagnosticCollector) {
-  const keys = ['entityId', 'bindings', 'widget']
+  const keys = ['entityId', 'bindings', 'widget', 'pageLink']
   if (item.tag === 'Line') keys.push('role', 'pathKind', 'connections', '_points', '_movePoints')
   if (item.tag === 'Rect') keys.push('table')
   if (item.tag === 'Img') keys.push('ellipseData', 'portSize', 'junction', 'symbolId')
@@ -373,6 +399,26 @@ function checkMetadata(item: IObject, path: string, collector: DiagnosticCollect
   }
   if ('widget' in data && typeof data.widget !== 'string') {
     collector.add(joinPath(userDataPath, 'widget'), 'INVALID_WIDGET', '监控组件类型无效')
+  }
+  if ('pageLink' in data) {
+    if (data.pageLink === undefined) {
+      delete data.pageLink
+    } else {
+      const linkPath = joinPath(userDataPath, 'pageLink')
+      if (checkFields(data.pageLink, ['targetPageId', 'focusEntityId'], '页面跳转配置', linkPath, collector) || isPlainRecord(data.pageLink)) {
+        const link = data.pageLink as IObject
+        if (!isValidPageId(link.targetPageId)) {
+          collector.add(joinPath(linkPath, 'targetPageId'), 'INVALID_PAGE_LINK_TARGET', '跳转目标页面 ID 无效')
+        }
+        if ('focusEntityId' in link) {
+          if (link.focusEntityId === undefined) {
+            delete link.focusEntityId
+          } else if (!isValidPageId(link.focusEntityId)) {
+            collector.add(joinPath(linkPath, 'focusEntityId'), 'INVALID_PAGE_LINK_ENTITY', '跳转聚焦设备 ID 无效')
+          }
+        }
+      }
+    }
   }
   if (data.bindings !== undefined) {
     const bindingsPath = joinPath(userDataPath, 'bindings')
@@ -511,16 +557,21 @@ export function normalizeDocument(input: unknown): Drawing {
       collector.add('tag', 'INVALID_LEGACY_TAG', '旧版图纸应为 Scene 场景')
     }
   } else {
-    checkFields(root, ['schemaVersion', 'project', 'children'], '工程文件', '$', collector)
+    checkFields(root, ['schemaVersion', 'project', 'children', 'pages', 'activePageId'], '工程文件', '$', collector)
   }
 
   const project = legacy ? emptyProject() : (collectProject(root.project, collector, 'project') ?? emptyProject())
-  const objects = new Map<string, IObject>()
-  const objectPaths = new Map<string, string>()
+  const allUuids = new Set<string>()
   const checked = new Set<string>()
   let totalCount = 0
 
-  function load(items: unknown, depth: number, basePath: string): IObject[] {
+  function load(
+    items: unknown,
+    depth: number,
+    basePath: string,
+    pageObjects: Map<string, IObject>,
+    pagePaths: Map<string, string>
+  ): IObject[] {
     if (collector.full) return []
     if (depth > MAX_DEPTH) {
       collector.add(basePath, 'MAX_DEPTH_EXCEEDED', `图形嵌套超过 ${MAX_DEPTH} 层`)
@@ -556,30 +607,136 @@ export function normalizeDocument(input: unknown): Drawing {
       if (legacy && !('uuid' in item)) item.uuid = newId('shape')
       if (!validId(item.uuid)) {
         collector.add(joinPath(itemPath, 'uuid'), 'INVALID_UUID', '图形 ID 缺失或无效')
-      } else if (objects.has(item.uuid)) {
+      } else if (allUuids.has(item.uuid)) {
         collector.add(joinPath(itemPath, 'uuid'), 'DUPLICATE_UUID', `图形 ID 重复「${item.uuid}」`)
       } else {
-        objects.set(item.uuid, item)
-        objectPaths.set(item.uuid, itemPath)
+        allUuids.add(item.uuid)
+        pageObjects.set(item.uuid, item)
+        pagePaths.set(item.uuid, itemPath)
       }
       if (legacy) migrateNumericStyles(item)
       checkGeometry(item, checked, itemPath, collector)
       if (hasValidUserData) checkMetadata(item, itemPath, collector)
       if (item.tag === 'Box' || item.tag === 'Group') {
-        item.children = load(item.children, depth + 1, joinPath(itemPath, 'children'))
+        item.children = load(item.children, depth + 1, joinPath(itemPath, 'children'), pageObjects, pagePaths)
       }
       loaded.push(item)
     }
     return loaded
   }
 
-  const children = load(root.children, 1, 'children')
-  if (!collector.full) checkConnections(objects, objectPaths, collector)
-  if (!collector.full && (legacy || isPlainRecord(root.project))) {
-    const bindingProject = (legacy ? project : root.project) as Project
-    validateBindings(children, bindingProject, collector, 'children')
+  // 单页路径：输入未提供 pages 时严格保持三键输出（若存在孤立 activePageId 则报错拦截）
+  if (legacy || root.pages === undefined) {
+    if (!legacy && root.activePageId !== undefined) {
+      collector.add('activePageId', 'INVALID_ACTIVE_PAGE', '单页工程不能单独设置 activePageId，请同时提供 pages 数组')
+    }
+    const objects = new Map<string, IObject>()
+    const objectPaths = new Map<string, string>()
+    const children = load(root.children, 1, 'children', objects, objectPaths)
+    if (!collector.full) checkConnections(objects, objectPaths, collector)
+    if (!collector.full && (legacy || isPlainRecord(root.project))) {
+      const bindingProject = (legacy ? project : root.project) as Project
+      validateBindings(children, bindingProject, collector, 'children')
+    }
+
+    collector.throwIfAny('schema')
+    return { schemaVersion: SCHEMA_VERSION, project, children: JSON.parse(JSON.stringify(children)) }
+  }
+
+  // 多页单一数据源路径：顶层镜像 root.children 不重复计入 totalCount，仅在传入非数组脏值时报错
+  if (root.children !== undefined && !Array.isArray(root.children)) {
+    collector.add('children', 'MISSING_CHILDREN', '图纸或分组缺少 children 数组')
+  }
+  if (!Array.isArray(root.pages)) {
+    collector.add('pages', 'INVALID_PAGES', '工程页面列表应为数组')
+    collector.throwIfAny('schema')
+  }
+  const rawPages = root.pages as unknown[]
+  if (rawPages.length < 1) {
+    collector.add('pages', 'EMPTY_PAGES', '多页工程至少需要 1 个页面')
+  } else if (rawPages.length > MAX_PAGES) {
+    collector.add('pages', 'TOO_MANY_PAGES', `工程页面数量不能超过 ${MAX_PAGES} 页`)
+  }
+
+  const seenPageIds = new Set<string>()
+  const normalizedPages: DrawingPage[] = []
+  const inspectCount = Math.min(rawPages.length, MAX_PAGES)
+  for (let i = 0; i < inspectCount; i++) {
+    if (collector.full) break
+    const pagePath = joinPath('pages', i)
+    const rawPage = rawPages[i]
+    checkFields(rawPage, ['id', 'name', 'children'], '页面', pagePath, collector)
+    if (!isPlainRecord(rawPage)) continue
+
+    let pageId = ''
+    if (!isValidPageId(rawPage.id)) {
+      collector.add(joinPath(pagePath, 'id'), 'INVALID_PAGE_ID', '页面 ID 缺失或无效')
+    } else if (seenPageIds.has(rawPage.id)) {
+      collector.add(joinPath(pagePath, 'id'), 'DUPLICATE_PAGE_ID', `页面 ID 重复「${rawPage.id}」`)
+    } else {
+      pageId = rawPage.id
+      seenPageIds.add(pageId)
+    }
+
+    const pageName = normalizePageName(rawPage.name)
+    if (!pageName) {
+      collector.add(
+        joinPath(pagePath, 'name'),
+        'INVALID_PAGE_NAME',
+        `页面名称必填，最长 ${MAX_PAGE_NAME_LENGTH} 字且不能包含控制字符`
+      )
+    }
+
+    const pageObjects = new Map<string, IObject>()
+    const pagePaths = new Map<string, string>()
+    const childrenPath = joinPath(pagePath, 'children')
+    const pageChildren = load(rawPage.children, 1, childrenPath, pageObjects, pagePaths)
+    if (!collector.full) checkConnections(pageObjects, pagePaths, collector)
+    if (!collector.full && isPlainRecord(root.project)) {
+      validateBindings(
+        pageChildren,
+        root.project as Project,
+        collector,
+        childrenPath,
+        rawPages.length > 1 ? (pageName ?? undefined) : undefined
+      )
+    }
+
+    normalizedPages.push({
+      id: pageId,
+      name: pageName ?? '',
+      children: pageChildren
+    })
+  }
+
+  let activePageId = normalizedPages[0]?.id ?? DEFAULT_MAIN_PAGE_ID
+  if (root.activePageId !== undefined) {
+    if (typeof root.activePageId !== 'string' || !isValidPageId(root.activePageId) || !seenPageIds.has(root.activePageId)) {
+      collector.add('activePageId', 'INVALID_ACTIVE_PAGE', '当前激活页 ID 无效或不存在')
+    } else {
+      activePageId = root.activePageId
+    }
   }
 
   collector.throwIfAny('schema')
-  return { schemaVersion: SCHEMA_VERSION, project, children: JSON.parse(JSON.stringify(children)) }
+
+  const activePage = normalizedPages.find(page => page.id === activePageId) ?? normalizedPages[0]
+  const clonedPages: DrawingPage[] = JSON.parse(JSON.stringify(normalizedPages))
+  const clonedActiveChildren: IObject[] = JSON.parse(JSON.stringify(activePage.children))
+
+  if (
+    clonedPages.length === 1 &&
+    clonedPages[0].id === DEFAULT_MAIN_PAGE_ID &&
+    clonedPages[0].name === DEFAULT_MAIN_PAGE_NAME
+  ) {
+    return { schemaVersion: SCHEMA_VERSION, project, children: clonedActiveChildren }
+  }
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    project,
+    children: clonedActiveChildren,
+    pages: clonedPages,
+    activePageId
+  }
 }

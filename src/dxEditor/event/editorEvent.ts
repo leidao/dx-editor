@@ -13,7 +13,7 @@ type Type =
   'hover' | 'hoverLeave' | 'hoverEnter' | 'select' | 'unselect' |
   'add' | 'update' | 'remove' | 'before_paste' | 'paste' | 'shear' | 'copy' |
   'openInnerEdit' | 'closeInnerEdit' | 'drag' | 'end' | 'start' |
-  'redo' | 'undo' | 'reset' | 'find' | 'save' | 'editTable' | 'makeSymbol'
+  'redo' | 'undo' | 'reset' | 'find' | 'save' | 'editTable' | 'makeSymbol' | 'page'
 
 export class EditorEvent extends IEvent {
 
@@ -42,6 +42,7 @@ export class EditorEvent extends IEvent {
   static SAVE = 'editor.save'
   static SAVED = 'editor.saved'
   static VIEW_CHANGE = 'editor.view_change'
+  static PAGE_CHANGE = 'editor.page_change'
 
   cancel?: boolean
   cell?: { row: number, col: number }

@@ -4,6 +4,8 @@ export const SCHEMA_VERSION = 2
 export const DEFAULT_BACKGROUND = '#F6F9FD'
 export const MAX_FILE_BYTES = 16 * 1024 * 1024
 export const MAX_DRAWING_NUMBER = 1_000_000_000
+export const MAX_PAGES = 20
+export const MAX_PAGE_NAME_LENGTH = 40
 export const GITHUB_REPO_URL = 'https://github.com/leidao/dx-editor'
 
 export type Scalar = number | boolean | string
@@ -11,6 +13,18 @@ export type RoutingSettings = {
   separateParallelConnectors?: boolean
   parallelLaneSpacing?: number
   maxLaneEdges?: number
+}
+
+export type PageLink = {
+  targetPageId: string
+  /** 可选：下钻进入目标页后自动居中聚焦并脉冲高亮该设备（对齐实仓 Entity.id） */
+  focusEntityId?: string
+}
+
+export type DrawingPage = {
+  id: string          // 满足 validId (/^[\w:.-]{1,128}$/ 且非原型保留字)
+  name: string        // 1..40 字，禁控制字符
+  children: IObject[]
 }
 
 export type Project = {
@@ -23,7 +37,15 @@ export type Project = {
   /** 可选正交连线路由配置，未含该字段的旧工程自动回退默认值 */
   routing?: RoutingSettings
 }
-export type Drawing = { schemaVersion: 2, project: Project, children: IObject[] }
+export type Drawing = {
+  schemaVersion: 2
+  project: Project
+  /** 当前激活页（单页时即唯一页）的图元列表，保证所有只读当前页消费方零改动兼容 */
+  children: IObject[]
+  /** 仅多页工程存在；单页工程严格省略这两个键（严禁出现 pages: undefined！） */
+  pages?: DrawingPage[]
+  activePageId?: string
+}
 export type SourceConfig = {
   id: string
   name: string

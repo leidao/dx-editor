@@ -23,6 +23,12 @@ function gestureTargetKey(target: unknown): string {
 
 export type Queue = { [key: number]: { redo: Patch[], undo: Patch[], label: string, focus: string[] } }
 type Snapshot = { project?: Project, children: IObject[] }
+export type HistorySlotState = {
+  current: number
+  queue: Queue
+  initialState: Snapshot
+  projectRevision: number
+}
 const edits = [EditorEvent.ADD, EditorEvent.REMOVE, EditorEvent.UPDATE]
 
 export default class HistoryManager {
@@ -53,7 +59,33 @@ export default class HistoryManager {
 
   private snapshot(): Snapshot {
     // Keep scene order even when multiple objects share the same layer index.
+    // 单页模式直接复用 getDocument()（仅单次序列化且无多页字段）；多页模式仅快照并 diff 当前激活页 { project, children }。
+    if (this.editor.isMultiPageMode?.()) {
+      return this.editor.getActivePageSnapshot()
+    }
     return this.editor.getDocument?.() ?? { children: this.editor.tree.toJSON().children ?? [] }
+  }
+
+  exportSlot(projectRevision: number): HistorySlotState {
+    this.gesture = undefined
+    return {
+      current: this.current,
+      queue: _.cloneDeep(this.queue),
+      initialState: _.cloneDeep(this.initialState),
+      projectRevision
+    }
+  }
+
+  restoreSlot(slot: HistorySlotState | undefined, currentProjectRevision: number) {
+    this.gesture = undefined
+    if (slot && slot.projectRevision === currentProjectRevision) {
+      this.current = slot.current
+      this.queue = _.cloneDeep(slot.queue)
+      this.initialState = _.cloneDeep(slot.initialState)
+      this.editor.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('reset'))
+      return
+    }
+    this.reset()
   }
 
   reset() {
@@ -71,9 +103,18 @@ export default class HistoryManager {
     const change = new EditorEvent('redo')
     if (data.project) {
       try {
-        assertEditGeometry(data.children)
-        change.snapshot = JSON.stringify(data)
-        assertFileSize(change.snapshot)
+        const inactiveCount = this.editor.getInactiveObjectCount?.() ?? 0
+        assertEditGeometry(data.children, inactiveCount)
+        if (this.editor.isMultiPageMode?.() && typeof this.editor.serializeWithActiveSnapshot === 'function') {
+          change.snapshot = this.editor.serializeWithActiveSnapshot({
+            schemaVersion: 2,
+            project: data.project,
+            children: data.children
+          })
+        } else {
+          change.snapshot = JSON.stringify(data)
+          assertFileSize(change.snapshot)
+        }
       } catch (error) {
         this.gesture = undefined
         // A label, property or SVG can exceed the file limit even when there
@@ -112,12 +153,21 @@ export default class HistoryManager {
   private restoreScene(snapshot: Snapshot, focus: string[] = []) {
     // Canvas constructors retain nested objects, while Immer snapshots are immutable.
     const { project, children } = _.cloneDeep(snapshot)
+    if (project && typeof this.editor.assertInactivePagesBindings === 'function') {
+      this.editor.assertInactivePagesBindings(project)
+    }
     const selected = this.editor.selector.list?.map(node => node.uuid) ?? []
     // 先解除旧选区再销毁旧节点，防止 onUnSelect 回写已销毁 Img 的 src 触发无用解码
     this.editor.selector.cancel()
     this.editor.selector.hoverTarget = null
     // 先恢复 project 再重建场景树，确保 replaceChildren 同步平行通道时读取到对应历史版本的 project.routing
-    if (project) this.editor.project = project
+    if (project) {
+      const projectChanged = !_.isEqual(project, this.editor.project)
+      this.editor.project = project
+      if (projectChanged && typeof this.editor.bumpProjectRevision === 'function') {
+        this.editor.bumpProjectRevision()
+      }
+    }
     this.editor.exportJson(children)
     if (this.editor.selector.select && (selected.length || focus.length)) {
       const nodes = new Map<string, Object2D>()
@@ -145,7 +195,12 @@ export default class HistoryManager {
     if (this.editor.tool?.activeTool) this.editor.finishTool()
     // Only reconstruct the final drawing. Draft recovery cannot see intermediate states.
     const next = applyPatches(this.initialState, patches.flat())
-    this.restoreScene(next, focus)
+    try {
+      this.restoreScene(next, focus)
+    } catch (error) {
+      this.editor.reportError((error as Error).message)
+      return
+    }
     this.initialState = next
     this.current = target
     this.editor.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent(action))

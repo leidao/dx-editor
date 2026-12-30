@@ -19,7 +19,8 @@ export function designChildren(editor: EditorView) {
 /** Reject before typing or starting a gesture, including the child of a label. */
 export function hasRoom(editor: EditorView, extra = 1) {
   try {
-    assertObjectCount(designChildren(editor), extra)
+    const inactiveCount = typeof editor.getInactiveObjectCount === 'function' ? editor.getInactiveObjectCount() : 0
+    assertObjectCount(designChildren(editor), extra + inactiveCount)
     return true
   } catch (error) {
     editor.reportError((error as Error).message + '，请先移除部分图形')
