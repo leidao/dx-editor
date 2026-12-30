@@ -12,6 +12,7 @@ import _ from 'lodash'
 import globalConfig from './config'
 import { getClosestTimesVal } from './utils'
 import { createSymbol } from './symbol'
+import { instantiateCustomSymbol, type CustomSymbolDef } from './customSymbol'
 import { designChildren, hasRoom, pendingShape, snapshotChildren } from './design'
 import { OrbitEvent, OrbitControler, Camera, Scene, IObject, Group, Text, Object2D, type FitPadding } from '@/dxCanvas'
 import { Ruler, Grid, Guideline } from './objects'
@@ -404,7 +405,7 @@ export class EditorView extends EventDispatcher {
   }
 
 
-  private draggedSymbol?: { url: string, name: string }
+  private draggedSymbol?: { url: string; name: string } | { customSymbol: CustomSymbolDef }
 
   beginSymbolDrag(item: { url: string, name: string }) {
     this.finishTool()
@@ -412,6 +413,36 @@ export class EditorView extends EventDispatcher {
     this.domElement.addEventListener('dragenter', this.dragenter)
     this.domElement.addEventListener('dragover', this.dragover)
     this.domElement.addEventListener('drop', this.drop)
+  }
+
+  beginCustomSymbolDrag(def: CustomSymbolDef) {
+    this.finishTool()
+    this.draggedSymbol = { customSymbol: def }
+    this.domElement.addEventListener('dragenter', this.dragenter)
+    this.domElement.addEventListener('dragover', this.dragover)
+    this.domElement.addEventListener('drop', this.drop)
+  }
+
+  placeCustomSymbol(def: CustomSymbolDef, worldCenter?: [number, number]) {
+    if (this.suspended || !hasRoom(this)) return null
+    try {
+      const image = instantiateCustomSymbol(def)
+      const cx = worldCenter ? worldCenter[0] : this.camera.position.x
+      const cy = worldCenter ? worldCenter[1] : this.camera.position.y
+      image.position.set(
+        getClosestTimesVal(cx - image.size.x / 2, globalConfig.moveSize),
+        getClosestTimesVal(cy - image.size.y / 2, globalConfig.moveSize)
+      )
+      image.computeBoundsBox(false)
+      this.tree.add(image)
+      this.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: image }))
+      this.selector.select(image)
+      this.render()
+      return image
+    } catch {
+      this.reportError('无法放置自定义图元，请重试')
+      return null
+    }
   }
 
   endSymbolDrag() {
@@ -433,7 +464,14 @@ export class EditorView extends EventDispatcher {
     event.preventDefault()
     const item = this.draggedSymbol
     this.endSymbolDrag()
-    if (this.suspended || !item || event.dataTransfer?.getData('img') !== item.url ||
+    if (this.suspended || !item) return
+    if ('customSymbol' in item) {
+      if (event.dataTransfer?.getData('customSymbolId') !== item.customSymbol.id) return
+      const coord = this.tree.getWorldByClient(event.clientX, event.clientY)
+      this.placeCustomSymbol(item.customSymbol, [coord.x, coord.y])
+      return
+    }
+    if (event.dataTransfer?.getData('img') !== item.url ||
       event.dataTransfer?.getData('name') !== item.name) return
     const generation = this.generation
     const coord = this.tree.getWorldByClient(event.clientX, event.clientY)

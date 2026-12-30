@@ -79,6 +79,17 @@ export type ImportSymbolPackResult = {
 
 type StoreListener = () => void
 const listeners = new Set<StoreListener>()
+let sessionCorruptRecovered = false
+
+export function hasPendingCorruptRecoveryNotice(): boolean {
+  return sessionCorruptRecovered
+}
+
+export function dismissCorruptRecoveryNotice(): void {
+  if (!sessionCorruptRecovered) return
+  sessionCorruptRecovered = false
+  notifyListeners()
+}
 
 export function subscribeCustomSymbols(listener: StoreListener): () => void {
   listeners.add(listener)
@@ -232,6 +243,9 @@ export function loadCustomSymbolLibrary(explicitStorage?: StorageLike): LoadSymb
       }
     } catch {
       // 忽略清理异常
+    }
+    if (!explicitStorage) {
+      sessionCorruptRecovered = true
     }
     return {
       symbols: [],

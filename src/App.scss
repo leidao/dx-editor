@@ -628,14 +628,19 @@
     background: transparent;
     transition: background-color var(--dx-transition-fast), color var(--dx-transition-fast);
 
-    &:hover,
-    &:focus-visible {
+    &:hover:not(:disabled),
+    &:focus-visible:not(:disabled) {
       background: var(--dx-accent-soft);
       color: var(--dx-accent-text);
     }
 
-    &:active {
+    &:active:not(:disabled) {
       background: var(--dx-active-bg);
+    }
+
+    &:disabled {
+      color: var(--dx-text-disabled);
+      cursor: not-allowed;
     }
   }
 

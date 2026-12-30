@@ -12,7 +12,7 @@ type Type =
   'hover' | 'hoverLeave' | 'hoverEnter' | 'select' | 'unselect' |
   'add' | 'update' | 'remove' | 'before_paste' | 'paste' | 'shear' | 'copy' |
   'openInnerEdit' | 'closeInnerEdit' | 'drag' | 'end' | 'start' |
-  'redo' | 'undo' | 'reset' | 'find' | 'save' | 'editTable'
+  'redo' | 'undo' | 'reset' | 'find' | 'save' | 'editTable' | 'makeSymbol'
 
 export class EditorEvent extends IEvent {
 
@@ -37,19 +37,21 @@ export class EditorEvent extends IEvent {
   static HISTORY_CHANGE = 'editor.history_change'
   static FIND = 'editor.find'
   static EDIT_TABLE = 'editor.editTable'
+  static MAKE_SYMBOL = 'editor.makeSymbol'
   static SAVE = 'editor.save'
   static SAVED = 'editor.saved'
   static VIEW_CHANGE = 'editor.view_change'
 
   cancel?: boolean
   cell?: { row: number, col: number }
+  symbolId?: string
   /** The validated document for this committed edit, shared with draft storage. */
   snapshot?: string
   historyGroup?: symbol
   historyLabel?: string
   constructor(type: Type, data: {
     target?: Object2D | Object2D[], origin?: PointerEvent | DragEvent | null, cancel?: boolean,
-    cell?: EditorEvent['cell'], historyGroup?: symbol, historyLabel?: string
+    cell?: EditorEvent['cell'], symbolId?: string, historyGroup?: symbol, historyLabel?: string
   } = {}) {
     super(type)
     Object.assign(this, data)

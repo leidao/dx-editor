@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button, ColorPicker } from 'antd'
-import { GroupOutlined, UngroupOutlined, ArrowUpOutlined } from '@ant-design/icons'
+import { AppstoreAddOutlined, GroupOutlined, UngroupOutlined, ArrowUpOutlined } from '@ant-design/icons'
 import { Text, Line, Img, Box, Rect, Ellipse, Object2D, Group } from '@/dxCanvas'
 import { groupSelection, ungroupSelection } from '@/dxEditor/grouping'
 import { EditorEvent } from '@/dxEditor/event'
@@ -103,6 +103,18 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
       </label> : <div className="dx-prop-row">已选择 {selected.length} 个图形
         <Button size="small" icon={<GroupOutlined />} aria-label="组合" onClick={() => groupSelection(editor)}>组合</Button>
       </div>}
+      <div className="dx-prop-row">
+        <span>自定义模板</span>
+        <Button
+          size="small"
+          icon={<AppstoreAddOutlined />}
+          aria-label="制作自定义图元"
+          title="将当前选中图形烘焙为带接线端口的自定义图元"
+          onClick={() => editor.dispatchEvent(EditorEvent.MAKE_SYMBOL, new EditorEvent('makeSymbol'))}
+        >
+          制作自定义图元
+        </Button>
+      </div>
       {sameGroup && <div className="dx-prop-row">
         <Button type="link" size="small" icon={<ArrowUpOutlined />} aria-label="选择上级组合"
           onClick={() => editor.selector.select(parent)}>选择上级组合</Button>

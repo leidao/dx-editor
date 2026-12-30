@@ -65,6 +65,15 @@ export function isSameConnection(a?: WireConnection, b?: WireConnection): boolea
   return false
 }
 
+export function formatWireTerminalLabel(link: WireConnection, target?: Object2D): string {
+  if (isPortConnection(link)) {
+    const rawName = target instanceof Img ? target.userData?.ellipseData?.[link.portIndex]?.name : undefined
+    const portName = typeof rawName === 'string' ? rawName.trim() : ''
+    return portName ? `端口 ${link.portIndex + 1} · ${portName}` : '端口 ' + (link.portIndex + 1)
+  }
+  return '第 ' + (link.segmentIndex + 1) + ' 段 · ' + Number((link.ratio * 100).toFixed(1)) + '%'
+}
+
 const PORT_DIR_VECTORS: Record<PortDir, readonly [number, number]> = {
   up: [0, -1],
   right: [1, 0],

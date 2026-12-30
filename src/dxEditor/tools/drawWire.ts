@@ -9,15 +9,18 @@ import { EditorView } from '@/dxEditor'
 import ToolBase from './toolBase'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import globalConfig from '@/dxEditor/config'
-import { IPointerEvent, Line, OrbitEvent, radToDeg, Vector2 } from '@/dxCanvas'
+import { IPointerEvent, Img, Line, OrbitEvent, radToDeg, Vector2 } from '@/dxCanvas'
 import { WireSnapMarker } from '../selector/selectionLayer'
 import { EditorEvent, KeyEvent, PointerEvent } from '../event'
 import {
   collectWirePortIndex,
   findWirePort,
   findWirePortFromIndex,
+  getPortWorldDirection,
+  isPortConnection,
   isSameConnection,
   syncWireConnections,
+  type PortDir,
   type WirePort,
   type WirePortIndex
 } from '../wireConnections'
@@ -28,6 +31,51 @@ function appendUniquePoint(points: { x: number; y: number }[], next: { x: number
   const prev = points[points.length - 1]
   if (prev && prev.x === next.x && prev.y === next.y) return
   points.push(next)
+}
+
+/**
+ * 首段端口出线正交引导：
+ * - 鼠标离开起点 < gridSize 时不干预；
+ * - 终点在出线方向前方（along > 0）时，首段严格沿出线方向走正交 L 折线；
+ * - 起止间距 < 2 * gridSize 或终点处于 180° 同轴反向（perp === 0）时，完全尊重用户落点不死板折返；
+ * - 终点在端口侧后方且距离 >= 2 * gridSize 时，沿出线方向引出 2 * gridSize 后正交绕行。
+ */
+export function computeGuidedFirstWirePoints(
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+  exitDir: PortDir,
+  gridSize: number
+): { x: number; y: number }[] | null {
+  const dx = end.x - start.x
+  const dy = end.y - start.y
+  const distance = Math.hypot(dx, dy)
+  if (distance < gridSize) return null
+
+  const ux = exitDir === 'right' ? 1 : exitDir === 'left' ? -1 : 0
+  const uy = exitDir === 'down' ? 1 : exitDir === 'up' ? -1 : 0
+  const along = dx * ux + dy * uy
+  const perp = ux !== 0 ? dy : dx
+
+  if (along > 0) {
+    const points = [{ x: start.x, y: start.y }]
+    const elbow = ux !== 0 ? { x: end.x, y: start.y } : { x: start.x, y: end.y }
+    appendUniquePoint(points, elbow)
+    appendUniquePoint(points, { x: end.x, y: end.y })
+    return points
+  }
+
+  if (distance < 2 * gridSize || perp === 0) {
+    return null
+  }
+
+  const lead = 2 * gridSize
+  const points = [{ x: start.x, y: start.y }]
+  const p1 = { x: start.x + ux * lead, y: start.y + uy * lead }
+  const p2 = ux !== 0 ? { x: p1.x, y: end.y } : { x: end.x, y: p1.y }
+  appendUniquePoint(points, p1)
+  appendUniquePoint(points, p2)
+  appendUniquePoint(points, { x: end.x, y: end.y })
+  return points
 }
 
 /** 绘制导线 */
@@ -183,32 +231,56 @@ export default class ToolDrawWire extends ToolBase {
 
     if (this.wire) {
       const lastPoint = this.wire.userData._points[this.wire.userData._points.length - 1]
-      // 计算当前鼠标位置和上一个点位的距离，判断是否进行导线方向计算还是重置之前计算
-      const distance = new Vector2(x, y).distanceTo(new Vector2(lastPoint.x, lastPoint.y))
-      // 计算当前鼠标位置和上一个点位的角度，得出导线生成方向
-      const angle = radToDeg(new Vector2(x, y).sub(new Vector2(lastPoint.x, lastPoint.y)).angle())
-      if (distance < globalConfig.gridSize || [90, 180, 270, 360].includes(angle)) {
-        this.resetCalculation = true
-      } else {
-        if (this.resetCalculation) {
-          this.resetCalculation = false
-          this.angle = angle
+      let guidedPoints: { x: number; y: number }[] | null = null
+      if (this.wire.userData._points.length === 1) {
+        const startConn = this.wire.userData.connections?.start
+        if (isPortConnection(startConn)) {
+          const startTarget = this.editor.tree.getObjectById?.(startConn.targetId)
+          if (startTarget instanceof Img) {
+            const exitDir = getPortWorldDirection(startTarget, startConn.portIndex)
+            if (exitDir) {
+              guidedPoints = computeGuidedFirstWirePoints(
+                lastPoint,
+                { x, y },
+                exitDir,
+                globalConfig.gridSize
+              )
+            }
+          }
         }
       }
-      let moveX = lastPoint.x, moveY = lastPoint.y
-      if (this.angle >= 315 || this.angle < 45) {
-        moveX = x
-      } else if (this.angle >= 45 && this.angle < 135) {
-        moveY = y
-      } else if (this.angle >= 135 && this.angle < 225) {
-        moveX = x
-      } else if (this.angle >= 225 && this.angle < 315) {
-        moveY = y
+
+      if (guidedPoints) {
+        this.resetCalculation = true
+        this.wire.userData._movePoints = guidedPoints
+      } else {
+        // 计算当前鼠标位置和上一个点位的距离，判断是否进行导线方向计算还是重置之前计算
+        const distance = new Vector2(x, y).distanceTo(new Vector2(lastPoint.x, lastPoint.y))
+        // 计算当前鼠标位置和上一个点位的角度，得出导线生成方向
+        const angle = radToDeg(new Vector2(x, y).sub(new Vector2(lastPoint.x, lastPoint.y)).angle())
+        if (distance < globalConfig.gridSize || [90, 180, 270, 360].includes(angle)) {
+          this.resetCalculation = true
+        } else {
+          if (this.resetCalculation) {
+            this.resetCalculation = false
+            this.angle = angle
+          }
+        }
+        let moveX = lastPoint.x, moveY = lastPoint.y
+        if (this.angle >= 315 || this.angle < 45) {
+          moveX = x
+        } else if (this.angle >= 45 && this.angle < 135) {
+          moveY = y
+        } else if (this.angle >= 135 && this.angle < 225) {
+          moveX = x
+        } else if (this.angle >= 225 && this.angle < 315) {
+          moveY = y
+        }
+        const nextPoints = this.wire.userData._points.slice()
+        appendUniquePoint(nextPoints, { x: moveX, y: moveY })
+        appendUniquePoint(nextPoints, { x, y })
+        this.wire.userData._movePoints = nextPoints
       }
-      const nextPoints = this.wire.userData._points.slice()
-      appendUniquePoint(nextPoints, { x: moveX, y: moveY })
-      appendUniquePoint(nextPoints, { x, y })
-      this.wire.userData._movePoints = nextPoints
       // 根据_points点位减去x/y坐标得到points
       const { x: px, y: py } = this.wire.position
       const points = this.wire.userData._movePoints.map((point: { x: number, y: number }) => ([point.x - px, point.y - py]))

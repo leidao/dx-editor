@@ -12,12 +12,13 @@ import { EditorEvent, KeyEvent, PointerEvent } from '@/dxEditor/event'
 import { IPointerEvent } from '@/dxCanvas/event'
 import { getClosestTimesVal } from '../utils'
 import { createSymbol } from '../symbol'
+import { instantiateCustomSymbol, type CustomSymbolDef } from '../customSymbol'
 import globalConfig from '@/dxEditor/config'
 import { Img } from '@/dxCanvas'
 import { hasRoom } from '../design'
 import { checkImage } from '@/monitor/document'
 
-export type AddPicInput = File | string | { src: string; name?: string }
+export type AddPicInput = File | string | { src: string; name?: string } | { customSymbol: CustomSymbolDef }
 
 async function bitmap(file: File) {
   const src = await new Promise<string>((resolve, reject) => {
@@ -60,6 +61,7 @@ export default class ToolAddPic extends ToolBase {
     this.editor.sky.remove(image)
     this.image = undefined
     image.position.set(x, y)
+    image.computeBoundsBox(false)
     this.editor.tree.add(image)
     this.editor.tree.render()
     this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: image }))
@@ -88,10 +90,15 @@ export default class ToolAddPic extends ToolBase {
     }
   }
   active(input: AddPicInput) {
-    const src = typeof input === 'string' ? input : 'src' in input ? input.src : ''
-    const name = typeof input === 'string' ? undefined : input.name
+    const isCustom = typeof input === 'object' && input !== null && 'customSymbol' in input
+    const src = isCustom ? '' : typeof input === 'string' ? input : 'src' in input ? input.src : ''
+    const name = isCustom ? undefined : typeof input === 'string' ? undefined : 'name' in input ? input.name : undefined
     const activationId = ++this.activationId
-    const loading = src ? createSymbol(src, name) : bitmap(input as File)
+    const loading = isCustom
+      ? Promise.resolve().then(() => instantiateCustomSymbol(input.customSymbol))
+      : src
+        ? createSymbol(src, name)
+        : bitmap(input as File)
     loading.then(image => {
       if (activationId !== this.activationId) return
       this.image = image

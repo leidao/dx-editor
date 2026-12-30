@@ -1,6 +1,6 @@
 import { Divider } from 'antd'
 import { useContext, useEffect, useReducer } from 'react'
-import { GroupOutlined, UngroupOutlined } from '@ant-design/icons'
+import { AppstoreAddOutlined, GroupOutlined, UngroupOutlined } from '@ant-design/icons'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
 import { groupSelection, ungroupSelection } from '@/dxEditor/grouping'
@@ -18,7 +18,7 @@ import 查找 from '../../icons/查找.svg?react'
 
 type EditItem =
   | { type: 'divider' }
-  | { name: string; icon: React.ComponentType; disabled?: boolean; action: () => void }
+  | { name: string; icon: React.ComponentType; disabled?: boolean; title?: string; action: () => void }
 
 export function EditMenuPanel({ onDone }: { onDone: () => void }) {
   const editor = useContext(EditorContext)
@@ -69,6 +69,13 @@ export function EditMenuPanel({ onDone }: { onDone: () => void }) {
     { type: 'divider' },
     { name: '组合', icon: GroupOutlined, disabled: !canGroup, action: () => groupSelection(editor) },
     { name: '取消组合', icon: UngroupOutlined, disabled: !canUngroup, action: () => ungroupSelection(editor) },
+    {
+      name: '制作自定义图元',
+      icon: AppstoreAddOutlined,
+      disabled: !hasSelection,
+      title: hasSelection ? '将当前选区烘焙为带端口的自定义图元' : '请先在画布中选择要制作自定义图元的图形',
+      action: () => editor.dispatchEvent(EditorEvent.MAKE_SYMBOL, new EditorEvent('makeSymbol'))
+    },
     { type: 'divider' },
     { name: '删除', icon: 删除, disabled: !hasSelection, action: editor.keybord.hotkeys.deleteSelected },
     { name: '选择', icon: 选择, action: () => editor.tool.setActiveTool('operationGraph') },
@@ -88,6 +95,7 @@ export function EditMenuPanel({ onDone }: { onDone: () => void }) {
             key={menu.name}
             disabled={menu.disabled}
             aria-label={menu.name}
+            title={menu.title}
             className="dx-menu-item"
             onClick={() => {
               menu.action()

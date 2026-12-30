@@ -10,6 +10,13 @@ import {
 } from '@ant-design/icons'
 import { OrbitEvent, Rect } from '@/dxCanvas'
 import TableDialog, { type TableRequest } from '@/dxEditor/components/TableDialog'
+import {
+  bakeSelectionToSvg,
+  formatSelectionStripNotice,
+  inspectSelectionForSymbol,
+  listCustomSymbols
+} from '@/dxEditor/customSymbol'
+import SymbolMakerModal, { type SymbolMakerRequest } from '@/dxEditor/customSymbol/SymbolMakerModal'
 import { EditorView } from '@/dxEditor'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
@@ -410,6 +417,7 @@ export default function App() {
   const [checking, setChecking] = useState(false)
   const [bayOpen, setBayOpen] = useState(false)
   const [table, setTable] = useState<TableRequest>()
+  const [symbolMaker, setSymbolMaker] = useState<SymbolMakerRequest>()
   const [layerFocus, setLayerFocus] = useState<LayerFocus>()
   const [left, setLeft] = usePanel(880, 820)
   const [leftTab, setLeftTab] = useState<LeftTabKey>('element')
@@ -450,6 +458,39 @@ export default function App() {
         ? prev
         : { target, row: nextRow, col: nextCol }))
     })
+    view.addEventListener(EditorEvent.MAKE_SYMBOL, event => {
+      if (event.symbolId) {
+        const existing = listCustomSymbols().find(item => item.id === event.symbolId)
+        if (!existing) {
+          ui.current.message.warning('该自定义图元已不在本地图元库中')
+          return
+        }
+        setSymbolMaker({ mode: 'edit', symbol: existing })
+        return
+      }
+      if (view.selector.editing) view.selector.closeInnerEditor()
+      const selectedNodes = view.selector.list
+      const inspected = inspectSelectionForSymbol(selectedNodes)
+      if (!inspected.ok) {
+        ui.current.message.warning(inspected.message)
+        return
+      }
+      const baked = bakeSelectionToSvg(selectedNodes)
+      if (!baked.ok) {
+        ui.current.message.warning(baked.message)
+        return
+      }
+      const singleName = inspected.drawableNodes.length === 1 ? inspected.drawableNodes[0].name?.trim() : ''
+      const genericNames = new Set(['矩形', '圆', '椭圆', '直线', '折线', '曲线', '圆弧', '文字', '图像', '组合'])
+      const defaultName = singleName && !genericNames.has(singleName) ? singleName.slice(0, 64) : '自定义图元'
+      setSymbolMaker({
+        mode: 'create',
+        svgSrc: baked.svgSrc,
+        baseSize: baked.baseSize,
+        defaultName,
+        stripNotice: formatSelectionStripNotice(baked)
+      })
+    })
     void view.documentSession.restoreDraft(async name => await ui.current.modal.confirm({
       title: '发现上次未保存的工程草稿',
       content: <>要恢复「{name}」吗？选择稍后恢复，可从「工程菜单 → 文件 → 恢复本地草稿」找回。</>,
@@ -470,7 +511,7 @@ export default function App() {
   // The editor mutates in place. Reinspect on history revisions, not on every selection or pan.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const inspection = useMemo(() => editor && inspectDrawing(editor.getDocument()), [editor, revision])
-  const blocked = !!(manager || preview || nodemapOpen || checking || bayOpen || table)
+  const blocked = !!(manager || preview || nodemapOpen || checking || bayOpen || table || symbolMaker)
   useLayoutEffect(() => {
     editor?.setSuspended(blocked)
     if (workspace.current) workspace.current.inert = !!(preview || nodemapOpen)
@@ -782,6 +823,18 @@ export default function App() {
       </div>
 
       {table && editor && <TableDialog editor={editor} request={table} onClose={() => setTable(undefined)} />}
+      {symbolMaker && (
+        <SymbolMakerModal
+          request={symbolMaker}
+          onClose={() => setSymbolMaker(undefined)}
+          onSaved={() => {
+            if (symbolMaker.mode === 'create') {
+              setLeftTab('element')
+              setLeft(true)
+            }
+          }}
+        />
+      )}
       {bayOpen && editor && (
         <BayDialog
           project={editor.project}

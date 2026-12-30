@@ -2,17 +2,12 @@ import { useState } from 'react'
 import { Img, Line, type Object2D } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
 import { blockedLayer } from '@/dxEditor/layerAccess'
-import { getLineRole, isPortConnection, type WireConnection, type WireConnections } from '@/dxEditor/wireConnections'
+import { formatWireTerminalLabel, getLineRole, type WireConnections } from '@/dxEditor/wireConnections'
 import { kindOf } from '@/monitor/references'
 import CircuitTracePanel from './CircuitTrace'
 
 const sides = ['start', 'end'] as const
 const pageSize = 5
-
-function terminal(link: WireConnection) {
-  return isPortConnection(link) ? '端口 ' + (link.portIndex + 1)
-    : '第 ' + (link.segmentIndex + 1) + ' 段 · ' + Number((link.ratio * 100).toFixed(1)) + '%'
-}
 
 export default function Connections({ editor, item, revision }: { editor: EditorView, item: Object2D, revision: number }) {
   const [page, changePage] = useState(0)
@@ -39,7 +34,7 @@ export default function Connections({ editor, item, revision }: { editor: Editor
         const label = side === 'start' ? '起点' : '终点'
         const link = links[side]
         const target = link && tree.getObjectById(link.targetId)
-        return link && target ? locate(target, label, terminal(link))
+        return link && target ? locate(target, label, formatWireTerminalLabel(link, target))
           : <div key={side}><span>{label}</span><em>未连接</em></div>
       })}
       {trace}
@@ -53,7 +48,7 @@ export default function Connections({ editor, item, revision }: { editor: Editor
     const ends: string[] = []
     for (const side of sides) {
       const link = links[side]
-      if (link?.targetId === item.uuid) ends.push((side === 'start' ? '起点' : '终点') + ' · ' + terminal(link))
+      if (link?.targetId === item.uuid) ends.push((side === 'start' ? '起点' : '终点') + ' · ' + formatWireTerminalLabel(link, item))
     }
     if (ends.length) incident.push({ wire: node, detail: ends.join(' / ') })
   })

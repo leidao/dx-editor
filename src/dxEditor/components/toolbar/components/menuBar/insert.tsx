@@ -1,5 +1,7 @@
-import { useContext } from 'react'
+import { useContext, useEffect, useReducer } from 'react'
+import { AppstoreAddOutlined } from '@ant-design/icons'
 import EditorContext from '@/dxEditor/context'
+import { EditorEvent } from '@/dxEditor/event'
 import { useShortcutHint } from '../../useShortcuts'
 import { drawingTools, startPlacement } from '../../drawingTools'
 import 导线 from '../../icons/导线.svg?react'
@@ -16,13 +18,26 @@ const electrical = [
 export function InsertMenuPanel({ onDone }: { onDone: () => void }) {
   const editor = useContext(EditorContext)
   const hint = useShortcutHint(editor)
+  const [, forceUpdate] = useReducer(v => v + 1, 0)
+
+  useEffect(() => {
+    if (!editor) return
+    editor.addEventListener(EditorEvent.SELECTION_CHANGE, forceUpdate)
+    editor.addEventListener(EditorEvent.HISTORY_CHANGE, forceUpdate)
+    return () => {
+      editor.removeEventListener(EditorEvent.SELECTION_CHANGE, forceUpdate)
+      editor.removeEventListener(EditorEvent.HISTORY_CHANGE, forceUpdate)
+    }
+  }, [editor])
+
+  const hasSelection = Boolean(editor && editor.selector.list.length > 0)
   const sections = [
     { name: '电气接线', items: electrical },
     { name: '手动绘图', items: [...drawingTools, { name: '按钮', icon: 按钮, type: 'drawBtn' }] }
   ]
   return (
     <div className="dx-insert-menu">
-      {sections.map(section => (
+      {sections.map((section, idx) => (
         <section key={section.name}>
           <h4>{section.name}</h4>
           {section.items.map(item => (
@@ -40,6 +55,22 @@ export function InsertMenuPanel({ onDone }: { onDone: () => void }) {
               <small aria-hidden="true">{hint(item.name)}</small>
             </button>
           ))}
+          {idx === 0 && (
+            <button
+              type="button"
+              disabled={!hasSelection}
+              aria-label="制作自定义图元"
+              title={hasSelection ? '将当前选中图形制作为自定义图元与端口' : '请先在画布中选择要制作自定义图元的图形'}
+              onClick={() => {
+                if (!editor) return
+                onDone()
+                editor.dispatchEvent(EditorEvent.MAKE_SYMBOL, new EditorEvent('makeSymbol'))
+              }}
+            >
+              <AppstoreAddOutlined />
+              <span>自定义图元</span>
+            </button>
+          )}
         </section>
       ))}
     </div>
