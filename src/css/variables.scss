@@ -1,0 +1,112 @@
+/* DX-Editor UI 外壳 Design Tokens（唯一真相源，对应 DESIGN.md） */
+:root {
+  /* 中性灰表面 4 阶（亮色工程主题） */
+  --dx-bg-canvas: #F1F5F9;
+  --dx-bg-panel: #F8FAFC;
+  --dx-bg-surface: #FFFFFF;
+  --dx-bg-elevated: #FFFFFF;
+  --dx-shadow-elevated: 0 4px 16px rgba(15, 23, 42, 0.10);
+
+  /* 边框 常规 / 强调 */
+  --dx-border: #E2E8F0;
+  --dx-border-strong: #CBD5E1;
+
+  /* 交互主色与选中态 */
+  --dx-accent: #1D4ED8;
+  --dx-accent-hover: #1E40AF;
+  --dx-accent-active: #1E3A8A;
+  --dx-accent-soft: #EFF6FF;
+  --dx-accent-border: #BFDBFE;
+  --dx-focus-ring: #3B82F6;
+
+  /* 文本 主 / 次 / 弱 / 禁用 */
+  --dx-text: #0F172A;
+  --dx-text-2: #475569;
+  --dx-text-3: #64748B;
+  --dx-text-disabled: #94A3B8;
+
+  /* 壳层状态色（浅底文字对比度均 ≥ 4.5:1） */
+  --dx-ok: #047857;
+  --dx-ok-soft: #ECFDF5;
+  --dx-ok-border: #A7F3D0;
+  --dx-warn: #C2410C;
+  --dx-warn-soft: #FFF7ED;
+  --dx-warn-border: #FED7AA;
+  --dx-danger: #DC2626;
+  --dx-danger-soft: #FEF2F2;
+  --dx-danger-border: #FECACA;
+
+  /* 4px 间距栅格 */
+  --dx-space-1: 4px;
+  --dx-space-2: 8px;
+  --dx-space-3: 12px;
+  --dx-space-4: 16px;
+  --dx-space-6: 24px;
+
+  /* 壳层结构高度 */
+  --dx-header-h: 48px;
+  --dx-toolbar-h: 36px;
+  --dx-panel-header-h: 36px;
+  --dx-status-h: 24px;
+
+  /* 圆角三档 */
+  --dx-radius-sm: 4px;
+  --dx-radius-md: 6px;
+  --dx-radius-lg: 8px;
+
+  /* 字号与行高三档 */
+  --dx-font-sm: 12px;
+  --dx-font-md: 13px;
+  --dx-font-lg: 14px;
+  --dx-lh-sm: 1.4;
+  --dx-lh-md: 1.45;
+  --dx-lh-lg: 1.4;
+
+  /* 字体族 */
+  --dx-font-sans: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --dx-font-mono: "JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+  /* 控件高度三档 */
+  --dx-control-sm: 24px;
+  --dx-control-md: 28px;
+  --dx-control-lg: 32px;
+
+  /* 交互底色与过渡 */
+  --dx-hover-bg: #F1F5F9;
+  --dx-active-bg: #E2E8F0;
+  --dx-transition-fast: 120ms ease;
+}
+
+#root,
+body {
+  font-family: var(--dx-font-sans);
+  font-size: var(--dx-font-md);
+  line-height: var(--dx-lh-md);
+  color: var(--dx-text);
+  background: var(--dx-bg-surface);
+}
+
+/* 关闭 antd Tabs 激活态默认 text-shadow 模糊感 */
+.ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  text-shadow: none;
+}
+
+/* 浮层容器统一阴影与圆角 */
+.ant-popover .ant-popover-inner,
+.ant-dropdown .ant-dropdown-menu {
+  background: var(--dx-bg-elevated);
+  border: 1px solid var(--dx-border);
+  border-radius: var(--dx-radius-lg);
+  box-shadow: var(--dx-shadow-elevated);
+}
+
+/* 统一键盘焦点环（禁止无替代 outline: none） */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--dx-focus-ring);
+  outline-offset: -1px;
+}
