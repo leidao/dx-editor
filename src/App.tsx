@@ -21,6 +21,7 @@ import {
   type CustomSymbolDef
 } from '@/dxEditor/customSymbol'
 import SymbolMakerModal, { type SymbolMakerRequest } from '@/dxEditor/customSymbol/SymbolMakerModal'
+import DslGeneratorModal from '@/dxEditor/dsl/DslGeneratorModal'
 import { EditorView } from '@/dxEditor'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
@@ -489,6 +490,7 @@ export default function App() {
   const [bayOpen, setBayOpen] = useState(false)
   const [table, setTable] = useState<TableRequest>()
   const [symbolMaker, setSymbolMaker] = useState<SymbolMakerRequest>()
+  const [dslModalOpen, setDslModalOpen] = useState(false)
   const [layerFocus, setLayerFocus] = useState<LayerFocus>()
   const [left, setLeft] = usePanel(880, 820)
   const [leftTab, setLeftTab] = useState<LeftTabKey>('element')
@@ -593,6 +595,11 @@ export default function App() {
         stripNotice: formatSelectionStripNotice(baked)
       })
     })
+    view.addEventListener(EditorEvent.OPEN_DSL, () => {
+      if (view.selector.editing) view.selector.closeInnerEditor()
+      view.finishTool()
+      setDslModalOpen(true)
+    })
     void view.documentSession.restoreDraft(async name => await ui.current.modal.confirm({
       title: '发现上次未保存的工程草稿',
       content: <>要恢复「{name}」吗？选择稍后恢复，可从「工程菜单 → 文件 → 恢复本地草稿」找回。</>,
@@ -613,7 +620,7 @@ export default function App() {
   // The editor mutates in place. Reinspect on history revisions, not on every selection or pan.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const inspection = useMemo(() => editor && inspectDrawing(editor.getDocument()), [editor, revision])
-  const blocked = !!(manager || preview || nodemapOpen || checking || bayOpen || table || symbolMaker)
+  const blocked = !!(manager || preview || nodemapOpen || checking || bayOpen || table || symbolMaker || dslModalOpen)
   useLayoutEffect(() => {
     editor?.setSuspended(blocked)
     if (workspace.current) workspace.current.inert = !!(preview || nodemapOpen)
@@ -896,6 +903,20 @@ export default function App() {
               <div className="dx-blank">
                 <b>开始绘制接线图</b>
                 <span>从左侧图元库拖入设备，或选择底部工具岛绘制线路。</span>
+                <div className="dx-blank-actions">
+                  <button
+                    type="button"
+                    className="dx-blank-dsl-btn"
+                    data-testid="blank-open-dsl"
+                    onPointerDown={event => event.stopPropagation()}
+                    onClick={() => {
+                      editor.finishTool()
+                      setDslModalOpen(true)
+                    }}
+                  >
+                    从文本 DSL 快速出图
+                  </button>
+                </div>
               </div>
             )}
 
@@ -945,6 +966,12 @@ export default function App() {
               setLeft(true)
             }
           }}
+        />
+      )}
+      {dslModalOpen && editor && (
+        <DslGeneratorModal
+          editor={editor}
+          onClose={() => setDslModalOpen(false)}
         />
       )}
       {bayOpen && editor && (

@@ -32,7 +32,13 @@ import {
   type TopologySwitchMeta
 } from '../topologyEnergize'
 import { visitObjects } from '../validation'
-import { MonitorRuntime } from '../runtime'
+import { MonitorRuntime, type OverrideSpec } from '../runtime'
+import {
+  createRecordedScript,
+  type PlaybackEvaluatedState,
+  type PlaybackScript,
+  type RecordedSwitchStep
+} from '../playback'
 import { isChengjiang, sampler } from '../chengjiang/plant'
 import { chengjiang25DDrawing } from '../chengjiang/iso25d'
 import StudyBar from '../chengjiang/StudyBar'
@@ -58,6 +64,7 @@ import TagSearchDialog from '../TagSearchDialog'
 import { buildDeviceTagIndex, buildDrawingDeviceTagIndex, type DeviceTagEntry } from '../tagSearch'
 import './preview.scss'
 import './gridPreview.scss'
+import PlaybackBar from './PlaybackBar'
 
 const MAX_DRILLDOWN_DEPTH = 10
 const DRILLDOWN_CAP_MESSAGE = '已达最大下钻深度（10 层），请返回上级画面或通过页面下拉直切'
@@ -150,6 +157,27 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     pageLink: PageLink
   } | null>(null)
   const switchPopoverRef = useRef<HTMLDivElement>(null)
+
+  // 历史故障时间轴回放与手操开关录制瞬态（默认完全收起，关闭/卸载 100% 还原进入前现场快照）
+  const [playbackOpen, setPlaybackOpen] = useState(false)
+  const playbackOpenRef = useRef(false)
+  playbackOpenRef.current = playbackOpen
+  const [playbackSec, setPlaybackSec] = useState(0)
+  const [playbackRecording, setPlaybackRecording] = useState(false)
+  const playbackRecordingRef = useRef(false)
+  playbackRecordingRef.current = playbackRecording
+  const [recordedScripts, setRecordedScripts] = useState<PlaybackScript[]>([])
+  const [latestRecordedId, setLatestRecordedId] = useState<string | undefined>()
+  const recordedSeqRef = useRef(0)
+  const recordingStartMsRef = useRef(0)
+  const recordingInitialSwitchesRef = useRef<Record<string, boolean>>({})
+  const recordedStepsRef = useRef<RecordedSwitchStep[]>([])
+  const playbackEntrySnapshotRef = useRef<{
+    prevTopologyEnabled: boolean
+    prevSwitchOverrides: Record<string, boolean>
+    prevSyncedSwitchPointIds: Set<string>
+    prevRuntimeOverrides: Record<string, OverrideSpec>
+  } | null>(null)
 
   const multiPage = useMemo(() => isMultiPageDrawing(drawing), [drawing])
   const pages = useMemo(() => getAllDrawingPages(drawing), [drawing])
@@ -323,9 +351,170 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         syncedSwitchPointIdsRef.current.add(sw.closedPointId)
         runtime.override(sw.closedPointId, nextClosed)
       }
+      if (playbackRecordingRef.current) {
+        const rawSec = Math.max(0.1, Math.round(((performance.now() - recordingStartMsRef.current) / 1000) * 10) / 10)
+        const prevStep = recordedStepsRef.current[recordedStepsRef.current.length - 1]
+        const monotonicSec = prevStep ? Math.max(rawSec, Math.round((prevStep.tSec + 0.2) * 10) / 10) : rawSec
+        recordedStepsRef.current.push({
+          tSec: monotonicSec,
+          switchId: uuid,
+          closed: nextClosed,
+          switchName: sw.name,
+          pointId: sw.closedPointId
+        })
+      }
     },
     [runtime]
   )
+
+  const playbackSwitchPointMap = useMemo(() => {
+    if (!playbackOpen) return new Map<string, string>()
+    const validPtIds = new Set(project.points.map(p => p.id))
+    const map = new Map<string, string>()
+    for (const p of pages) {
+      const g = buildTopologyGraph(p.children, project)
+      for (const sw of g.switches.values()) {
+        if (sw.closedPointId && validPtIds.has(sw.closedPointId)) {
+          map.set(sw.uuid, sw.closedPointId)
+        }
+      }
+    }
+    return map
+  }, [playbackOpen, pages, project])
+
+  const restorePlaybackEntrySnapshot = useCallback(() => {
+    const snap = playbackEntrySnapshotRef.current
+    if (!snap) return
+    playbackEntrySnapshotRef.current = null
+    playbackRecordingRef.current = false
+    setPlaybackRecording(false)
+    setPlaybackSec(0)
+    topologySimEnabledRef.current = snap.prevTopologyEnabled
+    setTopologySimEnabled(snap.prevTopologyEnabled)
+    switchOverridesRef.current = { ...snap.prevSwitchOverrides }
+    setSwitchOverrides({ ...snap.prevSwitchOverrides })
+    syncedSwitchPointIdsRef.current = new Set(snap.prevSyncedSwitchPointIds)
+    runtime.setBatchOverrides(snap.prevRuntimeOverrides)
+  }, [runtime])
+
+  const handleClosePlayback = useCallback(() => {
+    if (!playbackOpenRef.current) return
+    playbackOpenRef.current = false
+    setPlaybackOpen(false)
+    restorePlaybackEntrySnapshot()
+  }, [restorePlaybackEntrySnapshot])
+
+  const handleTogglePlayback = useCallback(() => {
+    setSwitchPopover(null)
+    if (playbackOpenRef.current) {
+      handleClosePlayback()
+      return
+    }
+    const currentRuntimeOverrides = runtime.getSnapshot().overrides
+    const prevRuntimeOverrides: Record<string, OverrideSpec> = {}
+    for (const [k, sampleVal] of Object.entries(currentRuntimeOverrides)) {
+      prevRuntimeOverrides[k] = { value: sampleVal.value, quality: sampleVal.quality }
+    }
+    playbackEntrySnapshotRef.current = {
+      prevTopologyEnabled: topologySimEnabledRef.current,
+      prevSwitchOverrides: { ...switchOverridesRef.current },
+      prevSyncedSwitchPointIds: new Set(syncedSwitchPointIdsRef.current),
+      prevRuntimeOverrides
+    }
+    setPlaybackSec(0)
+    playbackOpenRef.current = true
+    setPlaybackOpen(true)
+  }, [handleClosePlayback, runtime])
+
+  const handleApplyPlaybackFrame = useCallback(
+    (evaluated: PlaybackEvaluatedState, requiresTopologySim: boolean) => {
+      if (requiresTopologySim && !topologySimEnabledRef.current) {
+        topologySimEnabledRef.current = true
+        setTopologySimEnabled(true)
+      }
+      const nextSwitches = { ...evaluated.switches }
+      switchOverridesRef.current = nextSwitches
+      setSwitchOverrides(nextSwitches)
+
+      const nextPoints: Record<string, OverrideSpec> = { ...evaluated.points }
+      for (const [swId, closed] of Object.entries(nextSwitches)) {
+        const ptId = playbackSwitchPointMap.get(swId)
+        if (ptId && !Object.hasOwn(nextPoints, ptId)) {
+          nextPoints[ptId] = { value: closed, quality: 'good' }
+        }
+      }
+      runtime.setBatchOverrides(nextPoints)
+    },
+    [playbackSwitchPointMap, runtime]
+  )
+
+  const handleStartPlaybackRecording = useCallback(() => {
+    setSwitchPopover(null)
+    if (!topologySimEnabledRef.current) {
+      topologySimEnabledRef.current = true
+      setTopologySimEnabled(true)
+    }
+    const currentGraph =
+      topologyGraphRef.current ?? buildTopologyGraph(activeDrawing.children, project)
+    const currentSamples = runtime.getSnapshot().samples
+    const initSwitches: Record<string, boolean> = {}
+    for (const sw of currentGraph.switches.values()) {
+      initSwitches[sw.uuid] = resolveEffectiveSwitchClosed(
+        sw,
+        currentSamples,
+        switchOverridesRef.current
+      )
+    }
+    recordingInitialSwitchesRef.current = initSwitches
+    recordedStepsRef.current = []
+    recordingStartMsRef.current = performance.now()
+    playbackRecordingRef.current = true
+    setPlaybackRecording(true)
+    message.info({ key: 'dx-pb-rec', content: '已开始录制，请在画布上点击开关执行分合操作', duration: 1.8 })
+  }, [activeDrawing.children, project, runtime, message])
+
+  const handleStopPlaybackRecording = useCallback(() => {
+    playbackRecordingRef.current = false
+    setPlaybackRecording(false)
+    const seqNum = recordedSeqRef.current + 1
+    const result = createRecordedScript(
+      `手操录制剧本 #${seqNum}`,
+      recordingInitialSwitchesRef.current,
+      recordedStepsRef.current
+    )
+    recordedStepsRef.current = []
+    if (!result.ok) {
+      message.info({ key: 'dx-pb-rec', content: '未记录到开关操作', duration: 2 })
+      return
+    }
+    recordedSeqRef.current = seqNum
+    const customId = `recorded-switch-playback-${seqNum}`
+    const createdScript: PlaybackScript = {
+      ...result.script,
+      id: customId
+    }
+    setRecordedScripts(prev => [...prev, createdScript])
+    setLatestRecordedId(customId)
+    message.success({
+      key: 'dx-pb-rec',
+      content: `已生成录制剧本（${result.stepCount} 步开关操作）`,
+      duration: 2
+    })
+  }, [message])
+
+  useEffect(() => {
+    if (!topologySimSupported && playbackOpenRef.current) {
+      handleClosePlayback()
+    }
+  }, [topologySimSupported, handleClosePlayback])
+
+  useEffect(() => {
+    return () => {
+      if (playbackEntrySnapshotRef.current) {
+        restorePlaybackEntrySnapshot()
+      }
+    }
+  }, [restorePlaybackEntrySnapshot])
 
   const handleStudyModeChange = useCallback(() => {
     if (!topologySimEnabledRef.current) return
@@ -982,8 +1171,9 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   }, [multiPage, selection.pageLink, pageById, currentPageId, handleDrilldown])
 
   const panel = { project, live, runtime, locate, labels }
+  const playbackActive = topologySimSupported && playbackOpen
   return <div className="dx-run" role="dialog" aria-modal="true" aria-label="运行预览">
-    <header className="dx-run-header">
+    <header className={`dx-run-header${playbackActive ? ' is-playback-open' : ''}`}>
       <div className="dx-run-header-left">
         <span className="dx-run-seal" aria-hidden="true">
           <img src={import.meta.env.BASE_URL + 'dx.svg'} alt="" />
@@ -1031,7 +1221,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             )}
           </button>
         )}
-        {topologySimActive && hasManualSwitchOps && (
+        {topologySimActive && hasManualSwitchOps && !playbackActive && (
           <button
             type="button"
             className="dx-topo-reset-btn"
@@ -1047,6 +1237,37 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             </span>
           </button>
         )}
+        {topologySimSupported && (
+          <button
+            type="button"
+            className={`dx-playback-toggle-btn${playbackActive ? ' is-active' : ''}`}
+            data-testid="playback-toggle"
+            aria-pressed={playbackActive}
+            aria-label="回放"
+            title={
+              playbackActive
+                ? '退出故障时间轴回放并还原进入前运行状态'
+                : '开启历史故障时间轴回放与手操开关录制'
+            }
+            onClick={handleTogglePlayback}
+          >
+            <svg className="dx-run-svg-ico dx-playback-ico" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <polyline points="12 7 12 12 15.5 14" />
+            </svg>
+            <span className="dx-playback-toggle-label">回放</span>
+          </button>
+        )}
+        {playbackActive && (
+          <span
+            className="dx-playback-header-badge"
+            data-testid="playback-header-badge"
+            role="status"
+            title={`历史故障时间轴回放中 · 当前时刻 T+${playbackSec.toFixed(1)}s`}
+          >
+            回放态 · T+{Number.isInteger(Math.round(playbackSec * 10) / 10) ? Math.round(playbackSec) : playbackSec.toFixed(1)}s
+          </span>
+        )}
         <button
           type="button"
           className="dx-run-search"
@@ -1059,8 +1280,14 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         <button type="button" onClick={() => show('sources')} className="dx-run-mode">
           <i className={online > 0 ? 'active' : ''} />{simCount && project.sources.length === simCount ? '本地模拟' : `在线源 ${online}/${project.sources.length}`}
         </button>
-        <button type="button" onClick={() => show('alarms')} className={alarms.length ? 'has-alarms' : ''}>
-          <BellOutlined />{alarms.length} 告警
+        <button
+          type="button"
+          aria-label={`${alarms.length} 告警`}
+          title={`${alarms.length} 告警`}
+          onClick={() => show('alarms')}
+          className={`dx-run-alarms-btn${alarms.length ? ' has-alarms' : ''}`}
+        >
+          <BellOutlined />{alarms.length}<span className="dx-run-alarm-tail"> 告警</span>
         </button>
         <RecordExport project={project} runtime={runtime} />
         <button
@@ -1404,6 +1631,19 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           )
         })()}
         {!activeDrawing.children.length && <div className="dx-empty-map">图纸为空，请返回编辑添加图元。</div>}
+        {playbackActive && (
+          <PlaybackBar
+            drawing={drawing}
+            isRecording={playbackRecording}
+            recordedScripts={recordedScripts}
+            latestRecordedId={latestRecordedId}
+            onApplyFrame={handleApplyPlaybackFrame}
+            onTimeChange={setPlaybackSec}
+            onStartRecording={handleStartPlaybackRecording}
+            onStopRecording={handleStopPlaybackRecording}
+            onClose={handleClosePlayback}
+          />
+        )}
         <div className="dx-map-tools">
           {!gridMap && location && targetLabel && <nav className="dx-map-location" aria-label="关联图形">
             <span>

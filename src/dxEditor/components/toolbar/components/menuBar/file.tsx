@@ -1,5 +1,5 @@
 import { Popover, App as AntApp, Spin, Divider } from 'antd'
-import { RightOutlined, DownOutlined } from '@ant-design/icons'
+import { CodeOutlined, RightOutlined, DownOutlined } from '@ant-design/icons'
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import FileSaver from 'file-saver'
 import EditorContext from '@/dxEditor/context'
@@ -393,6 +393,18 @@ export function FileMenuPanel({ controller, onDone }: { controller: FileControll
           ))}
         </div>
       )}
+
+      <button
+        type="button"
+        role="menuitem"
+        className="dx-menu-item"
+        onClick={() => run(() => {
+          editor?.dispatchEvent(EditorEvent.OPEN_DSL, new EditorEvent('openDsl'))
+        })}
+      >
+        <span className="dx-menu-icon" aria-hidden="true"><CodeOutlined /></span>
+        <span className="dx-menu-label">从文本 DSL 生成</span>
+      </button>
 
       <Divider className="dx-menu-divider" />
 

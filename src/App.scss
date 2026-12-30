@@ -804,7 +804,7 @@
 .dx-blank {
   pointer-events: none;
   position: absolute;
-  inset: 42% 10% auto;
+  inset: 40% 10% auto;
   text-align: center;
   font-size: var(--dx-font-md);
   color: var(--dx-text-3);
@@ -816,6 +816,38 @@
     color: var(--dx-text-2);
     display: block;
     font-weight: 600;
+  }
+
+  .dx-blank-actions {
+    margin-top: 8px;
+    display: flex;
+    justify-content: center;
+  }
+
+  .dx-blank-dsl-btn {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--dx-accent-border);
+    background: var(--dx-bg-surface);
+    color: var(--dx-accent-text);
+    font-family: var(--dx-font-sans);
+    font-size: var(--dx-font-sm);
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: var(--dx-shadow-pill);
+    transition:
+      background-color var(--dx-transition-fast),
+      border-color var(--dx-transition-fast),
+      color var(--dx-transition-fast);
+
+    &:hover {
+      background: var(--dx-accent-soft);
+      border-color: var(--dx-accent);
+    }
   }
 }
 

@@ -13,7 +13,7 @@ type Type =
   'hover' | 'hoverLeave' | 'hoverEnter' | 'select' | 'unselect' |
   'add' | 'update' | 'remove' | 'before_paste' | 'paste' | 'shear' | 'copy' |
   'openInnerEdit' | 'closeInnerEdit' | 'drag' | 'end' | 'start' |
-  'redo' | 'undo' | 'reset' | 'find' | 'save' | 'editTable' | 'makeSymbol' | 'page'
+  'redo' | 'undo' | 'reset' | 'find' | 'save' | 'editTable' | 'makeSymbol' | 'openDsl' | 'page'
 
 export class EditorEvent extends IEvent {
 
@@ -39,6 +39,7 @@ export class EditorEvent extends IEvent {
   static FIND = 'editor.find'
   static EDIT_TABLE = 'editor.editTable'
   static MAKE_SYMBOL = 'editor.makeSymbol'
+  static OPEN_DSL = 'editor.openDsl'
   static SAVE = 'editor.save'
   static SAVED = 'editor.saved'
   static VIEW_CHANGE = 'editor.view_change'

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useReducer } from 'react'
-import { AppstoreAddOutlined } from '@ant-design/icons'
+import { AppstoreAddOutlined, CodeOutlined } from '@ant-design/icons'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
 import { useShortcutHint } from '../../useShortcuts'
@@ -56,20 +56,35 @@ export function InsertMenuPanel({ onDone }: { onDone: () => void }) {
             </button>
           ))}
           {idx === 0 && (
-            <button
-              type="button"
-              disabled={!hasSelection}
-              aria-label="制作自定义图元"
-              title={hasSelection ? '将当前选中图形制作为自定义图元与端口' : '请先在画布中选择要制作自定义图元的图形'}
-              onClick={() => {
-                if (!editor) return
-                onDone()
-                editor.dispatchEvent(EditorEvent.MAKE_SYMBOL, new EditorEvent('makeSymbol'))
-              }}
-            >
-              <AppstoreAddOutlined />
-              <span>自定义图元</span>
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={!hasSelection}
+                aria-label="制作自定义图元"
+                title={hasSelection ? '将当前选中图形制作为自定义图元与端口' : '请先在画布中选择要制作自定义图元的图形'}
+                onClick={() => {
+                  if (!editor) return
+                  onDone()
+                  editor.dispatchEvent(EditorEvent.MAKE_SYMBOL, new EditorEvent('makeSymbol'))
+                }}
+              >
+                <AppstoreAddOutlined />
+                <span>自定义图元</span>
+              </button>
+              <button
+                type="button"
+                aria-label="从文本 DSL 生成"
+                title="使用声明式文本 DSL 一键自动排版生成主接线图或工艺流程图"
+                onClick={() => {
+                  if (!editor) return
+                  onDone()
+                  editor.dispatchEvent(EditorEvent.OPEN_DSL, new EditorEvent('openDsl'))
+                }}
+              >
+                <CodeOutlined />
+                <span>从文本 DSL 生成</span>
+              </button>
+            </>
           )}
         </section>
       ))}
