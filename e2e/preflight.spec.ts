@@ -25,7 +25,7 @@ async function inspectionProject(page: Page) {
 }
 
 async function openCheck(page: Page) {
-  await page.locator('.dx-status').getByRole('button').click()
+  await page.getByRole('button', { name: '工程预检', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '工程检查' })
   await expect(dialog).toBeVisible()
   return dialog
@@ -104,7 +104,7 @@ test('locating a restricted nested shape preserves its ancestors and the saved d
   await dialog.locator('.dx-findings button').click()
   await expect(dialog).toBeHidden()
   await expect(page.locator('.dx-status')).toContainText('未选择图形')
-  await expect(page.getByRole('tab', { name: '图层' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('button', { name: '图层', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('status', { name: '图层定位' })).toContainText('开关室')
   const layer = (name: string) => page.getByRole('treeitem').filter({ hasText: name }).last()
   await expect(layer('开关室')).toBeInViewport()
@@ -124,11 +124,10 @@ test('locating a restricted nested shape preserves its ancestors and the saved d
 test('narrow preflight expands the blocked layer path despite previous search and collapse', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 })
   await inspectionProject(page)
-  await page.getByRole('button', { name: '图元库' }).click()
-  await page.getByRole('tab', { name: '图层' }).click()
+  await page.getByRole('button', { name: '图层', exact: true }).click()
   await page.locator('.dx-library-toolbar').getByRole('button', { name: '折叠', exact: true }).click()
   await page.getByLabel('筛选图层').fill('母联')
-  await page.getByRole('button', { name: '图元库' }).click()
+  await page.getByRole('button', { name: '图层', exact: true }).click()
   const dialog = await openCheck(page)
   await dialog.getByRole('textbox', { name: '搜索检查结果' }).fill('备用间隔')
   await dialog.locator('.dx-findings button').click()

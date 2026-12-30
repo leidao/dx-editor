@@ -14,7 +14,7 @@ async function openLayers(page: Page, groups = 10) {
     })
   })) })
   await expect(page.locator('.dx-status')).toContainText(groups * 100 + ' 个图形')
-  await page.getByRole('tab', { name: '图层' }).click()
+  await page.getByRole('button', { name: '图层', exact: true }).click()
   const tree = page.getByRole('tree', { name: '图层' })
   const rows = tree.locator('[role=treeitem]')
   const row = (name: string) => rows.filter({ has: page.getByTitle(name, { exact: true }) })
@@ -31,7 +31,7 @@ async function openLayers(page: Page, groups = 10) {
 }
 
 async function locateRestricted(page: Page) {
-  await page.locator('.dx-status').getByRole('button').click()
+  await page.getByRole('button', { name: '工程预检', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '工程检查' })
   await dialog.locator('.dx-findings button').filter({ hasText: '元受限导线' }).click()
   await expect(dialog).toBeHidden()
@@ -72,7 +72,7 @@ test('10k layers mount only the viewport and a small buffer through collapse, se
 
 test('a previously measured hidden 10k tree reveals the locked ancestor, then its distant child', async ({ page }) => {
   const { tree, row } = await openLayers(page, 100)
-  await page.getByRole('tab', { name: '图元', exact: true }).click()
+  await page.getByRole('button', { name: '图元库', exact: true }).click()
   await expect(tree).toBeHidden()
   await locateRestricted(page)
   const current = tree.locator('[aria-current=true]')
@@ -169,7 +169,7 @@ test('narrow layers reveal a deep non-hittable target and preserve its binding t
   drawing.children.unshift(target)
   await load(page, drawing)
   await expect(page.locator('.dx-status')).toContainText('77 个图形')
-  await page.locator('.dx-status').getByRole('button').click()
+  await page.getByRole('button', { name: '工程预检', exact: true }).click()
   await page.locator('.dx-findings button').filter({ hasText: '备用进线' }).click()
   const current = page.getByRole('tree').locator('[aria-current=true]')
   await expect(current).toHaveAttribute('aria-level', '10')

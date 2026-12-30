@@ -102,7 +102,7 @@ export function TablePicker({ rows = 4, columns = 3, onSize, onTemplate, editor,
   return <Popover arrow={false} trigger="click" transitionName="" destroyTooltipOnHide open={open} onOpenChange={value => {
     if (value) editor?.finishTool()
     setOpen(value)
-  }} placement={editor && window.innerWidth > 1130 ? 'bottomLeft' : 'bottom'}
+  }} placement={editor ? 'top' : 'bottom'}
     overlayInnerStyle={{ padding: 0 }}
     content={<>{open && <PickerGrid rows={rows} columns={columns} onSize={(r, c) => {
       setOpen(false)

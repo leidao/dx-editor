@@ -1,22 +1,30 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
-import { Button, App as AntApp, Tooltip } from 'antd'
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentType } from 'react'
+import { App as AntApp, Tooltip } from 'antd'
 import {
-  AppstoreOutlined, CheckCircleOutlined, ControlOutlined, DatabaseOutlined,
-  ExclamationCircleOutlined, GithubOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
-  PlayCircleFilled, SaveOutlined, StarFilled
+  CheckCircleOutlined,
+  ControlOutlined,
+  ExclamationCircleOutlined,
+  GithubOutlined,
+  MenuUnfoldOutlined,
+  SaveOutlined
 } from '@ant-design/icons'
 import { OrbitEvent, Rect } from '@/dxCanvas'
 import TableDialog, { type TableRequest } from '@/dxEditor/components/TableDialog'
 import { EditorView } from '@/dxEditor'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
+import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
 import type { RoutingConfig } from '@/dxEditor/parallelLanes'
 import { canResize } from '@/dxEditor/selector/resize'
 import { blockedLayer, type LayerFocus, type Locate } from '@/dxEditor/layerAccess'
-import LeftPanel, { type WidgetKind } from '@/dxEditor/components/leftPanel'
+import LeftPanel, { type LeftTabKey, type WidgetKind } from '@/dxEditor/components/leftPanel'
 import RightPanel from '@/dxEditor/components/rightPanel'
-import MenuBar from '@/dxEditor/components/toolbar/components/menuBar'
-import ToolBar from '@/dxEditor/components/toolbar'
+import MenuBar, { ExportQuickButton, useFileController } from '@/dxEditor/components/toolbar/components/menuBar'
+import EditHistory from '@/dxEditor/components/toolbar/EditHistory'
+import { useShortcutHint } from '@/dxEditor/components/toolbar/useShortcuts'
+import { FloatingDock, SearchDialog, ZoomCapsule } from '@/dxEditor/components/toolbar'
+import 撤销 from '@/dxEditor/components/toolbar/icons/撤销.svg?react'
+import 重做 from '@/dxEditor/components/toolbar/icons/重做.svg?react'
 import { inspectDrawing, type Inspection } from '@/monitor/inspection'
 import { normalizeDocument } from '@/monitor/document'
 import { GITHUB_REPO_URL, type Binding, type Drawing } from '@/monitor/model'
@@ -28,8 +36,12 @@ import Preview from '@/monitor/preview'
 import { usePanel } from './usePanel'
 import './App.scss'
 
-type PanelRequest = { canvas: boolean, binding?: string, effect?: Binding['effect'] }
-type ManagerRequest = { tab: ManagerTab, entityId?: string, pointId?: string, sourceId?: string }
+type PanelRequest = { canvas: boolean; binding?: string; effect?: Binding['effect'] }
+type ManagerRequest = { tab: ManagerTab; entityId?: string; pointId?: string; sourceId?: string }
+type NodeMapOverlayComponent = ComponentType<{ onExit?: () => void; exitLabel?: string }>
+
+const emptyDraftSubscribe = () => () => {}
+const idleDraftSnapshot = () => 'idle' as const
 
 const toolHints: Record<string, string> = {
   drawWire: '点击端口接线，单击添加折点　Enter 完成　Esc 取消',
@@ -50,14 +62,20 @@ const toolHints: Record<string, string> = {
   pasteGraph: '单击画布放置副本　Esc 取消'
 }
 
-function StatusBar({ editor, inspection, onCheck }: {
-  editor: EditorView, inspection: Inspection, onCheck: () => void
+function StatusBar({
+  editor,
+  inspection,
+  onCheck
+}: {
+  editor: EditorView
+  inspection: Inspection
+  onCheck: () => void
 }) {
   const cursor = useRef<HTMLOutputElement>(null)
   const session = editor.documentSession
   const state = useSyncExternalStore(session.subscribe, session.getDraftState)
   useEffect(() => {
-    let pointer: { x: number, y: number } | undefined
+    let pointer: { x: number; y: number } | undefined
     const refresh = () => {
       if (!cursor.current) return
       const point = pointer && editor.tree.getWorldByClient(pointer.x, pointer.y)
@@ -80,34 +98,290 @@ function StatusBar({ editor, inspection, onCheck }: {
       editor.orbitControler.removeEventListener(OrbitEvent.CHANGE, refresh)
     }
   }, [editor])
+
   const count = inspection.findings.length
   const single = editor.selector.single && editor.selector.list[0]
-  const selectionHint = !single ? '滚轮平移　Ctrl / ⌘ + 滚轮缩放　Esc 退出工具'
-    : single.userData?.table ? '双击编辑表格　拖动角柄调整尺寸'
-    : single.userData?.junction ? '用导线从连接点拉出支路　移动连接点可带动已接导线'
-    : single.userData?.role === 'drawing' ? '拖动蓝色控制点调整线条　手绘线不参与电气接线'
-    : canResize(single) ? '拖动角柄调整尺寸　Shift 等比　Esc 取消'
-      : single.tag === 'Line' ? '拖动蓝色节点修改线路　Esc 取消'
-        : single.tag === 'Text' || single.tag === 'Box' ? '双击修改文字　Esc 取消'
-          : single.tag === 'Group' ? '拖动组合整体移动　单击内部图形可分别编辑' : '方向键微调位置　Esc 取消选择'
+  const selectionHint = !single
+    ? '滚轮平移　Ctrl / ⌘ + 滚轮缩放　Esc 退出工具'
+    : single.userData?.table
+      ? '双击编辑表格　拖动角柄调整尺寸'
+      : single.userData?.junction
+        ? '用导线从连接点拉出支路　移动连接点可带动已接导线'
+        : single.userData?.role === 'drawing'
+          ? '拖动蓝色控制点调整线条　手绘线不参与电气接线'
+          : canResize(single)
+            ? '拖动角柄调整尺寸　Shift 等比　Esc 取消'
+            : single.tag === 'Line'
+              ? '拖动蓝色节点修改线路　Esc 取消'
+              : single.tag === 'Text' || single.tag === 'Box'
+                ? '双击修改文字　Esc 取消'
+                : single.tag === 'Group'
+                  ? '拖动组合整体移动　单击内部图形可分别编辑'
+                  : '方向键微调位置　Esc 取消选择'
   const currentTool = editor.tool.getActiveToolName() || ''
   const hint = editor.tool.activeTool?.hint || toolHints[currentTool] || selectionHint
-  const drawing = currentTool.startsWith('draw') || currentTool === 'placeJunction'
-  return <footer className="dx-status">
-    <span><i />编辑模式</span>
-    <button className={count ? 'warn' : ''} onClick={onCheck}>
-      {count ? <ExclamationCircleOutlined /> : <CheckCircleOutlined />}
-      {count ? count + ' 项待检查' : '检查通过'}
-    </button>
-    <span>{inspection.objects} 个图形</span>
-    <span>{editor.selector.list.length ? '已选择 ' + editor.selector.list.length + ' 个' : '未选择图形'}</span>
-    {state !== 'idle' && <span className={'dx-draft-status ' + state} role="status"
-      title="草稿保存在当前浏览器。请下载 JSON 文件长期保管。">
-      {{ writing: '草稿暂存中', saved: '草稿已暂存', failed: '草稿暂存失败' }[state]}
-    </span>}
-    <span className={'dx-status-hint' + (drawing ? ' drawing' : '')}>{hint}</span>
-    <output ref={cursor}>X —   Y —</output>
-  </footer>
+  const drawing = currentTool.startsWith('draw') || currentTool === 'placeJunction' || currentTool === 'placeBay' || currentTool === 'addPic' || currentTool === 'pasteGraph'
+
+  return (
+    <footer className="dx-status">
+      <div className="dx-status-capsule">
+        <span className="dx-status-mode"><i aria-hidden="true" />编辑模式</span>
+        <button type="button" className={count ? 'warn' : ''} onClick={onCheck}>
+          {count ? <ExclamationCircleOutlined /> : <CheckCircleOutlined />}
+          {count ? count + ' 项待检查' : '检查通过'}
+        </button>
+        <span className="dx-status-objects">{inspection.objects} 个图形</span>
+        <span className="dx-status-selection">
+          {editor.selector.list.length ? '已选择 ' + editor.selector.list.length + ' 个' : '未选择图形'}
+        </span>
+        {state !== 'idle' && (
+          <span
+            className={'dx-draft-status ' + state}
+            role="status"
+            title="草稿保存在当前浏览器。请下载 JSON 文件长期保管。"
+          >
+            {{ writing: '草稿暂存中', saved: '草稿已暂存', failed: '草稿暂存失败' }[state]}
+          </span>
+        )}
+        <span className="dx-capsule-sep" aria-hidden="true" />
+        <output ref={cursor}>X —   Y —</output>
+      </div>
+      <span className={'dx-status-hint' + (drawing ? ' drawing' : '')}>{hint}</span>
+    </footer>
+  )
+}
+
+function WorkbenchTopbar({
+  editor,
+  inspection,
+  rightOpen,
+  activeMode,
+  onToggleRight,
+  onOpenCanvasSettings,
+  onOpenProjectProps,
+  onCheck,
+  onRunPreview,
+  onSelectMode
+}: {
+  editor?: EditorView
+  inspection?: Inspection
+  rightOpen: boolean
+  activeMode: 'edit' | 'monitor' | 'nodemap' | 'ledger'
+  onToggleRight: () => void
+  onOpenCanvasSettings: () => void
+  onOpenProjectProps: () => void
+  onCheck: () => void
+  onRunPreview: () => void
+  onSelectMode: (mode: 'edit' | 'monitor' | 'nodemap' | 'ledger') => void
+}) {
+  const theme = useSyncExternalStore(subscribeWorkbenchTheme, getWorkbenchTheme)
+  const fileController = useFileController()
+  const hint = useShortcutHint(editor ?? null)
+  const session = editor?.documentSession
+  const draftState = useSyncExternalStore(
+    session?.subscribe ?? emptyDraftSubscribe,
+    session?.getDraftState ?? idleDraftSnapshot
+  )
+
+  const project = editor?.project
+  const dirty = Boolean(session?.dirty)
+  const undoName = editor?.history.undoName
+  const redoName = editor?.history.redoName
+  const findingCount = inspection?.findings.length ?? 0
+  const objectCount = inspection?.objects ?? 0
+  const pointCount = project?.points.length ?? 0
+
+  const draftLabel =
+    draftState === 'writing'
+      ? '暂存中'
+      : draftState === 'saved'
+        ? '已暂存'
+        : draftState === 'failed'
+          ? '暂存失败'
+          : dirty
+            ? '未保存'
+            : '已就绪'
+
+  return (
+    <header className="dx-header" aria-label="工作台顶栏">
+      <div className="dx-header-left">
+        <div className="dx-brand" title="DX 电力组态工作台">
+          <span className="dx-brand-seal" aria-hidden="true">
+            <img src={import.meta.env.BASE_URL + 'dx.svg'} alt="" />
+          </span>
+          <span className="dx-brand-name">DX <b>电力组态</b></span>
+        </div>
+
+        <MenuBar fileController={fileController} onCanvas={onOpenCanvasSettings} />
+
+        <span className="dx-topbar-sep" aria-hidden="true" />
+
+        <div className="dx-doc-cluster">
+          <button
+            type="button"
+            className="dx-project-title"
+            onClick={onOpenProjectProps}
+            title="查看工程属性"
+          >
+            <span>{project?.name}</span>
+            {dirty && <i aria-label="未保存" title="有未保存的修改" />}
+          </button>
+          <span className={'dx-save-pill is-' + (dirty ? 'dirty' : draftState)} aria-hidden="true">
+            <em />
+            {draftLabel}
+          </span>
+        </div>
+
+        <div className="dx-topbar-history" role="group" aria-label="撤销与重做">
+          <Tooltip title={['撤销', undoName, hint('撤销')].filter(Boolean).join(' · ')} arrow={false} mouseEnterDelay={0.5}>
+            <button
+              type="button"
+              className="dx-topbar-icon-btn"
+              aria-label="撤销"
+              disabled={!undoName}
+              onClick={() => editor?.history.undo()}
+            >
+              <撤销 />
+            </button>
+          </Tooltip>
+          <Tooltip title={['重做', redoName, hint('重做')].filter(Boolean).join(' · ')} arrow={false} mouseEnterDelay={0.5}>
+            <button
+              type="button"
+              className="dx-topbar-icon-btn"
+              aria-label="重做"
+              disabled={!redoName}
+              onClick={() => editor?.history.redo()}
+            >
+              <重做 />
+            </button>
+          </Tooltip>
+          {editor && <EditHistory history={editor.history} />}
+        </div>
+      </div>
+
+      <nav className="dx-mode-switch" aria-label="工作模式切换">
+        <button
+          type="button"
+          className={'dx-mode-btn' + (activeMode === 'edit' ? ' is-active' : '')}
+          aria-pressed={activeMode === 'edit'}
+          onClick={() => onSelectMode('edit')}
+        >
+          <span>编辑</span>
+        </button>
+        <button
+          type="button"
+          className={'dx-mode-btn' + (activeMode === 'monitor' ? ' is-active' : '')}
+          aria-pressed={activeMode === 'monitor'}
+          onClick={() => onSelectMode('monitor')}
+        >
+          <span>监控</span>
+        </button>
+        <button
+          type="button"
+          className={'dx-mode-btn' + (activeMode === 'nodemap' ? ' is-active' : '')}
+          aria-pressed={activeMode === 'nodemap'}
+          onClick={() => onSelectMode('nodemap')}
+        >
+          <span>节点地图</span>
+        </button>
+        <button
+          type="button"
+          className={'dx-mode-btn' + (activeMode === 'ledger' ? ' is-active' : '')}
+          aria-label="数据台账 · 数据管理"
+          aria-pressed={activeMode === 'ledger'}
+          onClick={() => onSelectMode('ledger')}
+        >
+          <span>数据台账</span>
+          {pointCount > 0 && <small className="dx-mode-badge" aria-hidden="true">{pointCount}</small>}
+        </button>
+      </nav>
+
+      <div className="dx-actions">
+        <button
+          type="button"
+          className={'dx-preflight-pill' + (findingCount > 0 ? ' is-warn' : ' is-ok')}
+          aria-label="工程预检"
+          title="查看工程预检详情"
+          onClick={onCheck}
+        >
+          {findingCount > 0 ? <ExclamationCircleOutlined /> : <CheckCircleOutlined />}
+          <span className="dx-preflight-text">
+            {findingCount > 0 ? `${findingCount} 项待检` : `预检通过 · ${objectCount}`}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="dx-topbar-ghost-btn dx-theme-toggle"
+          aria-label={theme === 'light' ? '切换暗色主题' : '切换亮色主题'}
+          title={theme === 'light' ? '切换至深黛玄墨夜间主题' : '切换至宣纸青绿白日主题'}
+          onClick={() => toggleWorkbenchTheme()}
+        >
+          {theme === 'light' ? (
+            <svg className="dx-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          ) : (
+            <svg className="dx-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+          )}
+          <span className="dx-topbar-btn-label">{theme === 'light' ? '宣纸' : '玄墨'}</span>
+        </button>
+
+        <Tooltip title={['保存工程', hint('保存')].filter(Boolean).join(' ')} arrow={false}>
+          <button
+            type="button"
+            className="dx-topbar-icon-btn"
+            aria-label="保存工程"
+            onClick={() => editor?.dispatchEvent(EditorEvent.SAVE, new EditorEvent('save'))}
+          >
+            <SaveOutlined />
+          </button>
+        </Tooltip>
+
+        <ExportQuickButton controller={fileController} />
+
+        <Tooltip title="前往 GitHub 查看源码并点 Star" arrow={false}>
+          <a
+            className="dx-topbar-icon-btn dx-github-btn"
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="前往 GitHub 仓库点 Star"
+          >
+            <GithubOutlined />
+          </a>
+        </Tooltip>
+
+        <Tooltip title={rightOpen ? '收起属性面板' : '展开属性面板'} arrow={false}>
+          <button
+            type="button"
+            className="dx-topbar-icon-btn"
+            aria-label="属性面板"
+            aria-pressed={rightOpen}
+            onClick={onToggleRight}
+          >
+            {rightOpen ? <MenuUnfoldOutlined /> : <ControlOutlined />}
+          </button>
+        </Tooltip>
+
+        <button
+          type="button"
+          className="dx-cta-btn"
+          aria-label="运行预览"
+          onClick={onRunPreview}
+        >
+          <svg className="dx-cta-play" viewBox="0 0 24 24" aria-hidden="true">
+            <polygon points="6 4 20 12 6 20 6 4" />
+          </svg>
+          <span>运行预览</span>
+        </button>
+      </div>
+      {fileController.hostElements}
+    </header>
+  )
 }
 
 export default function App() {
@@ -119,13 +393,16 @@ export default function App() {
   const inspector = useRef<HTMLElement>(null)
   const [revision, revise] = useReducer(value => value + 1, 0)
   const [, refresh] = useReducer(value => value + 1, 0)
-  const [preview, setPreview] = useState<{ drawing: Drawing, routing: RoutingConfig }>()
+  const [preview, setPreview] = useState<{ drawing: Drawing; routing: RoutingConfig }>()
   const [manager, setManager] = useState<ManagerRequest>()
+  const [nodemapOpen, setNodemapOpen] = useState(false)
+  const [NodeMapView, setNodeMapView] = useState<NodeMapOverlayComponent | null>(null)
   const [checking, setChecking] = useState(false)
   const [bayOpen, setBayOpen] = useState(false)
   const [table, setTable] = useState<TableRequest>()
   const [layerFocus, setLayerFocus] = useState<LayerFocus>()
   const [left, setLeft] = usePanel(880, 820)
+  const [leftTab, setLeftTab] = useState<LeftTabKey>('element')
   const [right, setRight] = usePanel(1060, 990)
   const panelsRef = useRef({ left, right })
   const [panel, resetPanel] = useReducer(
@@ -134,7 +411,6 @@ export default function App() {
     { version: 0, canvas: false }
   )
 
-  // Updating the notification provider must not recreate the open drawing.
   useLayoutEffect(() => { ui.current = { message, modal } }, [message, modal])
   useLayoutEffect(() => {
     const view = new EditorView({
@@ -143,8 +419,11 @@ export default function App() {
       requestDiscard: async name => await ui.current.modal.confirm({
         title: '当前工程有未保存的修改',
         content: name ? <>恢复「{name}」将放弃当前工程的修改。要继续吗？</> : '继续操作会放弃当前工程的修改。要继续吗？',
-        okText: name ? '放弃修改并恢复' : '放弃修改', cancelText: '继续编辑',
-        okButtonProps: { danger: true }, autoFocusButton: 'cancel', centered: true
+        okText: name ? '放弃修改并恢复' : '放弃修改',
+        cancelText: '继续编辑',
+        okButtonProps: { danger: true },
+        autoFocusButton: 'cancel',
+        centered: true
       })
     })
     setEditor(view)
@@ -158,23 +437,34 @@ export default function App() {
       const nextRow = event.cell?.row ?? 0
       const nextCol = event.cell?.col ?? 0
       setTable(prev => (prev?.target === target && prev.row === nextRow && prev.col === nextCol
-        ? prev : { target, row: nextRow, col: nextCol }))
+        ? prev
+        : { target, row: nextRow, col: nextCol }))
     })
     void view.documentSession.restoreDraft(async name => await ui.current.modal.confirm({
       title: '发现上次未保存的工程草稿',
-      content: <>要恢复「{name}」吗？选择稍后恢复，可从「文件 → 恢复本地草稿」找回。</>,
-      okText: '立即恢复', cancelText: '稍后恢复', centered: true
+      content: <>要恢复「{name}」吗？选择稍后恢复，可从「工程菜单 → 文件 → 恢复本地草稿」找回。</>,
+      okText: '立即恢复',
+      cancelText: '稍后恢复',
+      centered: true
     }))
     return () => view.destroy()
   }, [])
+
+  // 首帧挂载完成悬浮抽屉与底部工具岛后，若处于自适应窗口模式则按真实悬浮边距校准一次居中
+  useLayoutEffect(() => {
+    if (editor && editor.fitToWindow && editor.tree.children.length) {
+      editor.keybord.hotkeys.showAll()
+    }
+  }, [editor])
+
   // The editor mutates in place. Reinspect on history revisions, not on every selection or pan.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const inspection = useMemo(() => editor && inspectDrawing(editor.getDocument()), [editor, revision])
-  const blocked = !!(manager || preview || checking || bayOpen || table)
+  const blocked = !!(manager || preview || nodemapOpen || checking || bayOpen || table)
   useLayoutEffect(() => {
     editor?.setSuspended(blocked)
-    if (workspace.current) workspace.current.inert = !!preview
-  }, [editor, blocked, preview])
+    if (workspace.current) workspace.current.inert = !!(preview || nodemapOpen)
+  }, [editor, blocked, preview, nodemapOpen])
   useLayoutEffect(() => {
     const changed = panelsRef.current.left !== left || panelsRef.current.right !== right
     panelsRef.current = { left, right }
@@ -187,15 +477,20 @@ export default function App() {
   }, [editor, revision])
 
   const manage = (tab: ManagerTab, entityId?: string, pointId?: string) => setManager({ tab, entityId, pointId })
+
   const locate: Locate = (uuid, destination) => {
     if (!editor) return
     const target = editor.tree.getObjectById(uuid)
-    if (!target) { message.info('该图形已不存在，请重新选择'); return }
+    if (!target) {
+      message.info('该图形已不存在，请重新选择')
+      return
+    }
     setManager(undefined)
     editor.finishTool()
     if (blockedLayer(target, editor.tree)) {
       editor.selector.cancel()
       setLayerFocus({ target, destination })
+      setLeftTab('layer')
       setLeft(true)
       if (window.innerWidth < 880) setRight(false)
       return
@@ -221,13 +516,14 @@ export default function App() {
       if (destination) {
         const rules: Binding[] = target.userData.bindings ?? []
         const effect = destination.effect ?? rules.find(rule => rule.pointId === destination.pointId ||
-          rule.closedPointId && rule.closedPointId === destination.pointId)?.effect
+          (rule.closedPointId && rule.closedPointId === destination.pointId))?.effect
         resetPanel({ canvas: false, binding: target.uuid, effect })
         setRight(true)
       }
     }
     if (window.innerWidth < 880) setLeft(false)
   }
+
   const widget = (kind: WidgetKind, pointId?: string) => {
     if (!editor) return
     setManager(undefined)
@@ -235,16 +531,60 @@ export default function App() {
     insertWidget(editor, kind, editor.project.points.find(point => point.id === pointId))
     setRight(true)
   }
+
   const run = () => {
     if (!editor || preview) return
     try {
       editor.finishTool()
+      setNodemapOpen(false)
+      setManager(undefined)
       setPreview({
         drawing: normalizeDocument(editor.getDocument()),
         routing: editor.getRoutingConfig()
       })
-    } catch (error) { message.error('预览失败，' + (error as Error).message) }
+    } catch (error) {
+      message.error('预览失败，' + (error as Error).message)
+    }
   }
+
+  const openNodeMap = async () => {
+    editor?.finishTool()
+    setManager(undefined)
+    setPreview(undefined)
+    if (!NodeMapView) {
+      try {
+        const mod = await import('./nodemap')
+        setNodeMapView(() => mod.default)
+      } catch (error) {
+        message.error('无法加载节点地图，' + (error as Error).message)
+        return
+      }
+    }
+    setNodemapOpen(true)
+  }
+
+  const handleSelectMode = (mode: 'edit' | 'monitor' | 'nodemap' | 'ledger') => {
+    if (mode === 'edit') {
+      setPreview(undefined)
+      setNodemapOpen(false)
+      setManager(undefined)
+      return
+    }
+    if (mode === 'monitor') {
+      run()
+      return
+    }
+    if (mode === 'nodemap') {
+      void openNodeMap()
+      return
+    }
+    if (mode === 'ledger') {
+      setPreview(undefined)
+      setNodemapOpen(false)
+      manage('entities')
+    }
+  }
+
   const check = () => setChecking(true)
   const openPanel = (canvas: boolean) => {
     editor?.finishTool()
@@ -253,106 +593,225 @@ export default function App() {
     setRight(true)
     if (window.innerWidth < 880) setLeft(false)
   }
-  const toggleLeft = () => {
+
+  const handleRailClick = (targetTab: LeftTabKey) => {
+    if (left && leftTab === targetTab) {
+      setLeft(false)
+      return
+    }
     if (!left && window.innerWidth < 880) setRight(false)
-    setLeft(!left)
+    setLeftTab(targetTab)
+    setLeft(true)
+    if (targetTab !== 'layer' && layerFocus) setLayerFocus(undefined)
   }
+
   const toggleRight = () => {
     if (!right && window.innerWidth < 880) setLeft(false)
     setRight(!right)
   }
+
   const project = editor?.project
-  const dirty = editor?.documentSession.dirty
   const finishLabel = () => {
     if (editor?.selector.editing) editor.selector.closeInnerEditor()
   }
-  return <EditorContext.Provider value={editor ?? null}>
-    <div className="dx-workbench" ref={workspace}>
-      <header className="dx-header">
-        <div className="dx-brand"><img src={import.meta.env.BASE_URL + 'dx.svg'} alt="" />
-          <span>DX <b>电力组态</b></span>
-        </div>
-        <MenuBar onCanvas={() => openPanel(true)} />
-        <button className="dx-project-title" onClick={() => openPanel(false)} title="查看工程属性">
-          <span>{project?.name}</span>{dirty && <i aria-label="未保存" title="有未保存的修改" />}
-        </button>
-        <div className="dx-actions">
-          <Tooltip title="前往 GitHub 查看源码并点 Star">
-            <Button
-              className="dx-github-btn"
-              href={GITHUB_REPO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="前往 GitHub 仓库点 Star"
-              icon={<GithubOutlined />}
-            >
-              Star <StarFilled className="dx-star-icon" aria-hidden />
-            </Button>
-          </Tooltip>
-          <Button aria-label="数据管理" icon={<DatabaseOutlined />} onClick={() => manage('entities')}>数据管理</Button>
-          <Button aria-label="保存工程" icon={<SaveOutlined />}
-            onClick={() => editor?.dispatchEvent(EditorEvent.SAVE, new EditorEvent('save'))}>保存</Button>
-          <Button type="primary" icon={<PlayCircleFilled />} aria-label="运行预览" onClick={run}>运行预览</Button>
-        </div>
-      </header>
-      <div className="dx-toolbar">
-        <Tooltip title={left ? '收起图元库' : '展开图元库'}>
-          <Button type="text" aria-label="图元库" aria-pressed={left} onClick={toggleLeft}
-            icon={left ? <MenuFoldOutlined /> : <AppstoreOutlined />} />
-        </Tooltip>
-        <ToolBar onLocate={locate} />
-        <Tooltip title={right ? '收起属性面板' : '展开属性面板'}>
-          <Button type="text" aria-label="属性面板" aria-pressed={right} onClick={toggleRight}
-            icon={right ? <MenuUnfoldOutlined /> : <ControlOutlined />} />
-        </Tooltip>
+
+  const activeMode: 'edit' | 'monitor' | 'nodemap' | 'ledger' = preview
+    ? 'monitor'
+    : nodemapOpen
+      ? 'nodemap'
+      : manager
+        ? 'ledger'
+        : 'edit'
+
+  return (
+    <EditorContext.Provider value={editor ?? null}>
+      <div className="dx-workbench" ref={workspace}>
+        <WorkbenchTopbar
+          editor={editor}
+          inspection={inspection}
+          rightOpen={right}
+          activeMode={activeMode}
+          onToggleRight={toggleRight}
+          onOpenCanvasSettings={() => openPanel(true)}
+          onOpenProjectProps={() => openPanel(false)}
+          onCheck={check}
+          onRunPreview={run}
+          onSelectMode={handleSelectMode}
+        />
+
+        <main className={'dx-work-area' + (right ? ' is-right-open' : '')}>
+          <nav className="dx-rail" aria-label="资源导航栏" onPointerDownCapture={finishLabel}>
+            <Tooltip placement="right" title={left && leftTab === 'element' ? '收起图元库' : '图元库'} arrow={false}>
+              <button
+                type="button"
+                className="dx-rail-btn"
+                aria-label="图元库"
+                aria-pressed={left && leftTab === 'element'}
+                onClick={() => handleRailClick('element')}
+              >
+                <svg className="dx-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />
+                  <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
+                  <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
+                  <circle cx="17.25" cy="17.25" r="3.75" />
+                </svg>
+              </button>
+            </Tooltip>
+
+            <Tooltip placement="right" title={left && leftTab === 'layer' ? '收起图层' : '图层结构'} arrow={false}>
+              <button
+                type="button"
+                className="dx-rail-btn"
+                aria-label="图层"
+                aria-pressed={left && leftTab === 'layer'}
+                onClick={() => handleRailClick('layer')}
+              >
+                <svg className="dx-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <polygon points="12 3 2 8 12 13 22 8 12 3" />
+                  <polyline points="2 13 12 18 22 13" />
+                  <polyline points="2 17.5 12 22.5 22 17.5" />
+                </svg>
+              </button>
+            </Tooltip>
+
+            <Tooltip placement="right" title={left && leftTab === 'entity' ? '收起设备实体' : '设备实体'} arrow={false}>
+              <button
+                type="button"
+                className="dx-rail-btn"
+                aria-label="实体"
+                aria-pressed={left && leftTab === 'entity'}
+                onClick={() => handleRailClick('entity')}
+              >
+                <svg className="dx-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <ellipse cx="12" cy="5.5" rx="8" ry="3" />
+                  <path d="M4 5.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
+                  <path d="M4 11.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
+                </svg>
+              </button>
+            </Tooltip>
+          </nav>
+
+          <aside
+            hidden={!left}
+            className="dx-library-side"
+            aria-label="图元与图层"
+            onPointerDownCapture={finishLabel}
+            onFocusCapture={finishLabel}
+          >
+            {editor && inspection && (
+              <LeftPanel
+                editor={editor}
+                inspection={inspection}
+                activeTab={leftTab}
+                onCollapse={() => setLeft(false)}
+                layerFocus={layerFocus}
+                onClearFocus={() => setLayerFocus(undefined)}
+                onLocate={locate}
+                onManage={() => manage('entities')}
+                onWidget={widget}
+                onBay={() => setBayOpen(true)}
+              />
+            )}
+          </aside>
+
+          <div className="dx-stage">
+            <div
+              id="dx_container"
+              aria-label="编辑画布"
+              ref={container}
+              style={{ backgroundColor: project?.background }}
+              onPointerDownCapture={event => {
+                // The canvas changes selection on pointerdown, before native blur on mousedown.
+                const field = event.currentTarget.ownerDocument.activeElement
+                if (event.button === 0 && field instanceof HTMLElement && inspector.current?.contains(field)) field.blur()
+              }}
+            />
+
+            {inspection && !inspection.objects && editor?.tool.getActiveToolName() === 'operationGraph' && (
+              <div className="dx-blank">
+                <b>开始绘制接线图</b>
+                <span>从左侧图元库拖入设备，或选择底部工具岛绘制线路。</span>
+              </div>
+            )}
+
+            <div className="dx-stage-hud">
+              {editor && inspection && <StatusBar editor={editor} inspection={inspection} onCheck={check} />}
+              <FloatingDock />
+              <ZoomCapsule />
+            </div>
+            <SearchDialog onLocate={locate} />
+          </div>
+
+          <aside
+            hidden={!right}
+            className="dx-property-side"
+            aria-label="属性"
+            ref={inspector}
+            onPointerDownCapture={finishLabel}
+            onFocusCapture={finishLabel}
+          >
+            {editor && inspection && (
+              <RightPanel
+                showCanvas={panel.canvas}
+                bindingFor={panel.binding}
+                initialEffect={panel.effect}
+                revision={revision}
+                suspended={blocked || !right}
+                key={panel.version + ':' + editor.selector.list.map(node => node.uuid).join(',')}
+                editor={editor}
+                inspection={inspection}
+                onManage={manage}
+                onCheck={check}
+              />
+            )}
+          </aside>
+        </main>
       </div>
-      <main className="dx-work-area">
-        <aside hidden={!left} className="dx-library-side" aria-label="图元与图层"
-          onPointerDownCapture={finishLabel} onFocusCapture={finishLabel}>
-          {editor && inspection && <LeftPanel editor={editor} inspection={inspection}
-            layerFocus={layerFocus} onClearFocus={() => setLayerFocus(undefined)}
-            onLocate={locate} onManage={() => manage('entities')} onWidget={widget} onBay={() => setBayOpen(true)} />}
-        </aside>
-        <div className="dx-stage">
-          <div id="dx_container" aria-label="编辑画布" ref={container} style={{ backgroundColor: project?.background }}
-            onPointerDownCapture={event => {
-              // The canvas changes selection on pointerdown, before native blur on mousedown.
-              const field = event.currentTarget.ownerDocument.activeElement
-              if (event.button === 0 && field instanceof HTMLElement && inspector.current?.contains(field)) field.blur()
-            }} />
-          {inspection && !inspection.objects && editor?.tool.getActiveToolName() === 'operationGraph' && <div className="dx-blank">
-            <b>开始绘制接线图</b><span>从图元库拖入设备，或选择上方工具绘制线路。</span>
-          </div>}
+
+      {table && editor && <TableDialog editor={editor} request={table} onClose={() => setTable(undefined)} />}
+      {bayOpen && editor && (
+        <BayDialog
+          project={editor.project}
+          onCancel={() => setBayOpen(false)}
+          onPlace={input => {
+            setBayOpen(false)
+            if (window.innerWidth < 880) setLeft(false)
+            editor.tool.setActiveTool('placeBay', input)
+          }}
+        />
+      )}
+      {manager && editor && (
+        <DataManager
+          editor={editor}
+          initialTab={manager.tab}
+          initialEntityId={manager.entityId}
+          initialPointId={manager.pointId}
+          initialSourceId={manager.sourceId}
+          onClose={() => setManager(undefined)}
+          onLocate={(id, pointId) => locate(id, { pointId })}
+          onInsert={id => widget('readout', id)}
+        />
+      )}
+      {checking && inspection && (
+        <CheckDialog
+          inspection={inspection}
+          onClose={() => setChecking(false)}
+          onResolve={item => {
+            setChecking(false)
+            if (item.uuid) {
+              if (item.endpoint) locate(item.uuid, { endpoint: item.endpoint })
+              else if (item.action === 'binding') locate(item.uuid, { pointId: item.pointId, effect: item.effect })
+              else locate(item.uuid)
+            } else if (item.tab) setManager({ tab: item.tab, entityId: item.entityId, sourceId: item.sourceId })
+          }}
+        />
+      )}
+      {nodemapOpen && NodeMapView && (
+        <div className="dx-nodemap-overlay" role="dialog" aria-modal="true" aria-label="电网节点地图">
+          <NodeMapView onExit={() => setNodemapOpen(false)} exitLabel="返回编辑" />
         </div>
-        <aside hidden={!right} className="dx-property-side" aria-label="属性" ref={inspector}
-          onPointerDownCapture={finishLabel} onFocusCapture={finishLabel}>
-          {editor && inspection && <RightPanel showCanvas={panel.canvas} bindingFor={panel.binding} initialEffect={panel.effect}
-            revision={revision} suspended={blocked || !right}
-            key={panel.version + ':' + editor.selector.list.map(node => node.uuid).join(',')}
-            editor={editor} inspection={inspection} onManage={manage} onCheck={check} />}
-        </aside>
-      </main>
-      {editor && inspection && <StatusBar editor={editor} inspection={inspection} onCheck={check} />}
-    </div>
-    {table && editor && <TableDialog editor={editor} request={table} onClose={() => setTable(undefined)} />}
-    {bayOpen && editor && <BayDialog project={editor.project} onCancel={() => setBayOpen(false)} onPlace={input => {
-      setBayOpen(false)
-      if (window.innerWidth < 880) setLeft(false)
-      editor.tool.setActiveTool('placeBay', input)
-    }} />}
-    {manager && editor && <DataManager editor={editor} initialTab={manager.tab} initialEntityId={manager.entityId}
-      initialPointId={manager.pointId} initialSourceId={manager.sourceId}
-      onClose={() => setManager(undefined)} onLocate={(id, pointId) => locate(id, { pointId })}
-      onInsert={id => widget('readout', id)} />}
-    {checking && inspection && <CheckDialog inspection={inspection} onClose={() => setChecking(false)}
-      onResolve={item => {
-        setChecking(false)
-        if (item.uuid) {
-          if (item.endpoint) locate(item.uuid, { endpoint: item.endpoint })
-          else if (item.action === 'binding') locate(item.uuid, { pointId: item.pointId, effect: item.effect })
-          else locate(item.uuid)
-        } else if (item.tab) setManager({ tab: item.tab, entityId: item.entityId, sourceId: item.sourceId })
-      }} />}
-    {preview && <Preview drawing={preview.drawing} routing={preview.routing} onExit={() => setPreview(undefined)} />}
-  </EditorContext.Provider>
+      )}
+      {preview && <Preview drawing={preview.drawing} routing={preview.routing} onExit={() => setPreview(undefined)} />}
+    </EditorContext.Provider>
+  )
 }

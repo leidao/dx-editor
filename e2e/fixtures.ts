@@ -47,8 +47,16 @@ export async function station(page: Page) {
   await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
 }
 
+export async function openEngineeringMenu(page: Page, category = '文件') {
+  const trigger = page.getByRole('button', { name: '工程菜单', exact: true })
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+    await trigger.click()
+  }
+  await page.locator('.dx-menu').getByRole('button', { name: category, exact: true }).click()
+}
+
 export async function fileMenu(page: Page, label: string) {
-  await page.locator('.dx-menu').getByRole('button', { name: '文件' }).click()
+  await openEngineeringMenu(page, '文件')
   await page.getByRole('menuitem', { name: label, exact: true }).click()
 }
 

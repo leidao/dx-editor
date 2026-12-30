@@ -1,14 +1,7 @@
-/*
- * @Description: 工具按钮
- * @Author: ldx
- * @Date: 2023-12-21 11:13:40
- * @LastEditors: ldx
- * @LastEditTime: 2024-11-04 15:15:26
- */
-
-import { Button, App as AntApp, Tooltip } from 'antd'
+import { Button, Divider, Popover, App as AntApp, Tooltip } from 'antd'
+import { EllipsisOutlined } from '@ant-design/icons'
 import { useContext, useEffect, useState } from 'react'
-import { useShortcutHint } from '../../useShortcuts'
+import { useCommandMenu, useShortcutHint } from '../../useShortcuts'
 import EditorContext from '@/dxEditor/context'
 
 import 新建 from '@/dxEditor/components/toolbar/icons/新建.svg?react'
@@ -35,6 +28,8 @@ import 水平居中对齐 from '@/dxEditor/components/toolbar/icons/水平居中
 import 垂直居中对齐 from '@/dxEditor/components/toolbar/icons/垂直居中对齐.svg?react'
 import 水平等距分布 from '@/dxEditor/components/toolbar/icons/水平等距分布.svg?react'
 import 垂直等距分布 from '@/dxEditor/components/toolbar/icons/垂直等距分布.svg?react'
+import 移到顶层 from '@/dxEditor/components/toolbar/icons/移到顶层.svg?react'
+import 移到底层 from '@/dxEditor/components/toolbar/icons/移到底层.svg?react'
 import 拖拽 from '@/dxEditor/components/toolbar/icons/拖拽.svg?react'
 import 选择 from '@/dxEditor/components/toolbar/icons/选择.svg?react'
 import 导线 from '@/dxEditor/components/toolbar/icons/导线.svg?react'
@@ -52,23 +47,26 @@ import { EditorEvent } from '@/dxEditor/event'
 import { degToRad } from '@/dxCanvas'
 import { drawingTools, startPlacement } from '../../drawingTools'
 import { TableInsert } from '../../../TablePicker'
-import EditHistory from '../../EditHistory'
 import ToolPlaceBay from '@/dxEditor/tools/placeBay'
 import ToolPlaceJunction from '@/dxEditor/tools/placeJunction'
 import 连接点 from '../../icons/连接点.svg?react'
 
 type Tool = {
   name: string
-  icon: any
-  keyboard?: string | string[],
+  icon: React.ComponentType<{ className?: string }>
+  keyboard?: string | string[]
   instance?: ToolBase
   disabled?: boolean
   action: () => void
 }
+
+const SECONDARY_DRAWING_TYPES = new Set(['drawStraight', 'drawCircle', 'drawArc', 'drawCurve', 'drawBtn', 'addPic'])
+
 const ToolBtn = () => {
   const { message } = AntApp.useApp()
   const [selectedName, setSelectedName] = useState('')
   const [tools, setTools] = useState<Array<Tool[]>>([])
+  const [moreOpen, setMoreOpen] = useCommandMenu()
   const editor = useContext(EditorContext)
   const hint = useShortcutHint(editor)
 
@@ -112,7 +110,7 @@ const ToolBtn = () => {
           icon: 复制,
           keyboard: 'ctrl+c',
           disabled: true,
-          action: editor.keybord.hotkeys.copy
+          action: () => { editor.keybord.hotkeys.copy() }
         },
         {
           name: '剪切',
@@ -145,7 +143,6 @@ const ToolBtn = () => {
           name: '查找',
           icon: 查找,
           keyboard: ['ctrl+f', 'ctrl+k'],
-          // disabled:true,
           action: () => editor.dispatchEvent(EditorEvent.FIND, new EditorEvent('find'))
         },
         {
@@ -165,7 +162,7 @@ const ToolBtn = () => {
           icon: 适合窗口,
           keyboard: 'ctrl+1',
           action: editor.keybord.hotkeys.showAll
-        },
+        }
       ],
       [
         {
@@ -252,6 +249,18 @@ const ToolBtn = () => {
           disabled: true,
           action: editor.keybord.hotkeys.verticalEquidistance
         },
+        {
+          name: '移到顶层',
+          icon: 移到顶层,
+          disabled: true,
+          action: () => editor.moveSelectionToEdge('top')
+        },
+        {
+          name: '移到底层',
+          icon: 移到底层,
+          disabled: true,
+          action: () => editor.moveSelectionToEdge('bottom')
+        }
       ],
       [
         {
@@ -306,72 +315,63 @@ const ToolBtn = () => {
           }
         },
         ...drawingTools.map(item => ({
-          name: item.name, icon: item.icon, keyboard: item.keyboard,
-          instance: item.instance(editor), action: () => startPlacement(editor, item.type)
+          name: item.name,
+          icon: item.icon,
+          keyboard: item.keyboard,
+          instance: item.instance(editor),
+          action: () => startPlacement(editor, item.type)
         }))
-      ],
+      ]
     ]
+
     tools.flat().forEach(tool => {
-      tool.instance && editor.tool.register(tool.instance)
-      tool.keyboard && editor.keybord.register({
-        keyboard: tool.keyboard,
-        name: tool.name,
-        action: tool.action
-      })
+      if (tool.instance) editor.tool.register(tool.instance)
+      if (tool.keyboard) {
+        editor.keybord.register({
+          keyboard: tool.keyboard,
+          name: tool.name,
+          action: tool.action
+        })
+      }
     })
     editor.tool.register(new ToolPlaceBay(editor))
     editor.tool.setSelectedName = setSelectedName
     editor.tool.setActiveTool('operationGraph')
     setTools(tools)
-    // 存储栈发生变化
+
     const historyChange = () => {
       const { undoName: undoCmd, redoName: redoCmd } = editor.history
-      const 撤销 = tools.flat().find(tool => tool.name === '撤销')
-      撤销 && (撤销.disabled = !undoCmd)
-      const 重做 = tools.flat().find(tool => tool.name === '重做')
-      重做 && (重做.disabled = !redoCmd)
+      const all = tools.flat()
+      const undoTool = all.find(tool => tool.name === '撤销')
+      if (undoTool) undoTool.disabled = !undoCmd
+      const redoTool = all.find(tool => tool.name === '重做')
+      if (redoTool) redoTool.disabled = !redoCmd
       setTools(tools.slice())
     }
     const paste = (event: EditorEvent) => {
       editor.pastetype = event.type
-      const 粘贴 = tools.flat().find(tool => tool.name === '粘贴')
-      粘贴 && (粘贴.disabled = !(editor.pasteData.children.length > 0))
+      const pasteTool = tools.flat().find(tool => tool.name === '粘贴')
+      if (pasteTool) pasteTool.disabled = !(editor.pasteData.children.length > 0)
       setTools(tools.slice())
     }
     const selectChange = () => {
-      // 元素选中发生变化
-      const 复制 = tools.flat().find(tool => tool.name === '复制')
-      复制 && (复制.disabled = !(editor.selector.list.length > 0))
-      const 剪切 = tools.flat().find(tool => tool.name === '剪切')
-      剪切 && (剪切.disabled = !(editor.selector.list.length > 0))
-      const 删除 = tools.flat().find(tool => tool.name === '删除')
-      删除 && (删除.disabled = !(editor.selector.list.length > 0))
-      const 逆时针旋转90度 = tools.flat().find(tool => tool.name === '逆时针旋转90度')
-      逆时针旋转90度 && (逆时针旋转90度.disabled = !(editor.selector.list.length > 0))
-      const 顺时针旋转90度 = tools.flat().find(tool => tool.name === '顺时针旋转90度')
-      顺时针旋转90度 && (顺时针旋转90度.disabled = !(editor.selector.list.length > 0))
-      const 水平翻转 = tools.flat().find(tool => tool.name === '水平翻转')
-      水平翻转 && (水平翻转.disabled = !(editor.selector.list.length > 0))
-      const 垂直翻转 = tools.flat().find(tool => tool.name === '垂直翻转')
-      垂直翻转 && (垂直翻转.disabled = !(editor.selector.list.length > 0))
-      const 左对齐 = tools.flat().find(tool => tool.name === '左对齐')
-      左对齐 && (左对齐.disabled = !(editor.selector.list.length > 1))
-      const 右对齐 = tools.flat().find(tool => tool.name === '右对齐')
-      右对齐 && (右对齐.disabled = !(editor.selector.list.length > 1))
-      const 顶对齐 = tools.flat().find(tool => tool.name === '顶对齐')
-      顶对齐 && (顶对齐.disabled = !(editor.selector.list.length > 1))
-      const 底对齐 = tools.flat().find(tool => tool.name === '底对齐')
-      底对齐 && (底对齐.disabled = !(editor.selector.list.length > 1))
-      const 水平居中对齐 = tools.flat().find(tool => tool.name === '水平居中对齐')
-      水平居中对齐 && (水平居中对齐.disabled = !(editor.selector.list.length > 1))
-      const 垂直居中对齐 = tools.flat().find(tool => tool.name === '垂直居中对齐')
-      垂直居中对齐 && (垂直居中对齐.disabled = !(editor.selector.list.length > 1))
-      const 水平等距分布 = tools.flat().find(tool => tool.name === '水平等距分布')
-      水平等距分布 && (水平等距分布.disabled = !(editor.selector.list.length > 1))
-      const 垂直等距分布 = tools.flat().find(tool => tool.name === '垂直等距分布')
-      垂直等距分布 && (垂直等距分布.disabled = !(editor.selector.list.length > 1))
+      const all = tools.flat()
+      const count = editor.selector.list.length
+      const singleNames = ['复制', '剪切', '删除', '逆时针旋转90度', '顺时针旋转90度', '水平翻转', '垂直翻转', '移到顶层', '移到底层']
+      const multiNames = ['左对齐', '右对齐', '顶对齐', '底对齐', '水平居中对齐', '垂直居中对齐', '水平等距分布', '垂直等距分布']
+      for (const n of singleNames) {
+        const t = all.find(item => item.name === n)
+        if (t) t.disabled = !(count > 0)
+      }
+      for (const n of multiNames) {
+        const t = all.find(item => item.name === n)
+        if (t) t.disabled = !(count > 1)
+      }
       setTools(tools.slice())
     }
+
+    historyChange()
+    selectChange()
     editor.addEventListener(EditorEvent.HISTORY_CHANGE, historyChange)
     editor.addEventListener(EditorEvent.VIEW_CHANGE, historyChange)
     editor.addEventListener(EditorEvent.SELECTION_CHANGE, selectChange)
@@ -380,10 +380,9 @@ const ToolBtn = () => {
       editor.tool.setSelectedName = undefined
       editor.tool.unRegister('placeBay')
       tools.flat().forEach(tool => {
-        tool.instance && editor.tool.unRegister(tool.instance.type)
-        tool.keyboard && editor.keybord.unRegister(tool.name)
+        if (tool.instance) editor.tool.unRegister(tool.instance.type)
+        if (tool.keyboard) editor.keybord.unRegister(tool.name)
       })
-
       editor.removeEventListener(EditorEvent.HISTORY_CHANGE, historyChange)
       editor.removeEventListener(EditorEvent.VIEW_CHANGE, historyChange)
       editor.removeEventListener(EditorEvent.SELECTION_CHANGE, selectChange)
@@ -391,50 +390,150 @@ const ToolBtn = () => {
     }
   }, [editor])
 
-
   const byName = new Map(tools.flat().map(tool => [tool.name, tool]))
-  const groups = {
-    history: ['撤销', '重做'],
+
+  const primaryGroups = {
     pointer: ['选择', '拖拽'],
     electric: ['导线', '母线', '连接点'],
-    drawing: drawingTools.map(item => item.name),
-    edit: ['复制', '粘贴', '删除'],
-    arrange: ['顺时针旋转90度', '水平翻转', '左对齐', '水平居中对齐', '水平等距分布'],
-    find: ['查找']
+    drawing: ['矩形', '椭圆', '文本', '表格'],
+    quick: ['粘贴', '查找']
   }
-  const labels = [...groups.pointer, ...groups.electric]
-  return <div className="dx-tool-buttons" role="toolbar" aria-label="绘图工具">
-    {Object.entries(groups).map(([id, group]) => <div key={id} className={'dx-tool-cluster dx-tools-' + id}>
-      {group.map(name => {
-        const tool = byName.get(name)
-        if (!tool) return null
-        if (name === '表格' && editor) return <TableInsert key={name} editor={editor}>
-          <Button id="dx-insert-table" type="text" aria-label={name} title={name + ' ' + hint(name)}
-            aria-haspopup="grid" aria-pressed={selectedName === 'drawTable'} icon={<tool.icon />} />
-        </TableInsert>
-        const detail = name === '撤销' ? editor?.history.undoName : name === '重做'
-          ? editor?.history.redoName : name === '图片' ? 'SVG、PNG、JPEG、WebP' : ''
-        return <Tooltip key={name} placement="bottom" title={[[name,detail].filter(Boolean).join(' · '), hint(name)].filter(Boolean).join(' ')} arrow={false} mouseEnterDelay={0.5}>
-          <Button disabled={tool.disabled} type="text" aria-label={name} onClick={tool.action}
-            aria-pressed={tool.instance ? tool.instance.type === selectedName : undefined}
-            icon={<tool.icon className="dx-tool-icon" />}>
-            {labels.includes(name) && <span className="dx-tool-caption">{name === '拖拽' ? '平移' : name}</span>}
-          </Button>
-        </Tooltip>
-      })}
-      {id === 'history' && editor && <EditHistory history={editor.history} />}
-    </div>)}
-    <input hidden id="dx-drawing-image" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp"
-      onChange={event => {
-        const file = event.currentTarget.files?.[0]
-        event.currentTarget.value = ''
-        if (!file) return
-        if (file.size > 2 * 1024 * 1024) message.error('请选择不超过 2 MB 的图片')
-        else if (/\.svg$/i.test(file.name) || file.type === 'image/svg+xml') {
-          editor?.tool.setActiveTool('addPic', { src: URL.createObjectURL(file), name: file.name.replace(/\.svg$/i, '') })
-        } else editor?.tool.setActiveTool('addPic', file)
-      }} />
-  </div>
+
+  const moreShapeNames = ['直线', '圆', '圆弧', '曲线', '图片', '按钮']
+  const moreTransformNames = ['复制', '剪切', '删除', '逆时针旋转90度', '顺时针旋转90度', '水平翻转', '垂直翻转']
+  const moreAlignNames = ['左对齐', '水平居中对齐', '右对齐', '顶对齐', '垂直居中对齐', '底对齐', '水平等距分布', '垂直等距分布', '移到顶层', '移到底层']
+
+  const labeledNames = new Set(['选择', '导线', '母线'])
+  const secondaryActive = SECONDARY_DRAWING_TYPES.has(selectedName)
+
+  const renderMoreButton = (name: string) => {
+    const tool = byName.get(name)
+    if (!tool) return null
+    const active = Boolean(tool.instance && tool.instance.type === selectedName)
+    return (
+      <button
+        key={name}
+        type="button"
+        disabled={tool.disabled}
+        aria-label={name}
+        aria-pressed={tool.instance ? active : undefined}
+        className={'dx-more-tool-btn' + (active ? ' is-active' : '')}
+        title={[name, hint(name)].filter(Boolean).join(' ')}
+        onClick={() => {
+          tool.action()
+          setMoreOpen(false)
+        }}
+      >
+        <tool.icon className="dx-tool-icon" />
+        <span>{name}</span>
+      </button>
+    )
+  }
+
+  return (
+    <div className="dx-tool-buttons" role="toolbar" aria-label="绘图工具">
+      {Object.entries(primaryGroups).map(([id, group]) => (
+        <div key={id} className={'dx-tool-cluster dx-tools-' + id}>
+          {group.map(name => {
+            const tool = byName.get(name)
+            if (!tool) return null
+            if (name === '表格' && editor) {
+              return (
+                <TableInsert key={name} editor={editor}>
+                  <Button
+                    id="dx-insert-table"
+                    type="text"
+                    aria-label={name}
+                    title={[name, hint(name)].filter(Boolean).join(' ')}
+                    aria-haspopup="grid"
+                    aria-pressed={selectedName === 'drawTable'}
+                    icon={<tool.icon />}
+                  />
+                </TableInsert>
+              )
+            }
+            const detail = name === '图片' ? 'SVG、PNG、JPEG、WebP' : ''
+            return (
+              <Tooltip
+                key={name}
+                placement="top"
+                title={[[name, detail].filter(Boolean).join(' · '), hint(name)].filter(Boolean).join(' ')}
+                arrow={false}
+                mouseEnterDelay={0.5}
+              >
+                <Button
+                  disabled={tool.disabled}
+                  type="text"
+                  aria-label={name}
+                  onClick={tool.action}
+                  aria-pressed={tool.instance ? tool.instance.type === selectedName : undefined}
+                  icon={<tool.icon className="dx-tool-icon" />}
+                >
+                  {labeledNames.has(name) && <span className="dx-tool-caption">{name}</span>}
+                  {name === '查找' && <kbd className="dx-dock-kbd" aria-hidden="true">⌘K</kbd>}
+                </Button>
+              </Tooltip>
+            )
+          })}
+          {id === 'drawing' && (
+            <Popover
+              trigger="click"
+              open={moreOpen}
+              onOpenChange={setMoreOpen}
+              placement="top"
+              overlayClassName="dx-more-tools-popover"
+              arrow={false}
+              transitionName=""
+              content={
+                <div className="dx-more-tools" role="group" aria-label="扩展绘图与对齐工具">
+                  <div className="dx-more-section-title">扩展图形</div>
+                  <div className="dx-more-grid is-cols-2">
+                    {moreShapeNames.map(renderMoreButton)}
+                  </div>
+                  <Divider className="dx-menu-divider" />
+                  <div className="dx-more-section-title">编辑与旋转翻转</div>
+                  <div className="dx-more-grid is-cols-2">
+                    {moreTransformNames.map(renderMoreButton)}
+                  </div>
+                  <Divider className="dx-menu-divider" />
+                  <div className="dx-more-section-title">对齐、分布与层级</div>
+                  <div className="dx-more-grid is-cols-2">
+                    {moreAlignNames.map(renderMoreButton)}
+                  </div>
+                </div>
+              }
+            >
+              <Button
+                type="text"
+                aria-label="更多工具"
+                aria-expanded={moreOpen}
+                aria-pressed={secondaryActive}
+                title="更多绘图、旋转翻转与对齐工具"
+                icon={<EllipsisOutlined />}
+              />
+            </Popover>
+          )}
+        </div>
+      ))}
+      <input
+        hidden
+        id="dx-drawing-image"
+        type="file"
+        accept=".svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp"
+        onChange={event => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          if (!file) return
+          if (file.size > 2 * 1024 * 1024) message.error('请选择不超过 2 MB 的图片')
+          else if (/\.svg$/i.test(file.name) || file.type === 'image/svg+xml') {
+            editor?.tool.setActiveTool('addPic', { src: URL.createObjectURL(file), name: file.name.replace(/\.svg$/i, '') })
+          } else {
+            editor?.tool.setActiveTool('addPic', file)
+          }
+        }}
+      />
+    </div>
+  )
 }
 
 export default ToolBtn

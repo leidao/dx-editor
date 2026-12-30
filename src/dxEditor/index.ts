@@ -685,6 +685,7 @@ export class EditorView extends EventDispatcher {
 
     let measuredLeft = 0
     let measuredRight = 0
+    let measuredBottom = 0
     const dom = this.domElement
     const workArea = dom && typeof dom.closest === 'function' ? dom.closest('.dx-work-area') : null
     if (workArea && typeof dom.getBoundingClientRect === 'function' && typeof getComputedStyle === 'function') {
@@ -709,6 +710,16 @@ export class EditorView extends EventDispatcher {
             : Math.max(0, rightSide.offsetWidth || 0)
         }
       }
+      const dock = workArea.querySelector<HTMLElement>('.dx-floating-dock')
+      if (dock && !dock.hidden) {
+        const style = getComputedStyle(dock)
+        if (style.display !== 'none') {
+          const rect = typeof dock.getBoundingClientRect === 'function' ? dock.getBoundingClientRect() : null
+          if (rect && rect.height > 0) {
+            measuredBottom = Math.max(0, stageRect.bottom - rect.top)
+          }
+        }
+      }
     }
 
     const leftOverlay = Math.max(0, overrides?.leftOverlay ?? measuredLeft)
@@ -722,7 +733,7 @@ export class EditorView extends EventDispatcher {
         ? minWithRuler
         : safeBase
     const right = rightOverlay > 0 ? rightOverlay + safeBase : safeBase
-    const bottom = safeBase
+    const bottom = measuredBottom > 0 ? Math.max(safeBase, measuredBottom + 16) : safeBase
 
     return { top, right, bottom, left }
   }

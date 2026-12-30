@@ -33,7 +33,7 @@ const findPoint = '定位测点 回路电流54 的关联图形'
 test('left panel finds a device by location, lists shared targets and jumps to the exact source point', async ({page}) => {
   await sharedSignals(page)
   const before = await download(page)
-  await page.locator('.dx-library-tabs').getByRole('tab', { name: '实体' }).click()
+  await page.getByRole('button', { name: '实体', exact: true }).click()
   await page.getByLabel('筛选实体').fill('二层电缆室')
   const list = page.getByRole('list', { name: '实体列表' })
   await expect(list.getByRole('listitem')).toHaveCount(1)
@@ -63,7 +63,7 @@ for (const width of [390, 1366]) {
   test(`shared references respect nested Escape and unsaved drafts at ${width}px`, async ({page}) => {
     await page.setViewportSize({width, height: width === 390 ? 780 : 768})
     await sharedSignals(page)
-    await page.getByRole('button', { name: '数据管理', exact: true }).click()
+    await page.getByRole('button', { name: '数据台账 · 数据管理', exact: true }).click()
     const manager = page.getByRole('dialog', { name: '工程数据管理' })
     const picker = page.getByRole('dialog', { name: '选择关联图形' })
     await manager.getByRole('button', { name: findDevice }).click()

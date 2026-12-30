@@ -1,16 +1,9 @@
-/*
- * @Description: 格式
- * @Author: ldx
- * @Date: 2023-12-21 11:13:40
- * @LastEditors: ldx
- * @LastEditTime: 2024-10-29 16:30:32
- */
-
-import { Button, Divider, Popover } from 'antd'
-import { useCommandMenu, useShortcutHint } from '../../useShortcuts'
-import { useContext, useEffect, useState } from 'react'
-
+import { Divider } from 'antd'
+import { useContext, useEffect, useReducer } from 'react'
+import { degToRad } from '@/dxCanvas'
 import EditorContext from '@/dxEditor/context'
+import { EditorEvent } from '@/dxEditor/event'
+import { useShortcutHint } from '../../useShortcuts'
 
 import 逆时针旋转90度 from '@/dxEditor/components/toolbar/icons/逆时针旋转90度.svg?react'
 import 顺时针旋转90度 from '@/dxEditor/components/toolbar/icons/顺时针旋转90度.svg?react'
@@ -26,179 +19,71 @@ import 水平等距分布 from '@/dxEditor/components/toolbar/icons/水平等距
 import 垂直等距分布 from '@/dxEditor/components/toolbar/icons/垂直等距分布.svg?react'
 import 移到顶层 from '@/dxEditor/components/toolbar/icons/移到顶层.svg?react'
 import 移到底层 from '@/dxEditor/components/toolbar/icons/移到底层.svg?react'
-import { degToRad } from '@/dxCanvas'
-import { EditorEvent } from '@/dxEditor/event'
 
-const Format = () => {
-  const [open, setOpen] = useCommandMenu()
-  const [menus, setMenus] = useState<any[]>([])
+type FormatItem =
+  | { type: 'divider' }
+  | { name: string; icon: React.ComponentType; disabled: boolean; action: () => void }
+
+export function FormatMenuPanel({ onDone }: { onDone: () => void }) {
   const editor = useContext(EditorContext)
   const hint = useShortcutHint(editor)
+  const [, forceUpdate] = useReducer(v => v + 1, 0)
 
   useEffect(() => {
     if (!editor) return
-    const menus = [
-      {
-        name: '逆时针旋转90度',
-        icon: 逆时针旋转90度,
-        disabled: true,
-        action: () => editor.keybord.hotkeys.rotate(degToRad(-90))
-      },
-      {
-        name: '顺时针旋转90度',
-        icon: 顺时针旋转90度,
-        disabled: true,
-        action: () => editor.keybord.hotkeys.rotate(degToRad(90))
-      },
-      {
-        name: '水平翻转',
-        icon: 水平翻转,
-        disabled: true,
-        action: () => editor.keybord.hotkeys.flip('x')
-      },
-      {
-        name: '垂直翻转',
-        icon: 垂直翻转,
-        disabled: true,
-        action: () => editor.keybord.hotkeys.flip('y')
-      },
-      {
-        name: '左对齐',
-        icon: 左对齐,
-        disabled: true,
-        action: editor.keybord.hotkeys.alignLeft
-      },
-      {
-        name: '右对齐',
-        icon: 右对齐,
-        disabled: true,
-        action: editor.keybord.hotkeys.alignRight
-      },
-      {
-        name: '顶对齐',
-        icon: 顶对齐,
-        disabled: true,
-        action: editor.keybord.hotkeys.alignTop
-      },
-      {
-        name: '底对齐',
-        icon: 底对齐,
-        disabled: true,
-        action: editor.keybord.hotkeys.alignBottom
-      },
-      {
-        name: '水平居中对齐',
-        icon: 水平居中对齐,
-        disabled: true,
-        action: editor.keybord.hotkeys.horizontalCenter
-      },
-      {
-        name: '垂直居中对齐',
-        icon: 垂直居中对齐,
-        disabled: true,
-        action: editor.keybord.hotkeys.verticalCenter
-      },
-      {
-        name: '水平等距分布',
-        icon: 水平等距分布,
-        disabled: true,
-        action: editor.keybord.hotkeys.horizontalEquidistance
-      },
-      {
-        name: '垂直等距分布',
-        icon: 垂直等距分布,
-        disabled: true,
-        action: editor.keybord.hotkeys.verticalEquidistance
-      },
-      {
-        type: 'divider',
-      },
-      {
-        name: '移到顶层',
-        icon: 移到顶层,
-        disabled: true,
-        action: () => editor.moveSelectionToEdge('top')
-
-      },
-      {
-        name: '移到底层',
-        icon: 移到底层,
-        disabled: true,
-        action: () => editor.moveSelectionToEdge('bottom')
-      },
-    ];
-    setMenus(menus)
-
-    const selectChange = () => {
-      // 元素选中发生变化
-      const 复制 = menus.find(menu => menu.name === '复制')
-      复制 && (复制.disabled = !(editor.selector.list.length > 0))
-      const 剪切 = menus.find(menu => menu.name === '剪切')
-      剪切 && (剪切.disabled = !(editor.selector.list.length > 0))
-      const 删除 = menus.find(menu => menu.name === '删除')
-      删除 && (删除.disabled = !(editor.selector.list.length > 0))
-      const 逆时针旋转90度 = menus.find(menu => menu.name === '逆时针旋转90度')
-      逆时针旋转90度 && (逆时针旋转90度.disabled = !(editor.selector.list.length > 0))
-      const 顺时针旋转90度 = menus.find(menu => menu.name === '顺时针旋转90度')
-      顺时针旋转90度 && (顺时针旋转90度.disabled = !(editor.selector.list.length > 0))
-      const 水平翻转 = menus.find(menu => menu.name === '水平翻转')
-      水平翻转 && (水平翻转.disabled = !(editor.selector.list.length > 0))
-      const 垂直翻转 = menus.find(menu => menu.name === '垂直翻转')
-      垂直翻转 && (垂直翻转.disabled = !(editor.selector.list.length > 0))
-      const 左对齐 = menus.find(menu => menu.name === '左对齐')
-      左对齐 && (左对齐.disabled = !(editor.selector.list.length > 1))
-      const 右对齐 = menus.find(menu => menu.name === '右对齐')
-      右对齐 && (右对齐.disabled = !(editor.selector.list.length > 1))
-      const 顶对齐 = menus.find(menu => menu.name === '顶对齐')
-      顶对齐 && (顶对齐.disabled = !(editor.selector.list.length > 1))
-      const 底对齐 = menus.find(menu => menu.name === '底对齐')
-      底对齐 && (底对齐.disabled = !(editor.selector.list.length > 1))
-      const 水平居中对齐 = menus.find(menu => menu.name === '水平居中对齐')
-      水平居中对齐 && (水平居中对齐.disabled = !(editor.selector.list.length > 1))
-      const 垂直居中对齐 = menus.find(menu => menu.name === '垂直居中对齐')
-      垂直居中对齐 && (垂直居中对齐.disabled = !(editor.selector.list.length > 1))
-      const 水平等距分布 = menus.find(menu => menu.name === '水平等距分布')
-      水平等距分布 && (水平等距分布.disabled = !(editor.selector.list.length > 1))
-      const 垂直等距分布 = menus.find(menu => menu.name === '垂直等距分布')
-      垂直等距分布 && (垂直等距分布.disabled = !(editor.selector.list.length > 1))
-      const 移到顶层 = menus.find(menu => menu.name === '移到顶层')
-      移到顶层 && (移到顶层.disabled = editor.selector.list.length === 0)
-      const 移到底层 = menus.find(menu => menu.name === '移到底层')
-      移到底层 && (移到底层.disabled = editor.selector.list.length === 0)
-      setMenus(menus.slice())
-    }
-    editor.addEventListener(EditorEvent.SELECTION_CHANGE, selectChange)
-
+    editor.addEventListener(EditorEvent.SELECTION_CHANGE, forceUpdate)
     return () => {
-      editor.removeEventListener(EditorEvent.SELECTION_CHANGE, selectChange)
+      editor.removeEventListener(EditorEvent.SELECTION_CHANGE, forceUpdate)
     }
   }, [editor])
 
+  if (!editor) return null
+  const count = editor.selector.list.length
+  const singleOrMore = count > 0
+  const multi = count > 1
+
+  const menus: FormatItem[] = [
+    { name: '逆时针旋转90度', icon: 逆时针旋转90度, disabled: !singleOrMore, action: () => editor.keybord.hotkeys.rotate(degToRad(-90)) },
+    { name: '顺时针旋转90度', icon: 顺时针旋转90度, disabled: !singleOrMore, action: () => editor.keybord.hotkeys.rotate(degToRad(90)) },
+    { name: '水平翻转', icon: 水平翻转, disabled: !singleOrMore, action: () => editor.keybord.hotkeys.flip('x') },
+    { name: '垂直翻转', icon: 垂直翻转, disabled: !singleOrMore, action: () => editor.keybord.hotkeys.flip('y') },
+    { name: '左对齐', icon: 左对齐, disabled: !multi, action: editor.keybord.hotkeys.alignLeft },
+    { name: '右对齐', icon: 右对齐, disabled: !multi, action: editor.keybord.hotkeys.alignRight },
+    { name: '顶对齐', icon: 顶对齐, disabled: !multi, action: editor.keybord.hotkeys.alignTop },
+    { name: '底对齐', icon: 底对齐, disabled: !multi, action: editor.keybord.hotkeys.alignBottom },
+    { name: '水平居中对齐', icon: 水平居中对齐, disabled: !multi, action: editor.keybord.hotkeys.horizontalCenter },
+    { name: '垂直居中对齐', icon: 垂直居中对齐, disabled: !multi, action: editor.keybord.hotkeys.verticalCenter },
+    { name: '水平等距分布', icon: 水平等距分布, disabled: !multi, action: editor.keybord.hotkeys.horizontalEquidistance },
+    { name: '垂直等距分布', icon: 垂直等距分布, disabled: !multi, action: editor.keybord.hotkeys.verticalEquidistance },
+    { type: 'divider' },
+    { name: '移到顶层', icon: 移到顶层, disabled: !singleOrMore, action: () => editor.moveSelectionToEdge('top') },
+    { name: '移到底层', icon: 移到底层, disabled: !singleOrMore, action: () => editor.moveSelectionToEdge('bottom') }
+  ]
 
   return (
-    <Popover
-      trigger="click"
-      open={open}
-      onOpenChange={(newOpen) => setOpen(newOpen)}
-      placement="bottomLeft"
-      overlayClassName="dx-menu-popover"
-      arrow={false}
-      content={menus?.map((menu, index) => {
-        return menu.type === 'divider' ?
-          <Divider className="dx-menu-divider" key={index} /> :
-          <button type="button" key={index} disabled={menu.disabled}
-            className="dx-menu-item" onClick={() => {
-            menu.action()
-            setOpen(false)
-          }}>
-            <menu.icon />
+    <div className="dx-menu-list">
+      {menus.map((menu, index) =>
+        'type' in menu ? (
+          <Divider className="dx-menu-divider" key={index} />
+        ) : (
+          <button
+            type="button"
+            key={menu.name}
+            disabled={menu.disabled}
+            className="dx-menu-item"
+            onClick={() => {
+              menu.action()
+              onDone()
+            }}
+          >
+            <span className="dx-menu-icon" aria-hidden="true"><menu.icon /></span>
             <span className="dx-menu-label">{menu.name}</span>
             <span aria-hidden="true" className="dx-key-hint">{hint(menu.name)}</span>
           </button>
-      })}>
-      <Button type="text">格式</Button>
-    </Popover>
+        )
+      )}
+    </div>
   )
 }
 
-export default Format
+export default FormatMenuPanel

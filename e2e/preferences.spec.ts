@@ -1,7 +1,7 @@
-import { test, expect, blank, load, openEditor, type Page } from './fixtures'
+import { test, expect, blank, load, openEditor, openEngineeringMenu, type Page } from './fixtures'
 
 async function openShortcuts(page: Page) {
-  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await openEngineeringMenu(page, '设置')
   await page.getByRole('menuitem', { name: '快捷键设置' }).click()
   const dialog = page.getByRole('dialog', { name: '快捷键设置' })
   await expect(dialog).toBeVisible()

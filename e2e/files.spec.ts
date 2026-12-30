@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { test, expect, station, download, load, fileMenu, capture, restoreAtStartup } from './fixtures'
+import { test, expect, station, download, load, fileMenu, openEngineeringMenu, capture, restoreAtStartup } from './fixtures'
 
 test('long project and Save As filenames fit a 255-byte component without changing the drawing', async ({ page }, testInfo) => {
   await station(page)
@@ -88,7 +88,7 @@ test('exporting the entire drawing ignores editor pan and zoom, and encodes tran
   await page.getByRole('button', { name: '缩小', exact: true }).click()
   const sizes = []
   for (const style of ['透明背景', '白色背景']) {
-    await page.locator('.dx-menu').getByRole('button', { name: '文件' }).click()
+    await openEngineeringMenu(page, '文件')
     await page.getByRole('menuitem', { name: '导出全图 PNG' }).click()
     await expect(page.getByRole('menuitem', { name: style })).toBeVisible()
     const wait = page.waitForEvent('download', { timeout: 5000 })

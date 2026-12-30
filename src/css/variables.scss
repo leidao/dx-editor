@@ -1,41 +1,84 @@
-/* DX-Editor UI 外壳 Design Tokens（唯一真相源，对应 DESIGN.md） */
-:root {
-  /* 中性灰表面 4 阶（亮色工程主题） */
-  --dx-bg-canvas: #F1F5F9;
-  --dx-bg-panel: #F8FAFC;
+/* DX-Editor UI 工作台双主题 Design Tokens（唯一真相源，对应 DESIGN.md）
+ * 默认白日主题（light）：宋韵「宣纸青绿」
+ * 夜间切换主题（dark）：宋韵「深黛玄墨」
+ * 所有前景/背景配对严格经过数学验算，满足 WCAG AA 对比度 >= 4.5:1
+ */
+
+:root,
+:root[data-theme='light'] {
+  /* 1. 白日「宣纸青绿」表面层次 */
+  --dx-bg-canvas: #F3EFE6;
+  --dx-bg-grid-dot: rgba(27, 46, 44, 0.16);
+  --dx-bg-grid-major: rgba(27, 46, 44, 0.06);
+  --dx-bg-panel: #FBF9F4;
+  --dx-bg-float: rgba(251, 249, 244, 0.95);
   --dx-bg-surface: #FFFFFF;
-  --dx-bg-elevated: #FFFFFF;
-  --dx-shadow-elevated: 0 4px 16px rgba(15, 23, 42, 0.10);
+  --dx-bg-elevated: #FBF9F4;
+  --dx-bg-control: #EDE8DC;
 
-  /* 边框 常规 / 强调 */
-  --dx-border: #E2E8F0;
-  --dx-border-strong: #CBD5E1;
+  /* 交互悬停与按下底色 */
+  --dx-hover-bg: #E5DFD2;
+  --dx-active-bg: #DBD4C5;
 
-  /* 交互主色与选中态 */
-  --dx-accent: #1D4ED8;
-  --dx-accent-hover: #1E40AF;
-  --dx-accent-active: #1E3A8A;
-  --dx-accent-soft: #EFF6FF;
-  --dx-accent-border: #BFDBFE;
-  --dx-focus-ring: #3B82F6;
+  /* 左侧 44px 黛青书脊 Rail 专属色 */
+  --dx-rail-bg: #1B2E2C;
+  --dx-rail-border: rgba(107, 168, 154, 0.18);
+  --dx-rail-icon: #9DB5B0;
+  --dx-rail-hover-bg: rgba(107, 168, 154, 0.14);
+  --dx-rail-hover-icon: #E6F0ED;
+  --dx-rail-active-bg: rgba(107, 168, 154, 0.22);
+  --dx-rail-active-icon: #F5F1E8;
+  --dx-rail-indicator: #6BA89A;
 
-  /* 文本 主 / 次 / 弱 / 禁用 */
-  --dx-text: #0F172A;
-  --dx-text-2: #475569;
-  --dx-text-3: #64748B;
-  --dx-text-disabled: #94A3B8;
+  /* 边框 常规 / 浮岛 / 强调 */
+  --dx-border: rgba(27, 46, 44, 0.12);
+  --dx-border-float: rgba(27, 46, 44, 0.16);
+  --dx-border-strong: rgba(27, 46, 44, 0.22);
 
-  /* 壳层状态色（浅底文字对比度均 ≥ 4.5:1） */
-  --dx-ok: #047857;
-  --dx-ok-soft: #ECFDF5;
-  --dx-ok-border: #A7F3D0;
-  --dx-warn: #C2410C;
-  --dx-warn-soft: #FFF7ED;
-  --dx-warn-border: #FED7AA;
-  --dx-danger: #DC2626;
-  --dx-danger-text: #B91C1C;
-  --dx-danger-soft: #FEF2F2;
-  --dx-danger-border: #FECACA;
+  /* 文本 主 / 次 / 弱与占位 / 禁用（全表面实测 >= 4.64:1 ~ 14.8:1） */
+  --dx-text: #162423;
+  --dx-text-2: #4A625E;
+  --dx-text-3: #506561;
+  --dx-text-disabled: #8C9E9A;
+
+  /* 唯一主交互色（汝窑青绿） */
+  --dx-accent: #2C5E58;
+  --dx-accent-text: #224A45;
+  --dx-accent-hover: #224A45;
+  --dx-accent-active: #1B3B37;
+  --dx-accent-soft: rgba(44, 94, 88, 0.10);
+  --dx-accent-border: rgba(44, 94, 88, 0.28);
+  --dx-focus-ring: #2C5E58;
+
+  /* 顶栏主行动按钮（深黛青底 + 暖宣纸字，对比度 12.96:1） */
+  --dx-cta-bg: #1B2E2C;
+  --dx-cta-hover: #243D3A;
+  --dx-cta-active: #142321;
+  --dx-cta-text: #F7F4EC;
+
+  /* 朱砂印章点睛与状态语义色（浅底文字对比度均 >= 4.8:1） */
+  --dx-cinnabar: #B83B2A;
+  --dx-cinnabar-ink: #FBF9F4;
+  --dx-ok: #1F5C48;
+  --dx-ok-soft: #E9F3EE;
+  --dx-ok-border: rgba(31, 92, 72, 0.26);
+  --dx-warn: #944A15;
+  --dx-warn-soft: #FAF0E4;
+  --dx-warn-border: rgba(148, 74, 21, 0.28);
+  --dx-danger: #B83B2A;
+  --dx-danger-text: #9E2E1F;
+  --dx-danger-soft: #FCEEEB;
+  --dx-danger-border: rgba(184, 59, 42, 0.28);
+
+  /* 磨砂阴影与高光 */
+  --dx-shadow-elevated: 0 10px 28px rgba(22, 36, 35, 0.09), 0 2px 6px rgba(22, 36, 35, 0.04);
+  --dx-shadow-pill: 0 6px 20px rgba(22, 36, 35, 0.08), 0 1px 3px rgba(22, 36, 35, 0.04);
+  --dx-inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --dx-backdrop-blur: blur(14px);
+
+  /* 左侧图元库国标电气符号滤镜（亮态深青墨线条，hover 汝窑青绿） */
+  --dx-symbol-filter: brightness(0) saturate(100%) invert(11%) sepia(14%) saturate(960%) hue-rotate(128deg) brightness(94%) contrast(95%);
+  --dx-symbol-filter-active: brightness(0) saturate(100%) invert(29%) sepia(24%) saturate(980%) hue-rotate(124deg) brightness(92%) contrast(94%);
 
   /* 4px 间距栅格 */
   --dx-space-1: 4px;
@@ -44,16 +87,17 @@
   --dx-space-4: 16px;
   --dx-space-6: 24px;
 
-  /* 壳层结构高度 */
-  --dx-header-h: 48px;
-  --dx-toolbar-h: 36px;
-  --dx-panel-header-h: 36px;
-  --dx-status-h: 24px;
+  /* 工作台壳层结构高度 */
+  --dx-header-h: 40px;
+  --dx-rail-w: 44px;
+  --dx-drawer-w: 228px;
+  --dx-panel-header-h: 34px;
 
-  /* 圆角三档 */
+  /* 圆角档位 */
   --dx-radius-sm: 4px;
   --dx-radius-md: 6px;
   --dx-radius-lg: 8px;
+  --dx-radius-xl: 10px;
 
   /* 字号与行高三档 */
   --dx-font-sm: 12px;
@@ -63,19 +107,93 @@
   --dx-lh-md: 1.45;
   --dx-lh-lg: 1.4;
 
-  /* 字体族 */
-  --dx-font-sans: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --dx-font-mono: "JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  /* 字体族：正文无衬线 + 东方站名衬线点睛 + 数值等宽 */
+  --dx-font-sans: "Inter", "Public Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --dx-font-serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+  --dx-font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
 
   /* 控件高度三档 */
   --dx-control-sm: 24px;
   --dx-control-md: 28px;
   --dx-control-lg: 32px;
 
-  /* 交互底色与过渡 */
-  --dx-hover-bg: #F1F5F9;
-  --dx-active-bg: #E2E8F0;
+  /* 动画过渡 */
   --dx-transition-fast: 120ms ease;
+}
+
+:root[data-theme='dark'] {
+  /* 2. 夜间「深黛玄墨」表面层次 */
+  --dx-bg-canvas: #0E1716;
+  --dx-bg-grid-dot: rgba(142, 184, 174, 0.15);
+  --dx-bg-grid-major: rgba(142, 184, 174, 0.06);
+  --dx-bg-panel: #13201F;
+  --dx-bg-float: rgba(20, 33, 31, 0.94);
+  --dx-bg-surface: #1A2B29;
+  --dx-bg-elevated: #162624;
+  --dx-bg-control: #1E3230;
+
+  /* 交互悬停与按下底色 */
+  --dx-hover-bg: #223836;
+  --dx-active-bg: #294340;
+
+  /* 左侧 44px 极暗黛青书脊 Rail */
+  --dx-rail-bg: #0B1312;
+  --dx-rail-border: rgba(142, 184, 174, 0.14);
+  --dx-rail-icon: #9DB5B0;
+  --dx-rail-hover-bg: rgba(107, 168, 154, 0.14);
+  --dx-rail-hover-icon: #DFECE8;
+  --dx-rail-active-bg: rgba(107, 168, 154, 0.22);
+  --dx-rail-active-icon: #E6F2EE;
+  --dx-rail-indicator: #6BA89A;
+
+  /* 边框 常规 / 浮岛 / 强调 */
+  --dx-border: rgba(142, 184, 174, 0.14);
+  --dx-border-float: rgba(142, 184, 174, 0.20);
+  --dx-border-strong: rgba(142, 184, 174, 0.26);
+
+  /* 文本 主 / 次 / 弱与占位 / 禁用（深底全表面实测 >= 4.8:1 ~ 14.2:1） */
+  --dx-text: #EFECE4;
+  --dx-text-2: #A2BBB6;
+  --dx-text-3: #8BA8A2;
+  --dx-text-disabled: #58736E;
+
+  /* 暗色主交互色（天青绿） */
+  --dx-accent: #6BA89A;
+  --dx-accent-text: #96D2C4;
+  --dx-accent-hover: #88C8B9;
+  --dx-accent-active: #579385;
+  --dx-accent-soft: rgba(107, 168, 154, 0.14);
+  --dx-accent-border: rgba(107, 168, 154, 0.36);
+  --dx-focus-ring: #6BA89A;
+
+  /* 顶栏主行动按钮（天青绿底 + 深墨字 #0C1716，对比度 6.69:1） */
+  --dx-cta-bg: #6BA89A;
+  --dx-cta-hover: #7FC0B1;
+  --dx-cta-active: #579385;
+  --dx-cta-text: #0C1716;
+
+  /* 暗色朱砂印章点睛与状态语义色（深底文字对比度均 >= 5.8:1） */
+  --dx-cinnabar: #E06250;
+  --dx-cinnabar-ink: #FBF9F4;
+  --dx-ok: #8ED4BE;
+  --dx-ok-soft: rgba(107, 168, 154, 0.12);
+  --dx-ok-border: rgba(121, 199, 175, 0.30);
+  --dx-warn: #F0AE75;
+  --dx-warn-soft: rgba(240, 174, 117, 0.14);
+  --dx-warn-border: rgba(240, 174, 117, 0.34);
+  --dx-danger: #E06250;
+  --dx-danger-text: #F28B7B;
+  --dx-danger-soft: rgba(224, 98, 80, 0.16);
+  --dx-danger-border: rgba(224, 98, 80, 0.36);
+
+  /* 阴影与高光 */
+  --dx-shadow-elevated: 0 12px 32px rgba(4, 10, 9, 0.56), 0 2px 6px rgba(4, 10, 9, 0.38);
+  --dx-shadow-pill: 0 6px 20px rgba(4, 10, 9, 0.48), 0 1px 3px rgba(4, 10, 9, 0.32);
+  --dx-inset-highlight: inset 0 1px 0 rgba(230, 242, 238, 0.06);
+
+  /* 左侧图元库国标电气符号滤镜（暗态温润宣白线条，hover 泛天青绿） */
+  --dx-symbol-filter: brightness(0) invert(0.91) sepia(0.06);
+  --dx-symbol-filter-active: brightness(0) saturate(100%) invert(78%) sepia(18%) saturate(650%) hue-rotate(116deg) brightness(96%) contrast(94%);
 }
 
 #root,
@@ -96,7 +214,7 @@ body {
 .ant-popover .ant-popover-inner,
 .ant-dropdown .ant-dropdown-menu {
   background: var(--dx-bg-elevated);
-  border: 1px solid var(--dx-border);
+  border: 1px solid var(--dx-border-float);
   border-radius: var(--dx-radius-lg);
   box-shadow: var(--dx-shadow-elevated);
 }

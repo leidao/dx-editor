@@ -101,7 +101,7 @@ test('DX-20261225-01: 隐藏组合父组或子图元立即清除覆盖层选框�
 
   // 2a. 先定位组合内子图元「主变断路器」，在图层树直接隐藏该子图元 -> 选区与脉冲高亮立即清零
   await locateMainBreaker()
-  await page.getByRole('tab', { name: '图层', exact: true }).click()
+  await page.getByRole('button', { name: '图层', exact: true }).click()
   const childRow = page.locator('.dx-library-layer-row', { hasText: '主变断路器' })
   await expect(childRow).toBeVisible()
   await childRow.getByRole('button', { name: '隐藏', exact: true }).click()
