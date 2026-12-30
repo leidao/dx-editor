@@ -28,7 +28,8 @@ test.beforeEach(async ({ page }) => {
   await station(page)
   await load(page, initial)
   await expect(page.locator('.dx-status')).toContainText('3 个图形')
-  await page.getByRole('tab', { name: '图层', exact: true }).click()
+  const layerBtn = page.getByRole('button', { name: '图层', exact: true })
+  if ((await layerBtn.getAttribute('aria-pressed')) !== 'true') await layerBtn.click()
 })
 
 test('mixed rectangle and ellipse selection shows mixed styles and only updates stroked shapes', async ({ page }) => {

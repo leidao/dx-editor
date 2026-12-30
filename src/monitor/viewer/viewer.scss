@@ -1,9 +1,11 @@
-// DX 运行查看器入口壳层（严格对齐 DESIGN.md 扁平工业风与 --dx-* Tokens，无渐变/毛玻璃）
+// DX 运行查看器入口壳层（统一接入宋韵「宣纸青绿 + 深黛玄墨」双主题与 40px 融合顶栏）
 .dx-viewer {
   min-width: 0;
   height: 100%;
   overflow: auto;
   background-color: var(--dx-bg-canvas);
+  background-image: radial-gradient(circle, var(--dx-bg-grid-major) 1px, transparent 1px);
+  background-size: 20px 20px;
   color: var(--dx-text);
   font-family: var(--dx-font-sans);
   font-size: var(--dx-font-md);
@@ -17,19 +19,42 @@
   }
 
   > header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
     display: flex;
     align-items: center;
-    gap: var(--dx-space-3);
+    gap: 10px;
     padding: 0 var(--dx-space-6);
     height: var(--dx-header-h);
     color: var(--dx-text);
-    background: var(--dx-bg-surface);
+    background: var(--dx-bg-panel);
     border-bottom: 1px solid var(--dx-border);
 
+    .dx-viewer-seal {
+      width: 24px;
+      height: 24px;
+      flex: none;
+      border-radius: 5px;
+      background: #B83B2A;
+      box-shadow: inset 0 0 0 1px rgba(251, 249, 244, 0.22), 0 1px 3px rgba(184, 59, 42, 0.22);
+      display: grid;
+      place-items: center;
+
+      img {
+        width: 15px;
+        height: 15px;
+        display: block;
+        filter: brightness(0) invert(0.98) sepia(0.06);
+      }
+    }
+
     strong {
+      font-family: var(--dx-font-serif);
       font-size: var(--dx-font-lg);
       line-height: var(--dx-lh-lg);
-      font-weight: 600;
+      font-weight: 700;
+      letter-spacing: 0.01em;
       white-space: nowrap;
     }
 
@@ -37,27 +62,75 @@
       font-size: var(--dx-font-sm);
       line-height: var(--dx-lh-sm);
       font-weight: 600;
-      color: var(--dx-ok);
-      background: var(--dx-ok-soft);
-      border: 1px solid var(--dx-ok-border);
-      padding: 2px var(--dx-space-2);
+      color: var(--dx-accent-text);
+      background: var(--dx-accent-soft);
+      border: 1px solid var(--dx-accent-border);
+      padding: 1px var(--dx-space-2);
       border-radius: var(--dx-radius-sm);
       white-space: nowrap;
     }
 
-    .dx-viewer-github {
+    .dx-viewer-header-actions {
       margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: var(--dx-space-2);
+    }
+
+    .dx-viewer-theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: var(--dx-control-md);
+      padding: 0 9px;
+      border-radius: var(--dx-radius-md);
+      border: 1px solid var(--dx-border);
+      background: var(--dx-bg-surface);
+      color: var(--dx-text-2);
+      font-family: inherit;
+      font-size: var(--dx-font-sm);
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition:
+        border-color var(--dx-transition-fast),
+        background-color var(--dx-transition-fast),
+        color var(--dx-transition-fast);
+
+      .dx-viewer-svg-ico {
+        width: 14px;
+        height: 14px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.85;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
+      }
+
+      &:hover {
+        border-color: var(--dx-border-strong);
+        background: var(--dx-hover-bg);
+        color: var(--dx-text);
+      }
+
+      &:active {
+        background: var(--dx-active-bg);
+      }
+    }
+
+    .dx-viewer-github {
       display: inline-flex;
       align-items: center;
       gap: var(--dx-space-2);
-      height: var(--dx-control-lg);
-      padding: 0 var(--dx-space-3);
+      height: var(--dx-control-md);
+      padding: 0 10px;
       border-radius: var(--dx-radius-md);
-      border: 1px solid var(--dx-border-strong);
+      border: 1px solid var(--dx-border);
       background: var(--dx-bg-surface);
       color: var(--dx-text-2);
-      font-size: var(--dx-font-md);
-      line-height: var(--dx-lh-md);
+      font-size: var(--dx-font-sm);
+      line-height: var(--dx-lh-sm);
       font-weight: 500;
       text-decoration: none;
       white-space: nowrap;
@@ -67,7 +140,7 @@
         color var(--dx-transition-fast);
 
       > .anticon {
-        font-size: var(--dx-font-lg);
+        font-size: var(--dx-font-md);
       }
 
       .dx-viewer-github-star {
@@ -119,16 +192,20 @@
     }
 
     h1 {
-      font-size: var(--dx-font-lg);
-      line-height: var(--dx-lh-lg);
-      font-weight: 600;
+      font-family: var(--dx-font-serif);
+      font-size: 20px;
+      line-height: 1.35;
+      font-weight: 700;
+      letter-spacing: 0.02em;
       color: var(--dx-text);
     }
 
     h2 {
-      font-size: var(--dx-font-lg);
-      line-height: var(--dx-lh-lg);
-      font-weight: 600;
+      font-family: var(--dx-font-serif);
+      font-size: 15px;
+      line-height: 1.4;
+      font-weight: 700;
+      letter-spacing: 0.01em;
       color: var(--dx-text);
     }
 
@@ -229,6 +306,8 @@
 }
 
 .dx-viewer-drop {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -236,6 +315,18 @@
   padding: var(--dx-space-6) var(--dx-space-4);
   text-align: center;
   border: 1px dashed var(--dx-border-strong);
+  box-shadow: var(--dx-shadow-pill);
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2.5px;
+    background: var(--dx-accent);
+    pointer-events: none;
+  }
 
   &:hover {
     border-color: var(--dx-accent);
@@ -248,35 +339,38 @@
   }
 
   > .anticon {
-    color: var(--dx-accent);
-    font-size: 32px;
+    color: var(--dx-accent-text);
+    font-size: 30px;
     margin-bottom: var(--dx-space-3);
   }
 
   button {
-    background: var(--dx-accent);
-    color: #ffffff;
+    background: var(--dx-cta-bg);
+    color: var(--dx-cta-text);
     margin-top: var(--dx-space-4);
     padding: 0 var(--dx-space-4);
 
     &:hover:enabled {
-      background: var(--dx-accent-hover);
+      background: var(--dx-cta-hover);
+      color: var(--dx-cta-text);
     }
 
     &:active:enabled {
-      background: var(--dx-accent-active);
+      background: var(--dx-cta-active);
+      color: var(--dx-cta-text);
     }
   }
 }
 
 .dx-viewer-example {
   border: 1px solid var(--dx-border);
+  box-shadow: var(--dx-shadow-pill);
   overflow: hidden;
   display: flex;
   flex-direction: column;
 
   &:hover {
-    border-color: var(--dx-border-strong);
+    border-color: var(--dx-accent-border);
   }
 
   > img {
@@ -285,7 +379,7 @@
     height: 164px;
     padding: 0;
     object-fit: contain;
-    background-color: #0c1d31;
+    background-color: #0F1B1A;
     border-bottom: 1px solid var(--dx-border);
   }
 
@@ -300,14 +394,14 @@
   > img.is-panorama-dark {
     padding: 0;
     object-fit: contain;
-    background-color: #0c1d31;
+    background-color: #0F1B1A;
     background-image: none;
   }
 
   > img.is-scada-cover {
     padding: 0;
     object-fit: contain;
-    background-color: #070c14;
+    background-color: #0A1312;
     background-image: none;
   }
 
@@ -327,9 +421,10 @@
   }
 
   h2 span {
-    color: var(--dx-ok);
-    background: var(--dx-ok-soft);
-    border: 1px solid var(--dx-ok-border);
+    font-family: var(--dx-font-sans);
+    color: var(--dx-accent-text);
+    background: var(--dx-accent-soft);
+    border: 1px solid var(--dx-accent-border);
     font-size: var(--dx-font-sm);
     line-height: var(--dx-lh-sm);
     font-weight: 600;
@@ -340,7 +435,7 @@
 
   button {
     align-self: flex-start;
-    color: var(--dx-accent);
+    color: var(--dx-accent-text);
     height: var(--dx-control-md);
     padding: 0 var(--dx-space-2);
     margin-top: auto;
@@ -455,12 +550,16 @@
 
 @media (max-width: 560px) {
   .dx-viewer > header {
-    gap: var(--dx-space-2);
+    gap: 6px;
     padding: 0 var(--dx-space-3);
 
-    .dx-viewer-badge {
-      padding: 1px var(--dx-space-2);
-      font-size: var(--dx-font-sm);
+    .dx-viewer-badge,
+    .dx-viewer-theme-label {
+      display: none;
+    }
+
+    .dx-viewer-theme-toggle {
+      padding: 0 7px;
     }
 
     .dx-viewer-github {

@@ -1,4 +1,5 @@
 import { occupiedKey } from '@/dxEditor/keybord/focus'
+import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, ExpandOutlined, GithubOutlined, LockOutlined,
@@ -57,6 +58,7 @@ type PreviewProps = { drawing: Drawing, onExit: () => void, exitLabel?: string, 
 export default function Preview({ drawing, onExit, exitLabel = '返回编辑', routing }: PreviewProps) {
   const { project } = drawing
   const { message } = AntApp.useApp()
+  const theme = useSyncExternalStore(subscribeWorkbenchTheme, getWorkbenchTheme)
   const [study] = useState(() => isChengjiang(project))
   const [cjDimension, setCjDimension] = useState<'2d' | '25d'>('2d')
   const [heatStation] = useState(() => isHeatStation(project))
@@ -500,9 +502,24 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const panel = { project, live, runtime, locate, labels }
   return <div className="dx-run" role="dialog" aria-modal="true" aria-label="运行预览">
     <header className="dx-run-header">
-      <button autoFocus aria-label={exitLabel} title={exitLabel} onClick={onExit}><ArrowLeftOutlined /><span>{exitLabel}</span></button>
-      <div className="dx-run-title" title={project.name}>{project.name}</div>
-      <span className="dx-run-readonly">只读预览</span>
+      <div className="dx-run-header-left">
+        <span className="dx-run-seal" aria-hidden="true">
+          <img src={import.meta.env.BASE_URL + 'dx.svg'} alt="" />
+        </span>
+        <button type="button" className="dx-run-back" autoFocus aria-label={exitLabel} title={exitLabel} onClick={onExit}>
+          <ArrowLeftOutlined /><span>{exitLabel}</span>
+        </button>
+        <span className="dx-run-sep" aria-hidden="true" />
+        <div className="dx-run-title" title={project.name}>{project.name}</div>
+      </div>
+
+      <div className="dx-run-mode-bar" aria-hidden="true">
+        <span className="dx-run-mode-step" onClick={onExit}>
+          {exitLabel === '返回选图' ? '选图台' : '编辑'}
+        </span>
+        <span className="dx-run-readonly">监控 · 只读</span>
+      </div>
+
       <div className="dx-run-header-end">
         <button
           type="button"
@@ -513,13 +530,32 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         >
           <SearchOutlined /><span>检索</span>
         </button>
-        <button onClick={() => show('sources')} className="dx-run-mode">
+        <button type="button" onClick={() => show('sources')} className="dx-run-mode">
           <i className={online > 0 ? 'active' : ''} />{simCount && project.sources.length === simCount ? '本地模拟' : `在线源 ${online}/${project.sources.length}`}
         </button>
-        <button onClick={() => show('alarms')} className={alarms.length ? 'has-alarms' : ''}>
+        <button type="button" onClick={() => show('alarms')} className={alarms.length ? 'has-alarms' : ''}>
           <BellOutlined />{alarms.length} 告警
         </button>
         <RecordExport project={project} runtime={runtime} />
+        <button
+          type="button"
+          className="dx-run-theme-toggle"
+          aria-label={theme === 'light' ? '切换暗色主题' : '切换亮色主题'}
+          title={theme === 'light' ? '切换至深黛玄墨夜间主题' : '切换至宣纸青绿白日主题'}
+          onClick={() => toggleWorkbenchTheme()}
+        >
+          {theme === 'light' ? (
+            <svg className="dx-run-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          ) : (
+            <svg className="dx-run-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+          )}
+          <span className="dx-run-theme-label">{theme === 'light' ? '宣纸' : '玄墨'}</span>
+        </button>
         <a
           className="dx-run-github"
           href={GITHUB_REPO_URL}

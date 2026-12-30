@@ -21,7 +21,7 @@
   h3 {
     margin: 0;
     gap: var(--dx-space-2);
-    font-size: var(--dx-font-lg);
+    font-size: var(--dx-font-md);
     font-weight: 600;
     color: var(--dx-text);
 
@@ -29,7 +29,7 @@
       padding: 0 var(--dx-space-2);
       border-radius: var(--dx-radius-sm);
       background: var(--dx-accent-soft);
-      color: var(--dx-accent);
+      color: var(--dx-accent-text);
       font-size: var(--dx-font-sm);
     }
   }
@@ -48,7 +48,7 @@
     }
 
     .ant-btn:not(:disabled):hover {
-      color: var(--dx-accent);
+      color: var(--dx-accent-text);
       background: var(--dx-accent-soft);
     }
   }

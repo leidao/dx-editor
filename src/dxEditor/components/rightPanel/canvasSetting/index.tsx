@@ -3,14 +3,18 @@ import { ColorPicker, InputNumber, Switch } from 'antd'
 import type { EditorView } from '@/dxEditor'
 import globalConfig from '@/dxEditor/config'
 import { EditorEvent } from '@/dxEditor/event'
+import { resolveRulerPalette } from '@/dxEditor/objects'
 import { ROUTING_LIMITS } from '@/dxEditor/parallelLanes'
+import { subscribeWorkbenchTheme } from '@/dxEditor/theme'
 
 export default function CanvasSettings({ editor }: { editor: EditorView }) {
   const [, update] = useReducer(value => value + 1, 0)
   useEffect(() => {
     editor.addEventListener(EditorEvent.VIEW_CHANGE, update)
     editor.addEventListener(EditorEvent.HISTORY_CHANGE, update)
+    const unsubscribeTheme = subscribeWorkbenchTheme(update)
     return () => {
+      unsubscribeTheme()
       editor.removeEventListener(EditorEvent.VIEW_CHANGE, update)
       editor.removeEventListener(EditorEvent.HISTORY_CHANGE, update)
     }
@@ -21,6 +25,7 @@ export default function CanvasSettings({ editor }: { editor: EditorView }) {
     update()
   }
   const routing = editor.getRoutingConfig()
+  const rulerPalette = resolveRulerPalette()
   return <div className="dx-property-section">
     <h3>画布辅助</h3>
     <div className="dx-prop-row">显示网格
@@ -76,10 +81,17 @@ export default function CanvasSettings({ editor }: { editor: EditorView }) {
     <p className="dx-helper">自动分离共线重叠的平行正交导线，保持首尾端口不变并与跨线跳弧联动。</p>
     <h3>辅助线样式</h3>
     {([['gridColor', '网格颜色'], ['rulerBgColor', '标尺底色'], ['rulerTextColor', '标尺文字']] as const)
-      .map(([field, title]) => <div key={field} className="dx-prop-row">{title}
-        <ColorPicker size="small" showText disabledAlpha value={field === 'gridColor' ? editor.grid.color : globalConfig[field]}
-          onChange={value => { globalConfig[field] = value.toHexString(); render() }} />
-      </div>)}
-    <p className="dx-helper">网格默认随工程底色切换，手动选色后保持自定颜色。辅助线只用于编辑。</p>
+      .map(([field, title]) => {
+        const resolvedColor = field === 'gridColor'
+          ? editor.grid.color
+          : field === 'rulerBgColor'
+            ? rulerPalette.bg
+            : rulerPalette.text
+        return <div key={field} className="dx-prop-row">{title}
+          <ColorPicker size="small" showText disabledAlpha value={resolvedColor}
+            onChange={value => { globalConfig[field] = value.toHexString(); render() }} />
+        </div>
+      })}
+    <p className="dx-helper">网格默认随工程底色切换，标尺默认随工作台亮暗主题同步，手动选色后保持自定颜色。</p>
   </div>
 }

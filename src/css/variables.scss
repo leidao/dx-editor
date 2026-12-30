@@ -87,10 +87,13 @@
   --dx-space-4: 16px;
   --dx-space-6: 24px;
 
-  /* 工作台壳层结构高度 */
+  /* 工作台壳层结构高度与宽度 */
   --dx-header-h: 40px;
+  --dx-toolbar-h: 34px;
+  --dx-status-h: 26px;
   --dx-rail-w: 44px;
   --dx-drawer-w: 228px;
+  --dx-inspector-w: 268px;
   --dx-panel-header-h: 34px;
 
   /* 圆角档位 */
@@ -208,6 +211,16 @@ body {
 /* 关闭 antd Tabs 激活态默认 text-shadow 模糊感 */
 .ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
   text-shadow: none;
+}
+
+/* 确保暗态/亮态下 antd 分页激活页码对比度 >= 4.5:1 */
+.ant-pagination .ant-pagination-item-active {
+  border-color: var(--dx-accent-border);
+
+  a,
+  &:hover a {
+    color: var(--dx-accent-text);
+  }
 }
 
 /* 浮层容器统一阴影与圆角 */

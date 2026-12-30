@@ -22,8 +22,8 @@ let currentTheme: WorkbenchTheme = readInitialTheme()
 function applyDomTheme(theme: WorkbenchTheme) {
   if (typeof document === 'undefined') return
   const root = document.documentElement
-  root.dataset.theme = theme
-  root.style.colorScheme = theme
+  if (root?.dataset) root.dataset.theme = theme
+  if (root?.style) root.style.colorScheme = theme
 }
 
 applyDomTheme(currentTheme)

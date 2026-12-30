@@ -22,7 +22,8 @@ test.beforeEach(async ({ page }) => {
   await station(page)
   await load(page, initial)
   await expect(page.locator('.dx-status')).toContainText('6 个图形')
-  await page.getByRole('tab', { name: '图层', exact: true }).click()
+  const layerBtn = page.getByRole('button', { name: '图层', exact: true })
+  if ((await layerBtn.getAttribute('aria-pressed')) !== 'true') await layerBtn.click()
 })
 
 for (const kind of ['文本', '标签']) {

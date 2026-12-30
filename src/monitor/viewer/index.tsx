@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AlertOutlined, ArrowRightOutlined, FileAddOutlined, GithubOutlined, SafetyOutlined, StarFilled } from '@ant-design/icons'
+import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
 import { extractImportDiagnostics, readDrawingFile, type ImportProblemDetail } from '../openFile'
 import { ImportDiagnosticsList } from '../ImportErrorPanel'
 import { stationExample } from '../example'
@@ -14,6 +15,7 @@ import './viewer.scss'
 
 export default function Viewer() {
   const input = useRef<HTMLInputElement>(null)
+  const theme = useSyncExternalStore(subscribeWorkbenchTheme, getWorkbenchTheme)
   const [drawing, setDrawing] = useState<Drawing>()
   const [error, setError] = useState<ImportProblemDetail | null>(null)
   const [loading, setLoading] = useState(false)
@@ -109,21 +111,44 @@ export default function Viewer() {
   }}>
     {drawing ? <Preview drawing={drawing} onExit={back} exitLabel="返回选图" /> : <>
       <header>
-        <img src={import.meta.env.BASE_URL + 'dx.svg'} alt="" width="32" height="32" />
+        <span className="dx-viewer-seal" aria-hidden="true">
+          <img src={import.meta.env.BASE_URL + 'dx.svg'} alt="" />
+        </span>
         <strong>DX 运行查看器</strong>
         <span className="dx-viewer-badge">只读模式</span>
-        <a
-          className="dx-viewer-github"
-          href={GITHUB_REPO_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="前往 GitHub 仓库点 Star"
-          title="前往 GitHub 查看源码并点 Star"
-        >
-          <GithubOutlined aria-hidden />
-          <span className="dx-viewer-github-label">GitHub</span>
-          <span className="dx-viewer-github-star"><StarFilled aria-hidden />Star</span>
-        </a>
+        <div className="dx-viewer-header-actions">
+          <button
+            type="button"
+            className="dx-viewer-theme-toggle"
+            aria-label={theme === 'light' ? '切换暗色主题' : '切换亮色主题'}
+            title={theme === 'light' ? '切换至深黛玄墨夜间主题' : '切换至宣纸青绿白日主题'}
+            onClick={() => toggleWorkbenchTheme()}
+          >
+            {theme === 'light' ? (
+              <svg className="dx-viewer-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            ) : (
+              <svg className="dx-viewer-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+            )}
+            <span className="dx-viewer-theme-label">{theme === 'light' ? '宣纸' : '玄墨'}</span>
+          </button>
+          <a
+            className="dx-viewer-github"
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="前往 GitHub 仓库点 Star"
+            title="前往 GitHub 查看源码并点 Star"
+          >
+            <GithubOutlined aria-hidden />
+            <span className="dx-viewer-github-label">GitHub</span>
+            <span className="dx-viewer-github-star"><StarFilled aria-hidden />Star</span>
+          </a>
+        </div>
       </header>
       <main>
         <h1>选择运行工程</h1>

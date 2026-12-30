@@ -6,6 +6,7 @@ import { groupSelection, ungroupSelection } from '@/dxEditor/grouping'
 import { EditorEvent } from '@/dxEditor/event'
 import BindingEditor, { type BindingEditorProps } from '@/monitor/BindingEditor'
 import MotionEditor from '@/monitor/MotionEditor'
+import { kindOf } from '@/monitor/references'
 import ProjectSettings, { CommitInput, type ProjectSettingsProps } from './ProjectSettings'
 import CanvasSettings from './canvasSetting'
 import LineSetting from './line'
@@ -116,14 +117,49 @@ export default function RightPanel(props: ProjectSettingsProps & {
   showCanvas: boolean, bindingFor?: string, initialEffect?: BindingEditorProps['initialEffect'],
   revision: number, suspended: boolean
 }) {
-  const { editor, onManage } = props
+  const { editor, inspection, onManage } = props
   const selected = editor.selector.list
   const single = selected.length === 1 ? selected[0] : undefined
   const [tab, setTab] = useState(() => Number(selected.length
     ? !!single && (!!single.userData.widget || single.uuid === props.bindingFor) : props.showCanvas))
   const [motionFocus, setMotionFocus] = useState<BindingEditorProps['initialEffect']>()
   const labels = single ? ['外观', '数据绑定', '动效'] : selected.length ? ['外观', '数据绑定'] : ['工程', '画布']
+
+  const linkedEntity = single && typeof single.userData?.entityId === 'string'
+    ? editor.project.entities.find(entity => entity.id === single.userData.entityId)
+    : undefined
+  const singleKind = single ? kindOf(single) : ''
+  const heroKicker = single
+    ? singleKind
+    : selected.length > 1
+      ? '批量选区'
+      : tab === 1
+        ? '画布工作区'
+        : '工程总览'
+  const heroTitle = single
+    ? (single.name?.trim() || singleKind)
+    : selected.length > 1
+      ? `已选 ${selected.length} 项图元`
+      : editor.project.name
+  const heroMeta = single
+    ? (linkedEntity
+        ? [linkedEntity.name, linkedEntity.voltage && linkedEntity.voltage !== '—' ? linkedEntity.voltage : ''].filter(Boolean).join(' · ')
+        : Array.isArray(single.userData?.bindings) && single.userData.bindings.length > 0
+          ? `已配置 ${single.userData.bindings.length} 条动态规则`
+          : '')
+    : !selected.length
+      ? `${inspection.objects} 图元 · ${editor.project.entities.length} 设备 · ${editor.project.points.length} 测点`
+      : ''
+
   return <div className="dx-inspector">
+    <header className="dx-inspector-hero" aria-hidden="true">
+      <div className="dx-inspector-hero-top">
+        <span className="dx-inspector-kicker">{heroKicker}</span>
+        {linkedEntity?.code && <code className="dx-inspector-entity-code">{linkedEntity.code}</code>}
+      </div>
+      <div className="dx-inspector-hero-title" title={heroTitle}>{heroTitle}</div>
+      {heroMeta && <div className="dx-inspector-hero-meta">{heroMeta}</div>}
+    </header>
     <nav className="dx-inspector-tabs" aria-label="属性面板">
       {labels.map((label, index) => <button key={label} aria-label={label} disabled={index === 1 && selected.length > 1}
         aria-pressed={tab === index} onClick={() => setTab(index)}>{label}

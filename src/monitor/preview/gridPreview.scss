@@ -43,7 +43,7 @@
       &[aria-pressed='true'] {
         background: var(--dx-accent-soft);
         border-color: var(--dx-accent-border);
-        color: var(--dx-accent);
+        color: var(--dx-accent-text);
         font-weight: 600;
       }
     }
@@ -80,11 +80,11 @@
 
   &:focus-within {
     border-color: var(--dx-accent);
-    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.16), var(--dx-shadow-elevated);
+    box-shadow: 0 0 0 2px var(--dx-accent-soft), var(--dx-shadow-elevated);
   }
 
   .dx-grid-omni-icon {
-    color: var(--dx-accent);
+    color: var(--dx-accent-text);
     font-size: var(--dx-font-lg);
     margin-right: var(--dx-space-2);
     flex: none;
@@ -156,9 +156,9 @@
 
     &:hover:enabled,
     &.is-active {
-      background: var(--dx-accent);
-      border-color: var(--dx-accent);
-      color: #ffffff;
+      background: var(--dx-cta-bg);
+      border-color: var(--dx-cta-bg);
+      color: var(--dx-cta-text);
     }
   }
 }
@@ -189,9 +189,9 @@
     color: var(--dx-warn);
 
     &:hover:enabled {
-      background: var(--dx-warn);
+      background: var(--dx-hover-bg);
       border-color: var(--dx-warn);
-      color: #ffffff;
+      color: var(--dx-warn);
     }
   }
 }
@@ -222,7 +222,7 @@
   &.is-active,
   &:hover:enabled {
     background: var(--dx-accent-soft);
-    color: var(--dx-accent);
+    color: var(--dx-accent-text);
 
     small {
       color: var(--dx-text-2);
@@ -251,7 +251,7 @@
     &.is-line {
       background: var(--dx-accent-soft);
       border-color: var(--dx-accent-border);
-      color: var(--dx-accent);
+      color: var(--dx-accent-text);
     }
   }
 
@@ -326,9 +326,9 @@
 
     &:hover:enabled,
     &[aria-pressed='true'] {
-      background: var(--dx-accent);
-      border-color: var(--dx-accent);
-      color: #ffffff;
+      background: var(--dx-cta-bg);
+      border-color: var(--dx-cta-bg);
+      color: var(--dx-cta-text);
     }
   }
 }
@@ -441,7 +441,7 @@
 
 .dx-grid-tooltip-hint {
   margin-top: var(--dx-space-1);
-  color: var(--dx-accent);
+  color: var(--dx-accent-text);
   font-size: var(--dx-font-sm);
 }
 
@@ -663,7 +663,7 @@
   border-radius: var(--dx-radius-md);
   background: var(--dx-accent-soft);
   border: 1px solid var(--dx-accent-border);
-  color: var(--dx-accent);
+  color: var(--dx-accent-text);
   font-size: var(--dx-font-sm);
   font-weight: 500;
 }
@@ -726,7 +726,7 @@
     border-radius: var(--dx-radius-sm);
     font-size: var(--dx-font-sm);
     font-weight: 500;
-    color: var(--dx-accent);
+    color: var(--dx-accent-text);
     background: var(--dx-accent-soft);
     overflow: hidden;
     text-overflow: ellipsis;

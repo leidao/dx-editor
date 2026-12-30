@@ -9,8 +9,15 @@ async function openBindingTab(page: Page) {
   await expect(page.locator('.dx-binding-editor')).toBeVisible()
 }
 
+async function openLeftTab(page: Page, name: '图元库' | '图层') {
+  const railBtn = page.getByRole('button', { name, exact: true })
+  if ((await railBtn.getAttribute('aria-pressed')) !== 'true') {
+    await railBtn.click()
+  }
+}
+
 async function selectLayer(page: Page, name: string) {
-  await page.locator('.dx-library-tabs').getByRole('tab', { name: '图层' }).click()
+  await openLeftTab(page, '图层')
   const search = page.getByLabel('筛选图层')
   await search.fill(name)
   const item = page.locator('.dx-library-layer-row', { hasText: name }).first()
@@ -70,7 +77,7 @@ test('requires explicit point selection, prioritizes widget/line presets, and fi
   await expect(editor.locator('.dx-binding-editor__card').first()).toContainText('合位 / 真')
 
   // 2. Place progress bar widget -> default preset: 进度条, excludes 线路流动, filters out non-numeric points
-  await page.locator('.dx-library-tabs').getByRole('tab', { name: '图元' }).click()
+  await openLeftTab(page, '图元库')
   await page.locator('.dx-library-widget-btn', { hasText: '进度' }).click()
   await openBindingTab(page)
   await expect(addBar).toContainText('进度条')

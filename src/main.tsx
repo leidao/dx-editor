@@ -111,7 +111,6 @@ const DARK_ANTD_THEME: ThemeConfig = {
     colorPrimary: '#6BA89A',
     colorPrimaryHover: '#7FC0B1',
     colorPrimaryActive: '#579385',
-    colorTextLightSolid: '#0C1716',
     colorLink: '#96D2C4',
     colorLinkHover: '#B0E0D5',
     colorLinkActive: '#7FC0B1',
@@ -200,6 +199,10 @@ const DARK_ANTD_THEME: ThemeConfig = {
       headerBg: '#162624',
       titleFontSize: 14,
       borderRadiusLG: 8
+    },
+    Tooltip: {
+      colorBgSpotlight: '#223836',
+      colorTextLightSolid: '#EFECE4'
     }
   }
 }

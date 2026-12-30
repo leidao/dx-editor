@@ -756,7 +756,7 @@
 }
 
 .dx-work-area .dx-property-side {
-  width: 284px;
+  width: var(--dx-inspector-w);
   height: 100%;
   flex: none;
   box-sizing: border-box;
@@ -1385,6 +1385,7 @@ button:disabled .dx-key-hint {
     top: 0;
     bottom: 0;
     right: 0;
+    width: min(284px, calc(100vw - 44px));
     z-index: 26;
     box-shadow: var(--dx-shadow-elevated);
   }

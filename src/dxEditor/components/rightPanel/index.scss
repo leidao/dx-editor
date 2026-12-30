@@ -3,54 +3,140 @@
   flex-direction: column;
   height: 100%;
   width: 100%;
-  background: var(--dx-bg-surface);
+  background: var(--dx-bg-panel);
   color: var(--dx-text);
-  font-size: var(--dx-font-md);
-  line-height: var(--dx-lh-md);
+  font-size: var(--dx-font-sm);
+  line-height: var(--dx-lh-sm);
 
   &,
   * {
     box-sizing: border-box;
   }
 
+  /* 东方器物细节 2 & 3：右侧 268px 检查器主摘要首卡左侧 3px 青绿细边 + 宋体衬线标题层次 */
+  .dx-inspector-hero {
+    position: relative;
+    flex: 0 0 auto;
+    padding: 10px 12px 10px 15px;
+    background: var(--dx-bg-surface);
+    border-bottom: 1px solid var(--dx-border);
+    overflow: hidden;
+
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: var(--dx-accent);
+      pointer-events: none;
+    }
+  }
+
+  .dx-inspector-hero-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dx-space-2);
+    margin-bottom: 3px;
+  }
+
+  .dx-inspector-kicker {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--dx-accent-text);
+  }
+
+  .dx-inspector-entity-code {
+    font-family: var(--dx-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    line-height: 16px;
+    padding: 0 5px;
+    border-radius: var(--dx-radius-sm);
+    background: var(--dx-accent-soft);
+    border: 1px solid var(--dx-accent-border);
+    color: var(--dx-accent-text);
+    max-width: 116px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dx-inspector-hero-title {
+    font-family: var(--dx-font-serif);
+    font-size: 15px;
+    line-height: 1.35;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: var(--dx-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dx-inspector-hero-meta {
+    margin-top: 2px;
+    font-size: var(--dx-font-sm);
+    line-height: var(--dx-lh-sm);
+    color: var(--dx-text-3);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* 紧凑内凹分段切换槽（消除旧下划线松散 Tab 感） */
   .dx-inspector-tabs {
     display: flex;
-    height: var(--dx-panel-header-h);
+    align-items: center;
+    gap: 2px;
     flex: 0 0 auto;
-    padding: 0 var(--dx-space-3);
-    background: var(--dx-bg-panel);
-    border-bottom: 1px solid var(--dx-border);
+    margin: 8px 10px 6px;
+    padding: 2px;
+    height: 30px;
+    background: var(--dx-bg-control);
+    border: 1px solid var(--dx-border);
+    border-radius: var(--dx-radius-md);
 
     &:has(button:nth-child(3)) {
-      padding: 0 var(--dx-space-2);
-
       button {
-        padding: 0 2px;
-        gap: var(--dx-space-1);
+        padding: 0 4px;
+        gap: 3px;
         white-space: nowrap;
       }
 
       button:nth-child(2) {
-        flex: 1.45;
+        flex: 1.35;
       }
     }
 
     button {
       flex: 1;
+      height: 100%;
       display: flex;
       align-items: center;
       justify-content: center;
       gap: var(--dx-space-1);
-      border: 0;
+      border: 1px solid transparent;
+      border-radius: var(--dx-radius-sm);
       color: var(--dx-text-2);
       background: transparent;
       font-weight: 500;
-      font-size: var(--dx-font-md);
+      font-size: var(--dx-font-sm);
       cursor: pointer;
-      transition: color var(--dx-transition-fast);
+      transition:
+        background-color var(--dx-transition-fast),
+        border-color var(--dx-transition-fast),
+        color var(--dx-transition-fast);
 
       &:hover:not(:disabled) {
-        color: var(--dx-accent);
+        color: var(--dx-text);
       }
 
       &:disabled {
@@ -59,20 +145,22 @@
       }
 
       &[aria-pressed='true'] {
-        color: var(--dx-accent);
-        box-shadow: inset 0 -2px var(--dx-accent);
+        color: var(--dx-accent-text);
+        background: var(--dx-bg-surface);
+        border-color: var(--dx-border-float);
+        box-shadow: 0 1px 2px rgba(22, 36, 35, 0.06);
         font-weight: 600;
       }
     }
 
     small {
-      color: var(--dx-accent);
+      color: var(--dx-accent-text);
       background: var(--dx-accent-soft);
       border: 1px solid var(--dx-accent-border);
-      padding: 0 var(--dx-space-1);
+      padding: 0 4px;
       border-radius: var(--dx-radius-sm);
-      font-size: var(--dx-font-sm);
-      line-height: var(--dx-lh-sm);
+      font-size: 11px;
+      line-height: 15px;
       font-variant-numeric: tabular-nums;
     }
   }
@@ -86,7 +174,7 @@
   }
 
   .dx-property-section {
-    padding: var(--dx-space-4);
+    padding: 10px 12px;
     border-bottom: 1px solid var(--dx-border);
 
     &:last-child {
@@ -94,21 +182,23 @@
     }
 
     h3 {
-      font-size: var(--dx-font-lg);
-      line-height: var(--dx-lh-lg);
+      font-size: var(--dx-font-md);
+      line-height: var(--dx-lh-md);
       font-weight: 600;
-      margin: 0 0 var(--dx-space-3);
+      margin: 0 0 var(--dx-space-2);
       color: var(--dx-text);
     }
 
     h3:not(:first-child) {
-      margin-top: var(--dx-space-6);
+      margin-top: var(--dx-space-4);
+      padding-top: var(--dx-space-3);
+      border-top: 1px solid var(--dx-border);
     }
 
     .ant-input,
     .ant-input-number,
     .ant-color-picker-trigger-text {
-      font-size: var(--dx-font-md);
+      font-size: var(--dx-font-sm);
       color: var(--dx-text);
       border-radius: var(--dx-radius-md);
     }
@@ -118,17 +208,17 @@
     }
 
     .ant-input-number-group-wrapper {
-      width: 115px;
+      width: 112px;
     }
 
     .ant-color-picker-trigger {
-      min-width: 110px;
+      min-width: 104px;
       justify-content: flex-start;
       border-radius: var(--dx-radius-md);
     }
 
     .ant-input {
-      padding: var(--dx-space-1) var(--dx-space-2);
+      padding: 3px var(--dx-space-2);
     }
   }
 
@@ -159,7 +249,7 @@
     button {
       font: inherit;
       border: 0;
-      color: var(--dx-accent);
+      color: var(--dx-accent-text);
       background: transparent;
       border-radius: var(--dx-radius-md);
       cursor: pointer;
@@ -195,7 +285,7 @@
       }
 
       small {
-        max-width: 115px;
+        max-width: 104px;
       }
 
       em {
@@ -213,11 +303,11 @@
   }
 
   .dx-prop-label + .dx-prop-label {
-    margin-top: var(--dx-space-3);
+    margin-top: var(--dx-space-2);
   }
 
   .dx-prop-label > .ant-input {
-    margin-top: var(--dx-space-2);
+    margin-top: 4px;
     resize: none;
   }
 
@@ -225,41 +315,67 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: var(--dx-space-2);
     color: var(--dx-text-2);
-    margin-top: var(--dx-space-3);
+    margin-top: var(--dx-space-2);
     min-height: var(--dx-control-sm);
+    font-size: var(--dx-font-sm);
     font-variant-numeric: tabular-nums;
   }
 
   .dx-prop-control {
-    width: 180px;
+    width: 156px;
+    max-width: 100%;
   }
 
+  /* 2x2 等宽数字几何步进器矩阵（X/Y、宽度/高度、旋转° + 保持宽高比） */
   .dx-geometry-fields {
-    padding-top: var(--dx-space-2);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding-top: 2px;
+
+    .ant-checkbox-wrapper {
+      display: inline-flex;
+      align-items: center;
+      font-size: var(--dx-font-sm);
+      color: var(--dx-text-2);
+      white-space: nowrap;
+      margin-left: 2px;
+    }
   }
 
   .dx-geometry-row {
     display: flex;
     align-items: center;
-    margin-bottom: var(--dx-space-2);
+    gap: 4px;
+    min-width: 0;
+    margin-bottom: 0;
+
+    .dx-prop-control {
+      flex: 1;
+      width: auto;
+      min-width: 0;
+    }
   }
 
   .dx-geometry-label {
-    width: 60px;
+    min-width: 28px;
     font-size: var(--dx-font-sm);
     color: var(--dx-text-2);
+    font-variant-numeric: tabular-nums;
     flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .dx-prop-rule-total {
     font-size: var(--dx-font-sm);
-    margin: var(--dx-space-3) 0 0;
-    padding: var(--dx-space-3) 0 0;
+    margin: var(--dx-space-2) 0 0;
+    padding: var(--dx-space-2) 0 0;
     border-top: 1px dashed var(--dx-border);
 
     b {
-      font-size: var(--dx-font-lg);
+      font-size: var(--dx-font-md);
       font-weight: 600;
       color: var(--dx-text);
       font-variant-numeric: tabular-nums;
@@ -270,17 +386,22 @@
     display: flex;
     align-items: center;
     gap: var(--dx-space-2);
-    padding: var(--dx-space-2);
-    border: none;
+    padding: 6px var(--dx-space-2);
+    margin-bottom: 4px;
+    border: 1px solid var(--dx-border);
     width: 100%;
     cursor: pointer;
     border-radius: var(--dx-radius-md);
     color: var(--dx-text-2);
     background: var(--dx-bg-surface);
-    transition: background-color var(--dx-transition-fast), color var(--dx-transition-fast);
+    transition:
+      background-color var(--dx-transition-fast),
+      border-color var(--dx-transition-fast),
+      color var(--dx-transition-fast);
 
     &:hover {
-      color: var(--dx-accent);
+      color: var(--dx-accent-text);
+      border-color: var(--dx-accent-border);
       background: var(--dx-hover-bg);
     }
 
@@ -290,15 +411,15 @@
 
     strong {
       margin-left: auto;
-      font-size: var(--dx-font-lg);
+      font-size: var(--dx-font-md);
       color: var(--dx-text);
       font-weight: 600;
       font-variant-numeric: tabular-nums;
     }
 
     .anticon:first-child {
-      color: var(--dx-accent);
-      font-size: 16px;
+      color: var(--dx-accent-text);
+      font-size: 14px;
     }
 
     .anticon:last-child {
@@ -311,13 +432,13 @@
     display: flex;
     align-items: center;
     gap: var(--dx-space-2);
-    font-size: var(--dx-font-md);
+    font-size: var(--dx-font-sm);
     font-weight: 500;
     color: var(--dx-ok);
     background: var(--dx-ok-soft);
     border: 1px solid var(--dx-ok-border);
     border-radius: var(--dx-radius-md);
-    padding: var(--dx-space-2) var(--dx-space-3);
+    padding: 6px 10px;
 
     &.has-findings {
       color: var(--dx-warn);
@@ -332,7 +453,7 @@
       height: var(--dx-control-sm);
       font-size: var(--dx-font-sm);
       font-weight: 600;
-      color: var(--dx-accent);
+      color: var(--dx-accent-text);
 
       &:not(:disabled):hover {
         color: var(--dx-accent-hover);
@@ -343,23 +464,32 @@
   .dx-helper {
     font-size: var(--dx-font-sm);
     color: var(--dx-text-3);
-    margin: var(--dx-space-3) 0 0;
-    line-height: 1.6;
+    margin: var(--dx-space-2) 0 0;
+    line-height: 1.55;
   }
 
   .dx-appearance {
+    .ant-collapse > .ant-collapse-item {
+      border-bottom: 1px solid var(--dx-border);
+
+      &:last-child {
+        border-bottom: none;
+      }
+    }
+
     .ant-collapse > .ant-collapse-item > .ant-collapse-header {
-      padding: var(--dx-space-3) var(--dx-space-4);
+      padding: 8px 12px;
+      align-items: center;
     }
 
     .ant-collapse-header-text {
       color: var(--dx-text);
       font-weight: 600;
-      font-size: var(--dx-font-lg);
+      font-size: var(--dx-font-md);
     }
 
     .ant-collapse > .ant-collapse-item > .ant-collapse-content > .ant-collapse-content-box {
-      padding: 0 var(--dx-space-4) var(--dx-space-2);
+      padding: 0 12px 10px;
     }
 
     .ant-input-number-group-addon {

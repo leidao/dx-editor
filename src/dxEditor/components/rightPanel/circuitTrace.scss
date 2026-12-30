@@ -39,12 +39,12 @@
 
   > header button {
     flex: 1;
-    color: var(--dx-accent);
+    color: var(--dx-accent-text);
     background: var(--dx-accent-soft);
     border-color: var(--dx-accent-border);
 
     &:hover {
-      background: #dbeafe;
+      background: var(--dx-hover-bg);
     }
 
     &[aria-pressed='true'] {
@@ -89,10 +89,10 @@
       width: 100%;
       gap: var(--dx-space-1);
       padding: var(--dx-space-1);
-      color: var(--dx-accent);
+      color: var(--dx-accent-text);
 
       &:hover:enabled {
-        background: #d1fae5;
+        background: var(--dx-hover-bg);
       }
 
       &:disabled {
