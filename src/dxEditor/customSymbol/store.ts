@@ -91,6 +91,41 @@ export function dismissCorruptRecoveryNotice(): void {
   notifyListeners()
 }
 
+/**
+ * 读取本地图元库损坏时自动备份的原始文本（只读导出/诊断，不提供绕过 parseCustomSymbolPack 的回写后门）。
+ */
+export function readCorruptSymbolBackup(explicitStorage?: StorageLike): string | null {
+  const storage = resolveStorage(explicitStorage)
+  if (!storage) return null
+  try {
+    const raw = storage.getItem(CUSTOM_SYMBOLS_CORRUPT_KEY)
+    return typeof raw === 'string' && raw.length > 0 ? raw : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 清理本地图元库损坏备份键并同步清除恢复提示态。
+ */
+export function clearCorruptSymbolBackup(explicitStorage?: StorageLike): void {
+  const storage = resolveStorage(explicitStorage)
+  if (!storage) return
+  try {
+    if (typeof storage.removeItem === 'function') {
+      storage.removeItem(CUSTOM_SYMBOLS_CORRUPT_KEY)
+    } else {
+      storage.setItem(CUSTOM_SYMBOLS_CORRUPT_KEY, '')
+    }
+  } catch {
+    // 忽略受限存储环境清理异常
+  }
+  if (!explicitStorage && sessionCorruptRecovered) {
+    sessionCorruptRecovered = false
+  }
+  notifyListeners()
+}
+
 export function subscribeCustomSymbols(listener: StoreListener): () => void {
   listeners.add(listener)
   return () => {

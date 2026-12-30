@@ -79,11 +79,13 @@ export type BakeSvgResult =
 const SVG_DATA_URI_HEADER_RE = /^data:image\/svg\+xml(?:;charset=utf-8)?(;base64)?,/i
 const SAFE_TABLE_FONT_FAMILY = 'PingFang SC, Microsoft YaHei, sans-serif'
 
-function fmt(value: number): string {
+export function formatSvgNumber(value: number): string {
   if (!Number.isFinite(value)) return '0'
   const rounded = Math.abs(value) < 1e-6 ? 0 : Math.round(value * 1000) / 1000
   return Object.is(rounded, -0) ? '0' : String(rounded)
 }
+
+const fmt = formatSvgNumber
 
 function isHiddenByOpacity(style?: BasicStyleType): boolean {
   const alpha = style?.globalAlpha
@@ -101,7 +103,7 @@ function effectiveAlpha(style: BasicStyleType | undefined, inherited: number): n
  * - 不允许出现 &（故不可使用 &quot; / &lt; / &amp; 等 XML 实体）；
  * - 剥离控制字符与双引号，安全替换 & < > \ @ 及注释/协议/事件模式。
  */
-function stripIllegalControlChars(raw: string): string {
+export function stripIllegalControlChars(raw: string): string {
   let out = ''
   for (let i = 0; i < raw.length; i++) {
     const code = raw.charCodeAt(i)
@@ -130,11 +132,17 @@ export function sanitizeSvgText(raw: string): string {
     .replace(/\b(javascript|vbscript|data|https?|file|blob)(\s*):/gi, '$1$2：')
 }
 
-function sanitizeAttrValue(raw: string): string {
+export function sanitizeSvgAttrValue(raw: string): string {
   return sanitizeSvgText(raw)
     .replace(/["']/g, '')
     .replace(/[\r\n\t]+/g, ' ')
     .trim()
+}
+
+const sanitizeAttrValue = sanitizeSvgAttrValue
+
+export function encodeSvgDataUri(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
 
 function sanitizeFontFamily(raw: string | undefined): string | undefined {
@@ -614,7 +622,7 @@ type BakeContext = {
   measureCtx: CanvasRenderingContext2D | null
 }
 
-function decodeSvgSource(src: string): string | null {
+export function decodeSvgDataUri(src: string): string | null {
   const header = SVG_DATA_URI_HEADER_RE.exec(src)
   if (!header) return null
   const payload = src.slice(header[0].length)
@@ -630,6 +638,8 @@ function decodeSvgSource(src: string): string | null {
     return null
   }
 }
+
+const decodeSvgSource = decodeSvgDataUri
 
 function fitTableCellText(
   ctx: CanvasRenderingContext2D | null,
@@ -1103,7 +1113,7 @@ export function bakeSelectionToSvg(nodes: readonly Object2D[]): BakeSvgResult {
     `<svg xmlns="http://www.w3.org/2000/svg" width="${wStr}" height="${hStr}" viewBox="0 0 ${wStr} ${hStr}">` +
     `${defs}${bodyParts.join('')}</svg>`
 
-  const svgSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  const svgSrc = encodeSvgDataUri(svg)
   const byteLength = utf8ByteLength(svgSrc)
 
   if (byteLength > MAX_SYMBOL_SVG_BYTES) {

@@ -28,6 +28,44 @@ export const MAX_SYMBOL_CATEGORY_LENGTH = 32
 export const MAX_SYMBOL_KEYWORDS = 24
 export const MAX_SYMBOL_KEYWORD_LENGTH = 32
 export const MAX_PORT_NAME_LENGTH = 32
+export const MAX_TEMPLATE_LABEL_LENGTH = 16
+
+export const HEX6_COLOR_RE = /^#[0-9a-fA-F]{6}$/
+
+export const TEMPLATE_KINDS = [
+  'rect',
+  'circle',
+  'meter',
+  'valve',
+  'pump',
+  'breaker',
+  'transformer',
+  'busblock'
+] as const
+
+export type TemplateKind = (typeof TEMPLATE_KINDS)[number]
+
+export type SymbolTemplateSpec = {
+  kind: TemplateKind
+  /** 去除换行与控制字符后 <= 16 字 */
+  label?: string
+  /** 严格匹配 /^#[0-9a-fA-F]{6}$/ */
+  strokeColor: string
+  /** 'none' 或 /^#[0-9a-fA-F]{6}$/ */
+  fillColor: string
+}
+
+export type SymbolCategoryPath = {
+  group: string
+  subgroup?: string
+}
+
+export type ExtractedSymbolCategory = {
+  category: string
+  displayName: string
+  group: string
+  subgroup?: string
+}
 
 export type CustomSymbolPort = {
   /** 相对于 baseSize[0] 的归一化 X 坐标 [0, 1] */
@@ -46,6 +84,7 @@ export type CustomSymbolDef = {
   baseSize: [number, number]
   svgSrc: string
   ports: CustomSymbolPort[]
+  template?: SymbolTemplateSpec
   updatedAt: number
 }
 
@@ -72,10 +111,12 @@ const ALLOWED_DEF_KEYS = [
   'baseSize',
   'svgSrc',
   'ports',
+  'template',
   'updatedAt'
 ]
 
 const ALLOWED_PORT_KEYS = ['rx', 'ry', 'name', 'dir']
+const ALLOWED_TEMPLATE_KEYS = ['kind', 'label', 'strokeColor', 'fillColor']
 const ALLOWED_PACK_KEYS = ['format', 'version', 'symbols']
 
 export function utf8ByteLength(text: string): number {
@@ -98,6 +139,109 @@ export function hasControlChars(text: string): boolean {
     if (code < 0x20 || code === 0x7f) return true
   }
   return false
+}
+
+export function isTemplateKind(value: unknown): value is TemplateKind {
+  return typeof value === 'string' && (TEMPLATE_KINDS as readonly string[]).includes(value)
+}
+
+function stripCategoryControlChars(raw: string): string {
+  let out = ''
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i)
+    if (code >= 0x20 && code !== 0x7f && !(code >= 0x80 && code <= 0x9f)) {
+      out += raw[i]
+    } else {
+      out += ' '
+    }
+  }
+  return out
+}
+
+/**
+ * 规范化图元分类斜杠路径：
+ * - 合并连续 `/`、去除每段首尾空白；
+ * - 最多识别两级（`一级分组/二级子组`，超过两级的后续段安全合并入二级）；
+ * - 保持总长 <= 32 字符。
+ */
+export function normalizeSymbolCategory(raw: string): string {
+  if (typeof raw !== 'string') return ''
+  const parts = stripCategoryControlChars(raw)
+    .split(/\/+/)
+    .map(seg => seg.trim())
+    .filter(Boolean)
+  if (parts.length === 0) return ''
+  if (parts.length === 1) {
+    return parts[0].slice(0, MAX_SYMBOL_CATEGORY_LENGTH)
+  }
+  const first = parts[0]
+  const second = parts.slice(1).join('·')
+  if (first.length + 1 + second.length <= MAX_SYMBOL_CATEGORY_LENGTH) {
+    return `${first}/${second}`
+  }
+  const preferredFirstMax = Math.max(16, MAX_SYMBOL_CATEGORY_LENGTH - 1 - second.length)
+  const safeFirstLen = Math.min(first.length, preferredFirstMax, MAX_SYMBOL_CATEGORY_LENGTH - 2)
+  const safeFirst = first.slice(0, Math.max(1, safeFirstLen))
+  const remain = MAX_SYMBOL_CATEGORY_LENGTH - 1 - safeFirst.length
+  if (remain <= 0) {
+    return first.slice(0, MAX_SYMBOL_CATEGORY_LENGTH)
+  }
+  const safeSecond = second.slice(0, remain).trim()
+  return safeSecond ? `${safeFirst}/${safeSecond}` : safeFirst
+}
+
+/**
+ * 将分类字符串拆解为最多两级结构 `{ group, subgroup? }`。
+ */
+export function splitSymbolCategoryPath(category: string): SymbolCategoryPath {
+  const normalized = normalizeSymbolCategory(category)
+  if (!normalized) {
+    return { group: '我的图元' }
+  }
+  const slashIdx = normalized.indexOf('/')
+  if (slashIdx < 0) {
+    return { group: normalized }
+  }
+  const group = normalized.slice(0, slashIdx)
+  const subgroup = normalized.slice(slashIdx + 1)
+  return subgroup ? { group, subgroup } : { group }
+}
+
+/**
+ * 当 category 为空或默认 `'自定义'` / `'我的图元'` 且 name 含 `/`（如 `电力/断路器`）时，自动提取斜杠分组与短名称。
+ */
+export function extractCategoryFromName(name: string, category: string): ExtractedSymbolCategory {
+  const normalizedCat = normalizeSymbolCategory(category)
+  const isDefaultCategory =
+    !normalizedCat || normalizedCat === '我的图元' || normalizedCat === '自定义'
+  const cleanedName = typeof name === 'string' ? stripCategoryControlChars(name).trim() : ''
+
+  if (isDefaultCategory && cleanedName.includes('/')) {
+    const segments = cleanedName
+      .split(/\/+/)
+      .map(seg => seg.trim())
+      .filter(Boolean)
+    if (segments.length >= 2) {
+      const leafName = segments[segments.length - 1]
+      const extractedCat = normalizeSymbolCategory(segments.slice(0, -1).join('/'))
+      if (extractedCat) {
+        const split = splitSymbolCategoryPath(extractedCat)
+        return {
+          category: extractedCat,
+          displayName: leafName,
+          ...split
+        }
+      }
+    }
+  }
+
+  const effectiveCat = normalizedCat || '我的图元'
+  const split = splitSymbolCategoryPath(effectiveCat)
+  return {
+    category: effectiveCat,
+    displayName: cleanedName || '自定义图元',
+    ...split
+  }
 }
 
 export function isValidSymbolId(id: unknown): id is string {
@@ -372,6 +516,76 @@ export function validateCustomSymbolDef(
     }
   }
 
+  let cleanTemplate: SymbolTemplateSpec | undefined
+  if ('template' in raw && raw.template !== undefined) {
+    const templatePath = joinPath(basePath, 'template')
+    const validObj = checkObjectFields(
+      raw.template,
+      ALLOWED_TEMPLATE_KEYS,
+      '图元模板配置',
+      templatePath,
+      localCollector
+    )
+    if (isPlainObject(raw.template)) {
+      const tpl = raw.template
+      const validKind = isTemplateKind(tpl.kind)
+      if (!validKind) {
+        localCollector.add(
+          joinPath(templatePath, 'kind'),
+          'INVALID_TEMPLATE_KIND',
+          '图元模板底板类型无效'
+        )
+      }
+
+      let validLabel = true
+      if ('label' in tpl && tpl.label !== undefined) {
+        if (
+          typeof tpl.label !== 'string' ||
+          tpl.label.length > MAX_TEMPLATE_LABEL_LENGTH ||
+          hasControlChars(tpl.label) ||
+          /[\u0080-\u009f\u2028\u2029]/.test(tpl.label)
+        ) {
+          localCollector.add(
+            joinPath(templatePath, 'label'),
+            'INVALID_TEMPLATE_LABEL',
+            `图元模板标题不能超过 ${MAX_TEMPLATE_LABEL_LENGTH} 个字符且不可包含换行或控制字符`
+          )
+          validLabel = false
+        }
+      }
+
+      const validStroke = typeof tpl.strokeColor === 'string' && HEX6_COLOR_RE.test(tpl.strokeColor)
+      if (!validStroke) {
+        localCollector.add(
+          joinPath(templatePath, 'strokeColor'),
+          'INVALID_TEMPLATE_COLOR',
+          '图元模板描边主色必须为 6 位十六进制颜色'
+        )
+      }
+
+      const validFill =
+        typeof tpl.fillColor === 'string' &&
+        (tpl.fillColor === 'none' || HEX6_COLOR_RE.test(tpl.fillColor))
+      if (!validFill) {
+        localCollector.add(
+          joinPath(templatePath, 'fillColor'),
+          'INVALID_TEMPLATE_COLOR',
+          '图元模板底面填充色必须为 none 或 6 位十六进制颜色'
+        )
+      }
+
+      if (validObj && validKind && validLabel && validStroke && validFill) {
+        const trimmedLabel = typeof tpl.label === 'string' ? tpl.label.trim() : ''
+        cleanTemplate = {
+          kind: tpl.kind as TemplateKind,
+          ...(trimmedLabel ? { label: trimmedLabel } : {}),
+          strokeColor: tpl.strokeColor as string,
+          fillColor: tpl.fillColor as string
+        }
+      }
+    }
+  }
+
   if (typeof raw.updatedAt !== 'number' || !Number.isFinite(raw.updatedAt) || raw.updatedAt < 0) {
     localCollector.add(joinPath(basePath, 'updatedAt'), 'INVALID_UPDATED_AT', '自定义图元更新时间无效')
   }
@@ -384,11 +598,12 @@ export function validateCustomSymbolDef(
   return {
     id: (raw.id as string).trim(),
     name: (raw.name as string).trim(),
-    category: (raw.category as string).trim(),
+    category: normalizeSymbolCategory(raw.category as string),
     keywords: cleanKeywords,
     baseSize: [baseW, baseH],
     svgSrc: raw.svgSrc as string,
     ports: cleanPorts,
+    ...(cleanTemplate ? { template: cleanTemplate } : {}),
     updatedAt: raw.updatedAt as number
   }
 }
