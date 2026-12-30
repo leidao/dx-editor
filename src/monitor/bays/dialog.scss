@@ -76,6 +76,10 @@
   &:hover {
     border-color: var(--dx-border-strong);
     background: var(--dx-hover-bg);
+
+    .dx-bay-tpl-info small {
+      color: var(--dx-text-2);
+    }
   }
 
   &:focus-visible {
@@ -86,6 +90,10 @@
   &.is-active {
     border-color: var(--dx-accent-border);
     background: var(--dx-accent-soft);
+
+    .dx-bay-tpl-info small {
+      color: var(--dx-text-2);
+    }
   }
 }
 
@@ -174,7 +182,7 @@
   border: 1px solid var(--dx-danger-border);
   border-radius: var(--dx-radius-md);
   background: var(--dx-danger-soft);
-  color: var(--dx-danger);
+  color: var(--dx-danger-text);
   font-size: var(--dx-font-sm);
   line-height: var(--dx-lh-sm);
   overflow-wrap: anywhere;

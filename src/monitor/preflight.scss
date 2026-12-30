@@ -104,7 +104,7 @@
     font-size: var(--dx-font-sm);
 
     &.error {
-      color: var(--dx-danger);
+      color: var(--dx-danger-text);
       background: var(--dx-danger-soft);
       border: 1px solid var(--dx-danger-border);
     }

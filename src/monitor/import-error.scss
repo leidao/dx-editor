@@ -44,7 +44,7 @@
 
   strong {
     font-size: var(--dx-font-lg);
-    color: var(--dx-danger);
+    color: var(--dx-danger-text);
     overflow-wrap: anywhere;
   }
 
@@ -69,7 +69,7 @@
 
   &:hover {
     background: var(--dx-danger-border);
-    color: var(--dx-danger);
+    color: var(--dx-danger-text);
   }
 }
 
@@ -81,7 +81,7 @@
 .dx-import-diag-summary {
   margin: 0 0 var(--dx-space-2);
   font-weight: 500;
-  color: var(--dx-danger);
+  color: var(--dx-danger-text);
   overflow-wrap: anywhere;
 }
 
@@ -121,7 +121,7 @@
   border-radius: var(--dx-radius-sm);
   background: var(--dx-bg-surface);
   border: 1px solid var(--dx-danger-border);
-  color: var(--dx-danger);
+  color: var(--dx-danger-text);
   font-family: var(--dx-font-mono);
   font-size: var(--dx-font-sm);
   overflow-wrap: anywhere;

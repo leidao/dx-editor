@@ -32,6 +32,7 @@
 | 交互主色 | `--dx-accent` / `--dx-accent-soft` | `#1D4ED8` / `#EFF6FF` | 唯一主色，同步绑定 antd `colorPrimary` 与 `colorLink` |
 | 文本 主/次/弱 | `--dx-text` / `--dx-text-2` / `--dx-text-3` | `#0F172A` / `#475569` / `#64748B` | 主文 ≥12:1，次文 ≥7:1，弱文/占位 ≥4.6:1（全达 WCAG AA） |
 | 壳层状态色 | `--dx-ok` / `--dx-warn` / `--dx-danger` | `#047857` / `#C2410C` / `#DC2626` | 校验条、表单报错、危险确认（浅底文字须 ≥4.5:1） |
+| 危险浅底文本 | `--dx-danger-text` | `#B91C1C` | 压在 `--dx-danger-soft`（`#FEF2F2`）上的报错/告警文字（实测 5.91:1，达 WCAG AA） |
 
 > 同步清理历史分裂：全面收敛 `#1767DD` / `#1D4ED8` / antd 默认 `#1677FF` 三套蓝为单一 `--dx-accent: #1D4ED8`；覆写 `colorTextPlaceholder: '#64748B'` 消除 `1.8:1` 低对比占位符；关闭 `.ant-tabs-tab-active` 默认 `text-shadow`。
 

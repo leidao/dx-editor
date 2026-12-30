@@ -27,6 +27,11 @@
   background: var(--dx-accent-soft);
   box-shadow: inset 3px 0 var(--dx-accent);
 
+  .dx-signal-source,
+  .anticon {
+    color: var(--dx-text-2);
+  }
+
   code {
     grid-column: 1 / -1;
     color: var(--dx-accent);

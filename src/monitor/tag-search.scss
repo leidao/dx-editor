@@ -150,6 +150,10 @@
   &.is-active {
     background: var(--dx-accent-soft);
     border-color: var(--dx-accent-border);
+
+    .dx-tag-search-kind {
+      color: var(--dx-text-2);
+    }
   }
 
   &:focus-visible {
@@ -231,7 +235,7 @@
 
 .dx-tag-search-issue {
   font-size: var(--dx-font-sm);
-  color: var(--dx-danger);
+  color: var(--dx-danger-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -51,7 +51,7 @@
 
   .dx-grid-metric-sep {
     margin-inline: var(--dx-space-2);
-    color: var(--dx-border-strong);
+    color: var(--dx-text-3);
   }
 }
 
@@ -223,6 +223,10 @@
   &:hover:enabled {
     background: var(--dx-accent-soft);
     color: var(--dx-accent);
+
+    small {
+      color: var(--dx-text-2);
+    }
   }
 
   .dx-grid-omni-name {
@@ -701,6 +705,10 @@
       flex: none;
       color: var(--dx-text-3);
       font-size: var(--dx-font-sm);
+    }
+
+    &:hover:enabled small {
+      color: var(--dx-text-2);
     }
   }
 

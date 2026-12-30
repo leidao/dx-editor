@@ -116,9 +116,13 @@
     border-radius: var(--dx-radius-sm);
     background: var(--dx-danger-soft);
     border: 1px solid var(--dx-danger-border);
-    color: var(--dx-danger);
+    color: var(--dx-danger-text);
     font-size: var(--dx-font-sm);
     line-height: var(--dx-lh-sm);
+
+    .dx-binding-editor__alert-icon {
+      color: var(--dx-danger);
+    }
   }
 
   &__warning {
@@ -143,7 +147,11 @@
     &.is-error {
       background: var(--dx-danger-soft);
       border-color: var(--dx-danger-border);
-      color: var(--dx-danger);
+      color: var(--dx-danger-text);
+
+      .dx-binding-editor__alert-icon {
+        color: var(--dx-danger);
+      }
     }
   }
 
@@ -346,7 +354,7 @@
       color var(--dx-transition-fast);
 
     &:hover {
-      color: var(--dx-danger);
+      color: var(--dx-danger-text);
       background: var(--dx-danger-soft);
       border-color: var(--dx-danger-border);
     }

@@ -131,7 +131,7 @@
     }
 
     &.has-alarms {
-      color: var(--dx-danger);
+      color: var(--dx-danger-text);
       background: var(--dx-danger-soft);
       border-color: var(--dx-danger-border);
     }
@@ -250,7 +250,7 @@
   position: absolute;
   inset: 45% 0 auto;
   text-align: center;
-  color: var(--muted);
+  color: var(--ink-secondary);
   pointer-events: none;
 }
 
@@ -555,12 +555,19 @@
   }
 
   .alarm {
-    color: var(--dx-danger);
+    color: var(--dx-danger-text);
   }
 
   .anticon {
     font-size: var(--dx-font-sm);
     color: var(--muted);
+  }
+
+  &:hover:enabled {
+    .dx-signal-source,
+    .anticon {
+      color: var(--ink-secondary);
+    }
   }
 }
 
