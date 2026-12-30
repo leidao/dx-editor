@@ -89,7 +89,7 @@ export default function ReferencePicker({ targets, entityId, label, onLocate, cl
       {children}
     </button>
     {/* Portal 事件仍沿 React 树冒泡，在内层弹窗处理完 Tab 和 Esc 后拦截。 */}
-    {open && <span style={{ display: 'contents' }} onClick={event => event.stopPropagation()}
+    {open && <span className="dx-reference-portal-guard" onClick={event => event.stopPropagation()}
       onKeyDown={event => event.stopPropagation()}>
       <Modal open centered title="选择关联图形" width={580} footer={null} onCancel={close}>
         <ReferenceList targets={targets} entityId={entityId} onLocate={uuid => {

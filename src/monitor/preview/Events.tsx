@@ -180,7 +180,7 @@ export function Sources({ project, live, runtime, labels }: PanelProps) {
           if (request) runtime.connect(request.id)
           setRequest(undefined)
         }}>
-        {request && <strong style={{ overflowWrap: 'anywhere' }}>{labels.get(request.id)}</strong>}
+        {request && <strong className="dx-target-source-label">{labels.get(request.id)}</strong>}
         <p>浏览器将直接{request?.kind === 'ws' ? '连接 WebSocket 并接收消息' : '轮询以下地址并读取 JSON'}。请确认这是你信任的只读服务。</p>
         <code className="dx-target-url">{request?.url}</code>
         <p>地址来自工程文件。此次授权持续到断开连接或关闭预览。</p>

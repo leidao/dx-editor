@@ -255,7 +255,7 @@ function ColorInput({
         <input
           type="color"
           className="dx-binding-editor__color-swatch"
-          value={HEX_COLOR.test(value) ? value : '#1767DD'}
+          value={HEX_COLOR.test(value) ? value : '#1D4ED8'}
           aria-label={label}
           onPointerDown={() => {
             swatchGroupRef.current = Symbol('binding-color')
@@ -552,7 +552,12 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
 
   return (
     <div className="dx-binding-editor">
-      {error && <div className="dx-binding-editor__error">{error}</div>}
+      {error && (
+        <div className="dx-binding-editor__error" role="alert">
+          <ExclamationCircleFilled className="dx-binding-editor__alert-icon" />
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* 关联设备实体 */}
       <div className="dx-binding-editor__section">
@@ -566,7 +571,7 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
         {project.entities.length === 0 ? (
           <div className="dx-binding-editor__empty">
             <span>尚无设备台账，建立设备后即可关联此图元并按设备筛选测点。</span>
-            <Button size="small" type="primary" style={{ background: '#1767DD' }} onClick={() => onManage('entities')}>
+            <Button size="small" type="primary" onClick={() => onManage('entities')}>
               新建设备
             </Button>
           </div>
@@ -574,11 +579,10 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
           <>
             <Select
               size="small"
-              className="dx-binding-editor__entity-select"
+              className="dx-binding-editor__entity-select dx-binding-editor__full-width"
               aria-label="关联设备"
               allowClear
               showSearch
-              style={{ width: '100%' }}
               placeholder="按编码、名称、类型、位置搜索"
               value={entityId}
               options={entityOptions}
@@ -614,7 +618,7 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
         {project.points.length === 0 ? (
           <div className="dx-binding-editor__empty">
             <span>尚无测点配置，无法添加动态绑定规则。</span>
-            <Button size="small" type="primary" style={{ background: '#1767DD' }} onClick={() => onManage('points', entityId)}>
+            <Button size="small" type="primary" onClick={() => onManage('points', entityId)}>
               新建测点
             </Button>
           </div>
@@ -664,9 +668,9 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                       <div className="dx-binding-editor__card-head" onClick={() => setOpenEffect(isOpen ? null : rule.effect)}>
                         <div className="dx-binding-editor__card-summary">
                           {isOpen ? (
-                            <DownOutlined style={{ fontSize: 10, color: '#617895' }} />
+                            <DownOutlined className="dx-binding-editor__chevron" />
                           ) : (
-                            <RightOutlined style={{ fontSize: 10, color: '#617895' }} />
+                            <RightOutlined className="dx-binding-editor__chevron" />
                           )}
                           <span className="dx-binding-editor__effect-tag">{EFFECTS[rule.effect]}</span>
                           {ent && (
@@ -702,7 +706,7 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                               handleRemoveRule(index)
                             }}
                           >
-                            <DeleteOutlined style={{ fontSize: 12 }} />
+                            <DeleteOutlined className="dx-binding-editor__delete-icon" />
                           </button>
                         </div>
                       </div>
@@ -715,7 +719,10 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                               className={`dx-binding-editor__warning ${issue.severity === 'error' ? 'is-error' : ''}`}
                               role="alert"
                             >
-                              <span>{issue.message}</span>
+                              <div className="dx-binding-editor__warning-main">
+                                <ExclamationCircleFilled className="dx-binding-editor__alert-icon" />
+                                <span>{issue.message}</span>
+                              </div>
                               {issue.action === 'limits' && point && (
                                 <button
                                   type="button"
@@ -737,10 +744,9 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                             </span>
                             <Select
                               size="small"
-                              className="dx-binding-editor__rule-point-select"
+                              className="dx-binding-editor__rule-point-select dx-binding-editor__full-width"
                               aria-label="驱动测点"
                               showSearch
-                              style={{ width: '100%' }}
                               value={rule.pointId}
                               options={rulePointOptions}
                               optionRender={renderPointOption}
@@ -767,9 +773,8 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                               <span className="dx-binding-editor__label">触发条件</span>
                               <Select
                                 size="small"
-                                className="dx-binding-editor__condition-select"
+                                className="dx-binding-editor__condition-select dx-binding-editor__full-width"
                                 aria-label="触发条件"
-                                style={{ width: '100%' }}
                                 value={rule.when}
                                 options={conditionOptions}
                                 onChange={(when) => handleUpdateRule(index, { when })}
@@ -851,7 +856,7 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                                 <div className="dx-binding-editor__field">
                                   <span className="dx-binding-editor__label">反向</span>
                                   <div className="dx-binding-editor__switch-row">
-                                    <span style={{ color: '#617895', fontSize: 11.5 }}>{rule.reverse ? '反向' : '正向'}</span>
+                                    <span className="dx-binding-editor__switch-text">{rule.reverse ? '反向' : '正向'}</span>
                                     <Switch
                                       size="small"
                                       checked={rule.reverse}
@@ -883,7 +888,6 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                     size="small"
                     className="dx-binding-editor__effect-select"
                     aria-label="新增规则效果"
-                    style={{ flex: 1 }}
                     value={nextEffect}
                     options={availableEffects.map((ef) => ({ value: ef, label: EFFECTS[ef] }))}
                     onChange={(val) => setNextEffect(val)}
@@ -893,7 +897,6 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                     type="primary"
                     icon={<PlusOutlined />}
                     disabled={!nextEffect || !nextPointId}
-                    style={{ background: !nextEffect || !nextPointId ? undefined : '#1767DD' }}
                     onClick={handleAddRule}
                   >
                     添加
@@ -915,11 +918,10 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
                   <>
                     <Select
                       size="small"
-                      className="dx-binding-editor__point-select"
+                      className="dx-binding-editor__point-select dx-binding-editor__full-width"
                       aria-label="新增规则测点"
                       showSearch
                       allowClear
-                      style={{ width: '100%' }}
                       placeholder={addRequiresNumber ? '选择数值测点（搜索点名/路径/编码）' : '选择驱动测点（搜索点名/路径/编码）'}
                       value={nextPointId}
                       options={addPointOptions}

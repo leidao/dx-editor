@@ -459,7 +459,7 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
                   searchInputRef.current?.focus()
                 }}
               >
-                <CloseOutlined style={{ fontSize: 10 }} />
+                <CloseOutlined className="dx-nm-clear-icon" />
               </button>
             ) : (
               <kbd>⌘K</kbd>
@@ -480,7 +480,7 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
                       setSearchOpen(true)
                     }}
                   >
-                    {preset.gas && <FireOutlined style={{ marginRight: 4 }} />}
+                    {preset.gas && <FireOutlined className="dx-nm-inline-icon" />}
                     {preset.label}
                   </button>
                 ))}
@@ -607,7 +607,7 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
                     className={'dx-nm-layer-chip' + (enabledEdges.has(cat) ? '' : ' is-off')}
                     onClick={() => toggleEdgeCat(cat)}
                   >
-                    <i style={{ background: palette.edges[cat].stroke, borderRadius: 2, height: 4, width: 12 }} />
+                    <i className="dx-nm-edge-swatch" style={{ background: palette.edges[cat].stroke }} />
                     <span>{EDGE_CATEGORY_LABELS[cat]}</span>
                     <small>{dataset.edgeCategoryCounts[cat]}</small>
                   </button>
@@ -774,7 +774,7 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
             }}
           >
             <span>清除批量高亮 ({batchCount})</span>
-            <CloseOutlined style={{ fontSize: 10 }} />
+            <CloseOutlined className="dx-nm-clear-icon" />
           </button>
         )}
       </div>
@@ -947,7 +947,7 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
 
       {draggingFile && (
         <div className="dx-nm-drop-mask">
-          <FolderOpenOutlined style={{ fontSize: 36 }} />
+          <FolderOpenOutlined className="dx-nm-drop-icon" />
           <span>松开以加载电网节点拓扑 JSON 文件</span>
         </div>
       )}
@@ -1038,7 +1038,7 @@ function NodeDetailDrawer({
           <div className="dx-nm-head-tags">
             {node.isGasTurbine && (
               <span className="dx-nm-badge is-gas">
-                <FireOutlined style={{ marginRight: 4 }} />
+                <FireOutlined className="dx-nm-inline-icon" />
                 {node.rawBizType === 'substation' ? '燃机接入站' : '燃机电厂'}
               </span>
             )}
@@ -1135,11 +1135,10 @@ function NodeDetailDrawer({
                 const peerIds = [...edge.resolvedStartNodeIds, ...edge.resolvedEndNodeIds].filter(id => id !== node.id)
                 const primaryPeer = peerIds.length ? dataset.nodeById.get(peerIds[0]) : undefined
                 return (
-                  <div key={edge.id} style={{ display: 'flex', gap: 5 }}>
+                  <div key={edge.id} className="dx-nm-peer-row">
                     <button
                       type="button"
-                      className="dx-nm-peer-item"
-                      style={{ flex: 1 }}
+                      className="dx-nm-peer-item dx-nm-peer-item--main"
                       onClick={() => onSelect({ kind: 'edge', id: edge.id }, true)}
                     >
                       <div>
@@ -1158,8 +1157,7 @@ function NodeDetailDrawer({
                     {primaryPeer && (
                       <button
                         type="button"
-                        className="dx-nm-peer-item"
-                        style={{ width: 'auto', padding: '0 10px', justifyContent: 'center' }}
+                        className="dx-nm-peer-item dx-nm-peer-item--jump"
                         title={`直接飞往对端厂站：${primaryPeer.name}`}
                         onClick={() => onSelect({ kind: 'node', id: primaryPeer.id }, true)}
                       >
@@ -1255,7 +1253,7 @@ function EdgeDetailDrawer({
 
       <div className="dx-nm-drawer-body">
         <dl className="dx-nm-metrics-grid">
-          <div className="dx-nm-metric-card" style={{ gridColumn: '1 / -1' }}>
+          <div className="dx-nm-metric-card dx-nm-metric-card--span">
             <dt>首末厂站与当前流向</dt>
             <dd>{flowDirectionText}</dd>
           </div>

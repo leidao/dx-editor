@@ -114,7 +114,6 @@ export default function TagSearchDialog({ open, onClose, entries, mode, resetKey
       zIndex={1200}
       destroyOnClose
       className="dx-tag-search-modal"
-      styles={{ body: { paddingTop: 2 } }}
       title={
         <div className="dx-tag-search-header">
           <span>设备与测点检索</span>

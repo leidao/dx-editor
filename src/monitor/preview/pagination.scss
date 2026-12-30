@@ -5,40 +5,40 @@
 .dx-live-filter--stack {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--dx-space-2);
 }
 
 .dx-live-filter-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--dx-space-2);
 }
 
 .dx-cross-device {
   flex-shrink: 0;
-  color: var(--accent);
-  font-size: 12px;
+  color: var(--dx-accent);
+  font-size: var(--dx-font-sm);
 }
 
 .dx-signal.is-located .dx-signal-row {
   row-gap: 3px;
   text-align: left;
-  background: #edf4ff;
-  box-shadow: inset 3px 0 var(--accent);
+  background: var(--dx-accent-soft);
+  box-shadow: inset 3px 0 var(--dx-accent);
 
   code {
     grid-column: 1 / -1;
-    color: var(--accent);
-    font-size: 12px;
+    color: var(--dx-accent);
+    font-size: var(--dx-font-sm);
     overflow-wrap: anywhere;
   }
 }
 
 .dx-alarm-ack-filter {
   button {
-    height: 26px;
-    font-size: 12px;
+    height: var(--dx-control-sm);
+    font-size: var(--dx-font-sm);
   }
 }
 
@@ -46,8 +46,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
-  color: var(--muted);
+  font-size: var(--dx-font-sm);
+  color: var(--dx-text-3);
+  font-variant-numeric: tabular-nums;
 }
 
 .dx-preview-pagination {
@@ -56,20 +57,21 @@
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--line);
-  background: #fff;
+  padding: var(--dx-space-2) var(--dx-space-3);
+  border-top: 1px solid var(--dx-border);
+  background: var(--dx-bg-surface);
+  font-variant-numeric: tabular-nums;
 
   .dx-preview-pagination-total {
-    font-size: 12px;
-    color: var(--muted);
+    font-size: var(--dx-font-sm);
+    color: var(--dx-text-3);
   }
 
   .ant-pagination {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    row-gap: 4px;
+    row-gap: var(--dx-space-1);
   }
 
   .ant-pagination .ant-pagination-item-link {

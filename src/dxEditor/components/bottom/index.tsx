@@ -7,6 +7,7 @@
  */
 import { useContext, useEffect } from 'react'
 import EditorContext from '@/dxEditor/context'
+import './index.scss'
 
 
 const Bottom = () => {
@@ -28,7 +29,7 @@ const Bottom = () => {
 
 
   return (
-    <div className="w-100% h-100%">
+    <div className="dx-bottom">
       
     </div>
   )
