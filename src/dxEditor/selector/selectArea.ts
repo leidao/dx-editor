@@ -29,17 +29,22 @@ export class SelectArea {
     this.bounds.min = this.editor.sky.getWorldByPage(this.fillArea.bounds.minX,this.fillArea.bounds.minY)
     this.bounds.max= this.editor.sky.getWorldByPage(this.fillArea.bounds.maxX,this.fillArea.bounds.maxY)
     const editingUuid = getEditingTextUuid(this.editor)
-    const oldList = this.editor.selector.leafList.clone()
+    let oldList: ReturnType<typeof this.editor.selector.leafList.clone> | undefined
     this.editor.tree.children.forEach(item => {
       const itemBounds = visibleBounds(item, this.editor.tree, editingUuid)
       const flag = Boolean(itemBounds && this.bounds.hit(itemBounds))
-      if (flag) {
+      const had = this.editor.selector.hasItem(item)
+      if (flag && !had) {
+        oldList ??= this.editor.selector.leafList.clone()
         this.editor.selector.addItem(item)
-      } else {
+      } else if (!flag && had) {
+        oldList ??= this.editor.selector.leafList.clone()
         this.editor.selector.removeItem(item)
       }
     })
-    this.editor.selector.compareSelectChange(this.editor.selector.leafList, oldList)
+    if (oldList) {
+      this.editor.selector.compareSelectChange(this.editor.selector.leafList, oldList)
+    }
     this.editor.sky.render()
   }
   clear() {

@@ -1,6 +1,17 @@
 import { Bounds, Box, Group, Img, Line, Rect, Text, Vector2, Object2D, OrbitControler, OrbitEvent, Scene } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
-import { createThemedCanvasContext, type CanvasThemeProfile } from '@/dxEditor/canvasThemeAdapter'
+import {
+  MAX_SVG_RASTER_CACHE,
+  MAX_SVG_RASTER_SIDE,
+  SVG_RASTER_IDLE_MS,
+  computeSvgRasterBucket,
+  createSvgRasterScheduler,
+  createThemedCanvasContext,
+  rewriteSvgDataUri,
+  rewriteSvgUriForRasterSize,
+  type CanvasThemeProfile,
+  type SvgRasterScheduler
+} from '@/dxEditor/canvasThemeAdapter'
 import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
 import type { GridLabelLodEntry } from '@/nodemap/dxDrawingCase'
 import type { Grid25DVfxMeta } from '@/nodemap/iso25d'
@@ -79,6 +90,7 @@ export class MonitorBoard extends Scene {
   private darkSurface = false
   private canvasThemeProfile?: CanvasThemeProfile
   private themedCtx?: CanvasRenderingContext2D
+  private themedSvgScheduler?: SvgRasterScheduler
   private gridThemeMode: 'dark' | 'light' = 'light'
   private labelsEnabled = true
   private full220Flow = false
@@ -87,6 +99,10 @@ export class MonitorBoard extends Scene {
   private hoverFrame?: number
   private pendingHover?: { clientX: number; clientY: number; pointerType: string }
   private svgBitmaps = new Map<string, HTMLCanvasElement>()
+  private pendingSvgBitmapTasks = new Map<string, () => void>()
+  private svgBitmapIdleTimer?: ReturnType<typeof setTimeout>
+  private lastSvgCameraPose = ''
+  private destroyedBoard = false
   private gridWorldBounds?: { minX: number; minY: number; maxX: number; maxY: number }
   private focusEntities: ReadonlySet<string> | null = null
   private sub220EdgeIds: ReadonlySet<string> = new Set()
@@ -264,9 +280,67 @@ export class MonitorBoard extends Scene {
     return maxX - minX < 160 && maxY - minY < 160
   }
 
+  private putSvgBitmapLru(cacheKey: string, bitmap: HTMLCanvasElement) {
+    const existing = this.svgBitmaps.get(cacheKey)
+    if (existing) {
+      if (existing !== bitmap) {
+        existing.width = 0
+        existing.height = 0
+      }
+      this.svgBitmaps.delete(cacheKey)
+    }
+    while (this.svgBitmaps.size >= MAX_SVG_RASTER_CACHE) {
+      const oldestKey = this.svgBitmaps.keys().next().value
+      if (oldestKey === undefined) break
+      const oldest = this.svgBitmaps.get(oldestKey)
+      this.svgBitmaps.delete(oldestKey)
+      if (oldest) {
+        oldest.width = 0
+        oldest.height = 0
+      }
+    }
+    this.svgBitmaps.set(cacheKey, bitmap)
+  }
+
+  private getSvgBitmapLru(cacheKey: string): HTMLCanvasElement | undefined {
+    const hit = this.svgBitmaps.get(cacheKey)
+    if (!hit) return undefined
+    if (!(hit.width > 0 && hit.height > 0)) {
+      this.svgBitmaps.delete(cacheKey)
+      return undefined
+    }
+    this.svgBitmaps.delete(cacheKey)
+    this.svgBitmaps.set(cacheKey, hit)
+    return hit
+  }
+
+  private findFallbackSvgBitmap(prefix: string): HTMLCanvasElement | undefined {
+    let candidate: HTMLCanvasElement | undefined
+    for (const [key, bmp] of this.svgBitmaps) {
+      if (key.startsWith(prefix) && bmp.width > 0 && bmp.height > 0) {
+        candidate = bmp
+      }
+    }
+    return candidate
+  }
+
+  private scheduleSvgBitmapUpgrade(cacheKey: string, task: () => void) {
+    if (this.destroyedBoard) return
+    this.pendingSvgBitmapTasks.set(cacheKey, task)
+    if (this.svgBitmapIdleTimer === undefined) {
+      this.svgBitmapIdleTimer = setTimeout(() => {
+        this.svgBitmapIdleTimer = undefined
+        if (this.destroyedBoard || this.pendingSvgBitmapTasks.size === 0) return
+        const tasks = Array.from(this.pendingSvgBitmapTasks.values())
+        this.pendingSvgBitmapTasks.clear()
+        for (const fn of tasks) fn()
+      }, SVG_RASTER_IDLE_MS)
+    }
+  }
+
   /**
-   * 仅针对运行预览副本中的复杂多渐变工业 SVG 图元建立一次性离屏位图预烘焙缓存（按高清 DPR 封顶 2048px）：
-   * 既保留轻量单线图符号的原生矢量锐度，又彻底消除复杂 2D/2.5D 设备 SVG 在拖拽缩放与 30fps 动画中的光栅化卡顿。
+   * 仅针对运行预览副本中的复杂多渐变工业 SVG 图元建立动态 DPR×Zoom 分档（2x/4x/8x，单边封顶 2048px）离屏位图缓存：
+   * 交互平移/缩放期间零同步光栅化，静止 120ms 后异步升级高清缓存并重绘，LRU 上限 <= 64 且淘汰时显式归还 GPU 内存。
    */
   private installSvgRasterCache() {
     if (typeof document === 'undefined') return
@@ -285,7 +359,10 @@ export class MonitorBoard extends Scene {
           rawDraw(ctx)
           return
         }
-        const scale = Math.min(2, 2048 / Math.max(sx, sy))
+        const zoomBucket = Math.max(1, computeSvgRasterBucket(1, this.camera.zoom))
+        const dprZoomScale = Math.min(8, Math.max(2, Math.ceil((Number(this.dpr) || 1) * zoomBucket)))
+        const rasterBucket = Math.min(8, Math.pow(2, Math.ceil(Math.log2(dprZoomScale))))
+        const scale = Math.min(rasterBucket, MAX_SVG_RASTER_SIDE / Math.max(sx, sy))
         const pw = Math.max(1, Math.round(sx * scale))
         const ph = Math.max(1, Math.round(sy * scale))
         const needsThemeRemap = Boolean(
@@ -293,28 +370,64 @@ export class MonitorBoard extends Scene {
           this.canvasThemeProfile?.enabled &&
           (this.canvasThemeProfile.theme === 'dark' || this.canvasThemeProfile.sourceIsDark)
         )
-        const themeKey = needsThemeRemap ? this.canvasThemeProfile!.cacheKey : 'raw'
-        const cacheKey = `${themeKey}|${node.src}|${pw}x${ph}`
-        let bitmap = this.svgBitmaps.get(cacheKey)
-        if (!bitmap) {
-          bitmap = document.createElement('canvas')
-          bitmap.width = pw
-          bitmap.height = ph
+        const profileSnap = needsThemeRemap ? this.canvasThemeProfile : undefined
+        const themeKey = profileSnap ? profileSnap.cacheKey : 'raw'
+        const prefix = `${themeKey}|${node.src}|`
+        const cacheKey = `${prefix}${pw}x${ph}`
+        const cached = this.getSvgBitmapLru(cacheKey)
+        if (cached) {
+          node.applyStyle(ctx)
+          ctx.drawImage(cached, node.offset.x, node.offset.y, node.size.x, node.size.y)
+          return
+        }
+
+        const rawSrcSnap = node.src
+        this.scheduleSvgBitmapUpgrade(cacheKey, () => {
+          if (this.destroyedBoard || this.getSvgBitmapLru(cacheKey)) return
+          const bitmap = document.createElement('canvas')
           const bctx = bitmap.getContext('2d')
-          if (!bctx) {
-            rawDraw(ctx)
+          if (!bctx) return
+
+          if (typeof Image === 'function') {
+            const baseUri = profileSnap ? rewriteSvgDataUri(rawSrcSnap, profileSnap) : rawSrcSnap
+            const sizedUri = rewriteSvgUriForRasterSize(baseUri, pw, ph)
+            const hiImg = new Image()
+            let done = false
+            const commitImg = () => {
+              if (done || this.destroyedBoard) return
+              done = true
+              bitmap.width = pw
+              bitmap.height = ph
+              bctx.clearRect(0, 0, pw, ph)
+              bctx.drawImage(hiImg, 0, 0, pw, ph)
+              this.putSvgBitmapLru(cacheKey, bitmap)
+              this.render()
+            }
+            hiImg.onload = commitImg
+            hiImg.src = sizedUri
+            if (hiImg.complete && hiImg.naturalWidth > 0) commitImg()
             return
           }
+
+          bitmap.width = pw
+          bitmap.height = ph
           bctx.scale(pw / node.size.x, ph / node.size.y)
           bctx.translate(-node.offset.x, -node.offset.y)
-          const paintCtx = needsThemeRemap
-            ? createThemedCanvasContext(bctx, () => this.canvasThemeProfile!, () => this.render())
+          const paintCtx = profileSnap
+            ? createThemedCanvasContext(bctx, () => profileSnap, () => this.render())
             : bctx
           rawDraw(paintCtx)
-          this.svgBitmaps.set(cacheKey, bitmap)
+          this.putSvgBitmapLru(cacheKey, bitmap)
+          this.render()
+        })
+
+        const fallback = this.findFallbackSvgBitmap(prefix)
+        if (fallback) {
+          node.applyStyle(ctx)
+          ctx.drawImage(fallback, node.offset.x, node.offset.y, node.size.x, node.size.y)
+          return
         }
-        node.applyStyle(ctx)
-        ctx.drawImage(bitmap, node.offset.x, node.offset.y, node.size.x, node.size.y)
+        rawDraw(ctx)
       }
     })
   }
@@ -1756,6 +1869,23 @@ export class MonitorBoard extends Scene {
     this.lastFrame = performance.now()
     this.advanceClock()
     applyFrame(this.effects, this.elapsed / 1000)
+
+    const poseKey = `${this.dpr}|${this.camera.zoom}|${this.camera.position.x}|${this.camera.position.y}`
+    if (poseKey !== this.lastSvgCameraPose) {
+      this.lastSvgCameraPose = poseKey
+      this.pendingSvgBitmapTasks.clear()
+      if (this.svgBitmapIdleTimer !== undefined) {
+        clearTimeout(this.svgBitmapIdleTimer)
+        this.svgBitmapIdleTimer = undefined
+      }
+    }
+    this.themedSvgScheduler?.notifyFrameStart(
+      this.dpr,
+      this.camera.zoom,
+      this.camera.position.x,
+      this.camera.position.y
+    )
+
     const rawCtx = this.ctx
     const needsThemeRemap = Boolean(
       !this.gridMode &&
@@ -1763,10 +1893,15 @@ export class MonitorBoard extends Scene {
       (this.canvasThemeProfile.theme === 'dark' || this.canvasThemeProfile.sourceIsDark)
     )
     if (needsThemeRemap && this.canvasThemeProfile) {
+      this.themedSvgScheduler ??= createSvgRasterScheduler(() => this.render(), SVG_RASTER_IDLE_MS)
       this.themedCtx ??= createThemedCanvasContext(
         rawCtx,
         () => this.canvasThemeProfile!,
-        () => this.render()
+        () => this.render(),
+        {
+          getScale: () => ({ dpr: this.dpr, zoom: this.camera.zoom }),
+          scheduler: this.themedSvgScheduler
+        }
       )
       this.ctx = this.themedCtx
       try {
@@ -2450,10 +2585,18 @@ export class MonitorBoard extends Scene {
   }
 
   destroy() {
+    this.destroyedBoard = true
     this.playing = false
     this.stopFly()
     this.stopPulse()
     this.cancelHoverFrame()
+    if (this.svgBitmapIdleTimer !== undefined) {
+      clearTimeout(this.svgBitmapIdleTimer)
+      this.svgBitmapIdleTimer = undefined
+    }
+    this.pendingSvgBitmapTasks.clear()
+    this.themedSvgScheduler?.dispose()
+    this.themedSvgScheduler = undefined
     if (this.animate !== undefined) cancelAnimationFrame(this.animate)
     for (const bmp of this.svgBitmaps.values()) {
       bmp.width = 0

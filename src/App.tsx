@@ -153,21 +153,26 @@ function StatusBar({
   const state = useSyncExternalStore(session.subscribe, session.getDraftState)
   useEffect(() => {
     let pointer: { x: number; y: number } | undefined
+    const isCoordHidden = () =>
+      !cursorX.current || !cursorY.current || cursorX.current.offsetParent === null
     const refresh = () => {
-      if (!cursorX.current || !cursorY.current) return
+      if (isCoordHidden()) return
       const point = pointer && editor.tree.getWorldByClient(pointer.x, pointer.y)
-      cursorX.current.textContent = point ? String(Math.round(point.x)) : '—'
-      cursorY.current.textContent = point ? String(Math.round(point.y)) : '—'
+      cursorX.current!.textContent = point ? String(Math.round(point.x)) : '—'
+      cursorY.current!.textContent = point ? String(Math.round(point.y)) : '—'
     }
     const update = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return
       pointer = { x: event.clientX, y: event.clientY }
+      if (isCoordHidden()) return
       refresh()
     }
-    const clear = () => {
+    const clear = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return
       pointer = undefined
       refresh()
     }
-    editor.domElement.addEventListener('pointermove', update)
+    editor.domElement.addEventListener('pointermove', update, { passive: true })
     editor.domElement.addEventListener('pointerleave', clear)
     editor.orbitControler.addEventListener(OrbitEvent.CHANGE, refresh)
     return () => {

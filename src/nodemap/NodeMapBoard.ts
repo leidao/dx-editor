@@ -63,6 +63,27 @@ const EDGE_DRAW_ORDER: readonly EdgeCategory[] = [
 
 const MAX_PARTICLES_PER_FRAME = 2800
 
+/** 节点地图双画布单层总物理像素面积预算（8.3M ≈ 4K@1x）：390×804 手机跑满原生 DPR=3.0，4K 大屏安全封顶 <= 1.5 */
+export const NODEMAP_PIXEL_BUDGET = 8_300_000
+
+export function computeNodeMapDpr(
+  rawDpr: number,
+  width: number,
+  height: number,
+  pixelBudget = NODEMAP_PIXEL_BUDGET
+): number {
+  const safeRaw = Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1
+  const safeW = Number.isFinite(width) && width > 0 ? width : 0
+  const safeH = Number.isFinite(height) && height > 0 ? height : 0
+  return Math.min(safeRaw, Math.sqrt(pixelBudget / Math.max(1, safeW * safeH)))
+}
+
+function readRawDeviceDpr(fallback: number): number {
+  const winDpr = typeof window !== 'undefined' ? Number(window.devicePixelRatio) : NaN
+  if (Number.isFinite(winDpr) && winDpr > 0) return winDpr
+  return Number.isFinite(fallback) && fallback > 0 ? fallback : 1
+}
+
 function splitPointsByArcRatio(points: [number, number][], ratio: number, tail: boolean): [number, number][] {
   if (points.length < 2) return points
   const lens: number[] = []
@@ -190,8 +211,6 @@ export class NodeMapBoard extends Scene {
     private readonly callbacks: NodeMapBoardCallbacks
   ) {
     super({ container })
-    // 4K 高分屏压制 DPR 上限到 2，兼顾锐利矢量文字与大画布填充帧率
-    this.dpr = Math.min(2, this.dpr)
     this.setViewPort(container.clientWidth || 800, container.clientHeight || 600)
 
     this.motionCanvas.style.position = 'absolute'
@@ -234,7 +253,7 @@ export class NodeMapBoard extends Scene {
   }
 
   override setViewPort(width = 300, height = 150) {
-    this.dpr = Math.min(2, this.dpr)
+    this.dpr = computeNodeMapDpr(readRawDeviceDpr(this.dpr), width, height)
     super.setViewPort(width, height)
     if (this.motionCanvas) this.syncMotionCanvasSize()
     if (this.controls && this.dataset) {

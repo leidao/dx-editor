@@ -587,6 +587,312 @@ interface SvgCacheEntry {
 const themedSvgCache = new Map<string, SvgCacheEntry>()
 const MAX_SVG_CACHE = 512
 
+export const MAX_SVG_RASTER_CACHE = 64
+export const MAX_SVG_RASTER_SIDE = 2048
+export const SVG_RASTER_IDLE_MS = 120
+export const SVG_HIDPI_SCALE_THRESHOLD = 1.25
+
+const svgRasterCache = new Map<string, HTMLCanvasElement>()
+
+/** 计算高清 SVG 光栅化 2 的幂次分档（1 / 2 / 4 / 8） */
+export function computeSvgRasterBucket(dpr: number, zoom: number): number {
+  const product = Math.max(1, (Number(dpr) || 1) * (Number(zoom) || 1))
+  return Math.min(8, Math.pow(2, Math.ceil(Math.log2(product))))
+}
+
+/** 计算给定绘制尺寸在当前 DPR × Zoom 下的离屏高清物理像素宽高（单边封顶 2048px） */
+export function computeSvgRasterDimensions(
+  dw: number,
+  dh: number,
+  dpr: number,
+  zoom: number
+): { bucket: number; pw: number; ph: number } | null {
+  const aw = Math.abs(Number(dw))
+  const ah = Math.abs(Number(dh))
+  if (!Number.isFinite(aw) || !Number.isFinite(ah) || aw < 1 || ah < 1) return null
+  const bucket = computeSvgRasterBucket(dpr, zoom)
+  const scale = Math.min(bucket, MAX_SVG_RASTER_SIDE / Math.max(aw, ah))
+  return {
+    bucket,
+    pw: Math.max(1, Math.round(aw * scale)),
+    ph: Math.max(1, Math.round(ah * scale))
+  }
+}
+
+/** 为 SVG Data URI 注入目标光栅化物理宽高（保留或补齐 viewBox），确保 Chromium / WebKit 原生矢量超清解码 */
+export function rewriteSvgUriForRasterSize(svgUri: string, pw: number, ph: number): string {
+  if (typeof svgUri !== 'string' || !svgUri.startsWith('data:image/svg+xml')) return svgUri
+  const decoded = decodeSvgDataUri(svgUri)
+  if (!decoded) return svgUri
+  let matched = false
+  const updated = decoded.replace(/<svg\b([^>]*)>/i, (full, rawAttrs: string) => {
+    matched = true
+    let attrs = rawAttrs
+    const hasViewBox = /\bviewBox\s*=/i.test(attrs)
+    if (!hasViewBox) {
+      const wMatch = attrs.match(/\bwidth\s*=\s*["']\s*([0-9.]+)(?:px)?\s*["']/i)
+      const hMatch = attrs.match(/\bheight\s*=\s*["']\s*([0-9.]+)(?:px)?\s*["']/i)
+      const origW = wMatch ? Number(wMatch[1]) : 0
+      const origH = hMatch ? Number(hMatch[1]) : 0
+      if (!(origW > 0 && origH > 0)) return full
+      attrs += ` viewBox="0 0 ${origW} ${origH}"`
+    }
+    attrs = attrs
+      .replace(/\s+\bwidth\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
+      .replace(/\s+\bheight\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
+    return `<svg${attrs} width="${pw}" height="${ph}">`
+  })
+  if (!matched || updated === decoded) return svgUri
+  return 'data:image/svg+xml,' + encodeURIComponent(updated)
+}
+
+function releaseRasterCanvas(canvas: HTMLCanvasElement | undefined): void {
+  if (!canvas) return
+  canvas.width = 0
+  canvas.height = 0
+}
+
+export function putSvgRasterCache(cacheKey: string, canvas: HTMLCanvasElement): void {
+  const existing = svgRasterCache.get(cacheKey)
+  if (existing) {
+    if (existing !== canvas) releaseRasterCanvas(existing)
+    svgRasterCache.delete(cacheKey)
+  }
+  while (svgRasterCache.size >= MAX_SVG_RASTER_CACHE) {
+    const oldestKey = svgRasterCache.keys().next().value
+    if (oldestKey === undefined) break
+    const oldest = svgRasterCache.get(oldestKey)
+    svgRasterCache.delete(oldestKey)
+    releaseRasterCanvas(oldest)
+  }
+  svgRasterCache.set(cacheKey, canvas)
+}
+
+export function getSvgRasterCacheEntry(cacheKey: string): HTMLCanvasElement | undefined {
+  const entry = svgRasterCache.get(cacheKey)
+  if (!entry) return undefined
+  if (!(entry.width > 0 && entry.height > 0)) {
+    svgRasterCache.delete(cacheKey)
+    return undefined
+  }
+  svgRasterCache.delete(cacheKey)
+  svgRasterCache.set(cacheKey, entry)
+  return entry
+}
+
+function findFallbackRasterCanvas(prefix: string): HTMLCanvasElement | undefined {
+  let candidate: HTMLCanvasElement | undefined
+  for (const [key, canvas] of svgRasterCache) {
+    if (key.startsWith(prefix) && canvas.width > 0 && canvas.height > 0) {
+      candidate = canvas
+    }
+  }
+  return candidate
+}
+
+export function clearSvgRasterCache(): void {
+  for (const canvas of svgRasterCache.values()) {
+    releaseRasterCanvas(canvas)
+  }
+  svgRasterCache.clear()
+}
+
+export function getSvgRasterCacheSize(): number {
+  return svgRasterCache.size
+}
+
+interface PendingSvgRasterJob {
+  cacheKey: string
+  svgUri: string
+  fallbackSource: CanvasImageSource
+  pw: number
+  ph: number
+}
+
+export interface SvgRasterScheduler {
+  notifyFrameStart(dpr: number, zoom: number, camX: number, camY: number): void
+  schedule(job: PendingSvgRasterJob): void
+  dispose(): void
+}
+
+export function createSvgRasterScheduler(
+  onAsyncAssetReady?: () => void,
+  idleDelayMs = SVG_RASTER_IDLE_MS
+): SvgRasterScheduler {
+  const pendingJobs = new Map<string, PendingSvgRasterJob>()
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let disposed = false
+  let lastDpr = NaN
+  let lastZoom = NaN
+  let lastCamX = NaN
+  let lastCamY = NaN
+
+  const clearTimer = () => {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+
+  const rasterizeOne = (job: PendingSvgRasterJob) => {
+    if (disposed || getSvgRasterCacheEntry(job.cacheKey)) return
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return
+    const canvas = document.createElement('canvas')
+    if (!canvas || typeof canvas.getContext !== 'function') return
+    const bctx = canvas.getContext('2d')
+    if (!bctx || typeof bctx.drawImage !== 'function') return
+
+    const commit = (imgSource: CanvasImageSource) => {
+      if (disposed) {
+        releaseRasterCanvas(canvas)
+        return
+      }
+      canvas.width = job.pw
+      canvas.height = job.ph
+      bctx.clearRect?.(0, 0, job.pw, job.ph)
+      bctx.drawImage(imgSource, 0, 0, job.pw, job.ph)
+      putSvgRasterCache(job.cacheKey, canvas)
+      onAsyncAssetReady?.()
+    }
+
+    if (typeof Image === 'function') {
+      const sizedUri = rewriteSvgUriForRasterSize(job.svgUri, job.pw, job.ph)
+      const hiImg = new Image()
+      let settled = false
+      hiImg.onload = () => {
+        if (settled) return
+        settled = true
+        commit(hiImg)
+      }
+      hiImg.onerror = () => {
+        settled = true
+      }
+      hiImg.src = sizedUri
+      if (!settled && hiImg.complete && hiImg.naturalWidth > 0) {
+        settled = true
+        commit(hiImg)
+      }
+      return
+    }
+
+    commit(job.fallbackSource)
+  }
+
+  const flushJobs = () => {
+    timer = null
+    if (disposed || pendingJobs.size === 0) return
+    const jobs = Array.from(pendingJobs.values())
+    pendingJobs.clear()
+    for (const job of jobs) {
+      rasterizeOne(job)
+    }
+  }
+
+  return {
+    notifyFrameStart(dpr: number, zoom: number, camX: number, camY: number) {
+      if (disposed) return
+      const cameraChanged =
+        dpr !== lastDpr || zoom !== lastZoom || camX !== lastCamX || camY !== lastCamY
+      lastDpr = dpr
+      lastZoom = zoom
+      lastCamX = camX
+      lastCamY = camY
+      if (cameraChanged) {
+        pendingJobs.clear()
+        clearTimer()
+      }
+    },
+    schedule(job: PendingSvgRasterJob) {
+      if (disposed) return
+      if (typeof document === 'undefined' || typeof document.createElement !== 'function') return
+      pendingJobs.set(job.cacheKey, job)
+      if (timer === null) {
+        timer = setTimeout(flushJobs, Math.max(0, idleDelayMs))
+      }
+    },
+    dispose() {
+      disposed = true
+      clearTimer()
+      pendingJobs.clear()
+    }
+  }
+}
+
+export interface ThemedCanvasContextOptions {
+  getScale?: () => { dpr: number; zoom: number }
+  scheduler?: SvgRasterScheduler
+  idleDelayMs?: number
+}
+
+function drawSvgAwareImage(
+  rawCtx: CanvasRenderingContext2D,
+  image: CanvasImageSource,
+  rest: number[],
+  profile: CanvasThemeProfile,
+  onAsyncAssetReady: (() => void) | undefined,
+  getScale: (() => { dpr: number; zoom: number }) | undefined,
+  scheduler: SvgRasterScheduler | undefined
+): void {
+  if (typeof rawCtx.drawImage !== 'function') return
+  const resolvedBase = profile.enabled
+    ? resolveThemedImageSource(image, profile, onAsyncAssetReady)
+    : image
+
+  // 严格参数边界：仅当 drawImage 为 5 参数无 view 裁剪调用（dx, dy, dw, dh）且源为 data:image/svg+xml 时才走高清离屏缓存
+  if (
+    rest.length !== 4 ||
+    typeof image !== 'object' ||
+    image === null ||
+    !('src' in image)
+  ) {
+    ;(rawCtx.drawImage as (...args: unknown[]) => void)(resolvedBase, ...rest)
+    return
+  }
+  const rawSrc = (image as { src?: unknown }).src
+  if (typeof rawSrc !== 'string' || !rawSrc.startsWith('data:image/svg+xml')) {
+    ;(rawCtx.drawImage as (...args: unknown[]) => void)(resolvedBase, ...rest)
+    return
+  }
+
+  const scaleInfo = getScale ? getScale() : { dpr: 1, zoom: 1 }
+  const dpr = Number(scaleInfo.dpr) || 1
+  const zoom = Number(scaleInfo.zoom) || 1
+  if (dpr * zoom <= SVG_HIDPI_SCALE_THRESHOLD) {
+    ;(rawCtx.drawImage as (...args: unknown[]) => void)(resolvedBase, ...rest)
+    return
+  }
+
+  const [dx, dy, dw, dh] = rest
+  const dims = computeSvgRasterDimensions(dw, dh, dpr, zoom)
+  if (!dims) {
+    ;(rawCtx.drawImage as (...args: unknown[]) => void)(resolvedBase, ...rest)
+    return
+  }
+
+  const themeKey = profile.enabled ? profile.cacheKey : 'raw'
+  const prefix = `${themeKey}|${rawSrc}|`
+  const cacheKey = `${prefix}${dims.pw}x${dims.ph}`
+  const cachedCanvas = getSvgRasterCacheEntry(cacheKey)
+  if (cachedCanvas) {
+    rawCtx.drawImage(cachedCanvas, dx, dy, dw, dh)
+    return
+  }
+
+  if (scheduler) {
+    const svgUri = profile.enabled ? rewriteSvgDataUri(rawSrc, profile) : rawSrc
+    scheduler.schedule({
+      cacheKey,
+      svgUri,
+      fallbackSource: resolvedBase,
+      pw: dims.pw,
+      ph: dims.ph
+    })
+  }
+
+  const fallbackCanvas = findFallbackRasterCanvas(prefix)
+  rawCtx.drawImage(fallbackCanvas ?? resolvedBase, dx, dy, dw, dh)
+}
+
 function resolveThemedImageSource(
   source: CanvasImageSource,
   profile: CanvasThemeProfile,
@@ -638,8 +944,14 @@ interface PaintState {
 export function createThemedCanvasContext(
   rawCtx: CanvasRenderingContext2D,
   getProfile: () => CanvasThemeProfile,
-  onAsyncAssetReady?: () => void
+  onAsyncAssetReady?: () => void,
+  options?: ThemedCanvasContextOptions
 ): CanvasRenderingContext2D {
+  const ownedScheduler =
+    !options?.scheduler && options?.getScale
+      ? createSvgRasterScheduler(onAsyncAssetReady, options.idleDelayMs ?? SVG_RASTER_IDLE_MS)
+      : undefined
+  const activeScheduler = options?.scheduler ?? ownedScheduler
   let state: PaintState = {
     fill: rawCtx.fillStyle ?? '#000000',
     stroke: rawCtx.strokeStyle ?? '#000000',
@@ -782,8 +1094,15 @@ export function createThemedCanvasContext(
       return wrapGradient(rawCtx.createRadialGradient(x0, y0, r0, x1, y1, r1))
     },
     drawImage(image: CanvasImageSource, ...rest: number[]) {
-      const resolved = resolveThemedImageSource(image, getProfile(), onAsyncAssetReady)
-      ;(rawCtx.drawImage as (...args: unknown[]) => void)(resolved, ...rest)
+      drawSvgAwareImage(
+        rawCtx,
+        image,
+        rest,
+        getProfile(),
+        onAsyncAssetReady,
+        options?.getScale,
+        activeScheduler
+      )
     }
   }
 
@@ -951,6 +1270,17 @@ export function paintTrendBlueprintPlaceholder(
   ctx.restore()
 }
 
+function hasVisibleTrendNode(root: TrendNodeLike): boolean {
+  const children = root.children
+  if (!Array.isArray(children) || children.length === 0) return false
+  for (const child of children) {
+    if (child.visible === false) continue
+    if (child.tag === 'Rect' && child.userData?.widget === 'trend') return true
+    if (hasVisibleTrendNode(child)) return true
+  }
+  return false
+}
+
 function paintSceneTrendPlaceholders(
   scene: Scene,
   rawCtx: CanvasRenderingContext2D,
@@ -958,19 +1288,21 @@ function paintSceneTrendPlaceholders(
 ): void {
   if (!profile.enabled) return
   const rootNode = scene as unknown as TrendNodeLike
-  const visit = (node: TrendNodeLike, chain: TrendNodeLike[]) => {
+  if (!hasVisibleTrendNode(rootNode)) return
+  const chainStack: TrendNodeLike[] = []
+  const visit = (node: TrendNodeLike) => {
     if (node.visible === false) return
-    const nextChain = [...chain, node]
+    chainStack.push(node)
     if (node.tag === 'Rect' && node.userData?.widget === 'trend') {
       const w = Number(node.width ?? 0)
       const h = Number(node.height ?? 0)
       if (w >= 24 && h >= 18) {
         rawCtx.save()
         rawCtx.scale(scene.dpr, scene.dpr)
-        if (nextChain[0]?.enableCamera !== false) {
+        if (chainStack[0]?.enableCamera !== false) {
           scene.camera.transformInvert(rawCtx)
         }
-        for (const ancestor of nextChain) {
+        for (const ancestor of chainStack) {
           ancestor.transform?.(rawCtx)
         }
         const rawAccent = typeof node.userData.bindings?.[0]?.activeColor === 'string'
@@ -984,42 +1316,126 @@ function paintSceneTrendPlaceholders(
       }
     }
     if (Array.isArray(node.children)) {
-      for (const child of node.children) visit(child, nextChain)
+      for (const child of node.children) visit(child)
     }
+    chainStack.pop()
   }
   if (Array.isArray(rootNode.children)) {
-    for (const child of rootNode.children) visit(child, [])
+    for (const child of rootNode.children) visit(child)
   }
 }
 
+function createHiDpiPassthroughContext(
+  rawCtx: CanvasRenderingContext2D,
+  getProfile: () => CanvasThemeProfile,
+  onAsyncAssetReady: () => void,
+  getScale: () => { dpr: number; zoom: number },
+  scheduler: SvgRasterScheduler
+): CanvasRenderingContext2D {
+  const boundMethods = new Map<PropertyKey, unknown>()
+  const drawImageOverride = (image: CanvasImageSource, ...rest: number[]) => {
+    drawSvgAwareImage(rawCtx, image, rest, getProfile(), onAsyncAssetReady, getScale, scheduler)
+  }
+  return new Proxy(rawCtx, {
+    get(target, prop) {
+      if (prop === 'drawImage') return drawImageOverride
+      const val = Reflect.get(target, prop, target)
+      if (typeof val === 'function') {
+        let bound = boundMethods.get(prop)
+        if (!bound) {
+          bound = val.bind(target)
+          boundMethods.set(prop, bound)
+        }
+        return bound
+      }
+      return val
+    },
+    set(target, prop, value) {
+      ;(target as unknown as Record<PropertyKey, unknown>)[prop] = value
+      return true
+    }
+  })
+}
+
+let activeThemeAdapters = 0
+
 /**
- * 在不改动 dxCanvas/Scene 源码的前提下，为指定 Scene 挂载非破坏性主题绘制代理。
+ * 在不改动 dxCanvas/Scene 源码的前提下，为指定 Scene 挂载非破坏性主题绘制代理与高清 SVG 分档缓存。
  */
 export function installSceneThemeAdapter(
   scene: Scene,
   getProfile: () => CanvasThemeProfile
 ): () => void {
   if (!scene?.ctx) return () => {}
+  activeThemeAdapters++
   const rawCtx = scene.ctx
-  const themedCtx = createThemedCanvasContext(rawCtx, getProfile, () => scene.render())
+  let frameProfile: CanvasThemeProfile | null = null
+  const readFrameProfile = () => frameProfile ?? getProfile()
+  const readScale = () => ({
+    dpr: Number(scene.dpr) || 1,
+    zoom: Number(scene.camera?.zoom) || 1
+  })
+  const onReady = () => scene.render()
+  const scheduler = createSvgRasterScheduler(onReady, SVG_RASTER_IDLE_MS)
+  const themedCtx = createThemedCanvasContext(rawCtx, readFrameProfile, onReady, {
+    getScale: readScale,
+    scheduler
+  })
+  const passthroughHiDpiCtx = createHiDpiPassthroughContext(
+    rawCtx,
+    readFrameProfile,
+    onReady,
+    readScale,
+    scheduler
+  )
   const rawDrawFrame = scene.drawFrame.bind(scene)
+  let detached = false
+
   scene.drawFrame = () => {
     const profile = getProfile()
-    if (!profile.enabled) {
-      scene.ctx = rawCtx
-      rawDrawFrame()
-      return
-    }
-    scene.ctx = themedCtx
+    frameProfile = profile
+    const dpr = Number(scene.dpr) || 1
+    const zoom = Number(scene.camera?.zoom) || 1
+    const camX = Number(scene.camera?.position?.x) || 0
+    const camY = Number(scene.camera?.position?.y) || 0
+    scheduler.notifyFrameStart(dpr, zoom, camX, camY)
+
     try {
-      rawDrawFrame()
+      if (!profile.enabled) {
+        if (dpr * zoom > SVG_HIDPI_SCALE_THRESHOLD) {
+          scene.ctx = passthroughHiDpiCtx
+          try {
+            rawDrawFrame()
+          } finally {
+            scene.ctx = rawCtx
+          }
+        } else {
+          scene.ctx = rawCtx
+          rawDrawFrame()
+        }
+        return
+      }
+      scene.ctx = themedCtx
+      try {
+        rawDrawFrame()
+      } finally {
+        scene.ctx = rawCtx
+      }
+      paintSceneTrendPlaceholders(scene, rawCtx, profile)
     } finally {
-      scene.ctx = rawCtx
+      frameProfile = null
     }
-    paintSceneTrendPlaceholders(scene, rawCtx, profile)
   }
+
   return () => {
+    if (detached) return
+    detached = true
+    scheduler.dispose()
     scene.ctx = rawCtx
     scene.drawFrame = rawDrawFrame
+    activeThemeAdapters = Math.max(0, activeThemeAdapters - 1)
+    if (activeThemeAdapters === 0) {
+      clearSvgRasterCache()
+    }
   }
 }

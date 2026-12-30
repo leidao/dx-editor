@@ -71,9 +71,20 @@ export class Grid extends Object2D {
       ctx.stroke()
     }
     ctx.fillStyle = this.color
-    for (let x = startX; x < viewportWidth; x += gap) {
-      for (let y = startY; y < viewportHeight; y += gap) {
-        ctx.fillRect(Math.round(x), Math.round(y), 1.3, 1.3)
+    if (typeof ctx.rect === 'function' && typeof ctx.beginPath === 'function' && typeof ctx.fill === 'function') {
+      ctx.beginPath()
+      for (let x = startX; x < viewportWidth; x += gap) {
+        const px = Math.round(x)
+        for (let y = startY; y < viewportHeight; y += gap) {
+          ctx.rect(px, Math.round(y), 1.3, 1.3)
+        }
+      }
+      ctx.fill()
+    } else {
+      for (let x = startX; x < viewportWidth; x += gap) {
+        for (let y = startY; y < viewportHeight; y += gap) {
+          ctx.fillRect(Math.round(x), Math.round(y), 1.3, 1.3)
+        }
       }
     }
     ctx.restore()

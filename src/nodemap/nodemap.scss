@@ -263,6 +263,7 @@
   flex: 1;
   min-height: 0;
   cursor: grab;
+  touch-action: none;
 }
 
 .dx-nm-clear-icon {
