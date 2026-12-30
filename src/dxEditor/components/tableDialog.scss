@@ -70,7 +70,7 @@
       font-variant-numeric: tabular-nums;
 
       &.current {
-        color: var(--dx-accent);
+        color: var(--dx-accent-text);
         background: var(--dx-accent-soft);
       }
 
@@ -86,7 +86,7 @@
         &:hover,
         &:focus-visible {
           background: var(--dx-accent-soft);
-          color: var(--dx-accent);
+          color: var(--dx-accent-text);
         }
       }
     }
@@ -158,6 +158,6 @@
 
   .dx-table-error {
     margin-top: var(--dx-space-2);
-    color: var(--dx-danger);
+    color: var(--dx-danger-text);
   }
 }

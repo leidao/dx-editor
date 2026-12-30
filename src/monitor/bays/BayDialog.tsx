@@ -46,10 +46,10 @@ function BaySchematic({ kind }: { kind: BayKind }) {
   if (kind === 'feeder') {
     return (
       <svg className="dx-bay-schematic" viewBox="0 0 56 52" aria-hidden="true">
-        <line x1="8" y1="8" x2="48" y2="8" stroke="#1767DD" strokeWidth="3.2" strokeLinecap="round" />
-        <g stroke="#1767DD" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <line x1="8" y1="8" x2="48" y2="8" stroke="var(--dx-accent-text)" strokeWidth="3.2" strokeLinecap="round" />
+        <g stroke="var(--dx-accent-text)" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M28 8V16M28 34V46M23 41L28 46L33 41" />
-          <rect x="20" y="16" width="16" height="18" rx="1.5" fill="#FFFFFF" />
+          <rect x="20" y="16" width="16" height="18" rx="1.5" fill="var(--dx-bg-surface)" />
           <path d="M23.5 19.5L32.5 30.5M32.5 19.5L23.5 30.5" />
         </g>
       </svg>
@@ -58,23 +58,23 @@ function BaySchematic({ kind }: { kind: BayKind }) {
   if (kind === 'transformer') {
     return (
       <svg className="dx-bay-schematic" viewBox="0 0 56 52" aria-hidden="true">
-        <line x1="8" y1="45" x2="48" y2="45" stroke="#008879" strokeWidth="3.2" strokeLinecap="round" />
-        <g stroke="#008879" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <line x1="8" y1="45" x2="48" y2="45" stroke="var(--dx-ok)" strokeWidth="3.2" strokeLinecap="round" />
+        <g stroke="var(--dx-ok)" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M28 5V12M23 9L28 4L33 9M28 38V45" />
-          <circle cx="28" cy="20" r="8" fill="#FFFFFF" />
-          <circle cx="28" cy="30" r="8" fill="#FFFFFF" />
+          <circle cx="28" cy="20" r="8" fill="var(--dx-bg-surface)" />
+          <circle cx="28" cy="30" r="8" fill="var(--dx-bg-surface)" />
         </g>
       </svg>
     )
   }
   return (
     <svg className="dx-bay-schematic" viewBox="0 0 56 52" aria-hidden="true">
-      <line x1="4" y1="26" x2="14" y2="26" stroke="#1767DD" strokeWidth="3.2" strokeLinecap="round" />
-      <line x1="42" y1="26" x2="52" y2="26" stroke="#008879" strokeWidth="3.2" strokeLinecap="round" />
-      <g stroke="#B76822" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="4" y1="26" x2="14" y2="26" stroke="var(--dx-accent-text)" strokeWidth="3.2" strokeLinecap="round" />
+      <line x1="42" y1="26" x2="52" y2="26" stroke="var(--dx-ok)" strokeWidth="3.2" strokeLinecap="round" />
+      <g stroke="var(--dx-warn)" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M14 26H17M39 26H42M20 24.5L36.5 15" />
-        <circle cx="18.5" cy="26" r="2.2" fill="#FFFFFF" />
-        <circle cx="37.5" cy="26" r="2.2" fill="#FFFFFF" />
+        <circle cx="18.5" cy="26" r="2.2" fill="var(--dx-bg-surface)" />
+        <circle cx="37.5" cy="26" r="2.2" fill="var(--dx-bg-surface)" />
       </g>
     </svg>
   )

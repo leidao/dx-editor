@@ -1,4 +1,4 @@
-import { test, expect, openEditor, blank, load, download, type Page } from './fixtures'
+import { test, expect, openEditor, openEngineeringMenu, blank, load, download, type Page } from './fixtures'
 
 const btn = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const canvas = (page: Page) => page.locator('#dx_container')
@@ -61,9 +61,9 @@ test('DX-20261222-01 / DX-20261223-02: 平行共线正交连线真实像素分�
   await expect.poll(() => sampleWorldAlpha(page, 255, 210, 0)).toBe(0)
   await expect.poll(() => sampleWorldAlpha(page, 255, 230, 0)).toBe(0)
 
-  // 通过设置菜单打开画布设置，关闭「平行连线分离」开关 -> 还原共线合并回 y=220，并持久化写入 project.routing
+  // 通过工程菜单 → 设置打开画布设置，关闭「平行连线分离」开关 -> 还原共线合并回 y=220，并持久化写入 project.routing
   await expect(page.locator('.dx-status')).toContainText('3 个图形')
-  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await openEngineeringMenu(page, '设置')
   await page.getByRole('menuitem', { name: '画布设置' }).click()
   const laneSwitch = page.getByRole('switch', { name: '平行连线分离' })
   await expect(laneSwitch).toBeChecked()
@@ -75,8 +75,8 @@ test('DX-20261222-01 / DX-20261223-02: 平行共线正交连线真实像素分�
   await expect.poll(() => sampleWorldAlpha(page, 180, 225, 0)).toBe(0)
   expect((await download(page)).project.routing?.separateParallelConnectors).toBe(false)
 
-  // 通过视图菜单重新打开「平行连线分离」-> 再次分离，开关与 project.routing 同步
-  await page.getByRole('button', { name: '视图', exact: true }).click()
+  // 通过工程菜单 → 视图重新打开「平行连线分离」-> 再次分离，开关与 project.routing 同步
+  await openEngineeringMenu(page, '视图')
   await page.getByRole('button', { name: '平行连线分离' }).click()
   await expect(laneSwitch).toBeChecked()
   await expect.poll(() => sampleWorldAlpha(page, 180, 215, 1)).toBeGreaterThan(80)
@@ -137,7 +137,8 @@ test('DX-20261222-01: 拖拽与手柄缩放关联设备时连线实时更新，�
   await load(page, doc)
 
   // 选中设备A，使用方向键移动验证连线端点实时更新与单步撤销
-  await page.getByRole('tab', { name: '图层' }).click()
+  const layerBtn = page.getByRole('button', { name: '图层', exact: true })
+  if ((await layerBtn.getAttribute('aria-pressed')) !== 'true') await layerBtn.click()
   await page.locator('.dx-library-layer-row', { hasText: '设备A' }).click()
   await expect(page.getByRole('textbox', { name: '图形名称' })).toHaveValue('设备A')
 

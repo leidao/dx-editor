@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, expectDrawing, load, openEditor, test } from './fixtures'
+import { expect, expectDrawing, load, openEditor, openEngineeringMenu, test } from './fixtures'
 
 test('?mode=nodemap loads full 2500+ synthetic grid with dual canvas, zero editor bundle leak, dark/light themes, omni-search, and 1-hop X-Ray', async ({ page }) => {
   const loadedScripts: string[] = []
@@ -215,8 +215,8 @@ test('DX Editor「文件 → 打开示例」与「运行预览」及「运行查
   await page.setViewportSize({ width: 1440, height: 900 })
   await openEditor(page)
 
-  // 1. 从 DX 编辑器「文件 → 打开示例」直接载入原生节点地图案例
-  await page.getByRole('button', { name: '文件', exact: true }).click()
+  // 1. 从 DX 编辑器「工程菜单 → 文件 → 打开示例」直接载入原生节点地图案例
+  await openEngineeringMenu(page, '文件')
   await page.getByRole('menuitem', { name: '打开示例' }).click()
   await page.getByRole('menuitem', { name: /长洲主网节点地图/ }).click()
 

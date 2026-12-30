@@ -1,11 +1,11 @@
-import { expect, expectDrawing, openEditor, test } from './fixtures'
+import { expect, expectDrawing, openEditor, openEngineeringMenu, test } from './fixtures'
 
 test('智慧换热站 2D / 2.5D 远程工艺组态：支持编辑器零告警载入、管道/叶轮/波浪液位实时动画、画布直点停泵耦合联动、2D与2.5D同源切换及故障闪烁告警', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await openEditor(page)
 
-  // 1. 从编辑器「文件 → 打开示例」加载长洲智慧换热站案例，验证检查零告警
-  await page.getByRole('button', { name: '文件', exact: true }).click()
+  // 1. 从编辑器「工程菜单 → 文件 → 打开示例」加载长洲智慧换热站案例，验证检查零告警
+  await openEngineeringMenu(page, '文件')
   await page.getByRole('menuitem', { name: '打开示例' }).click()
   await page.getByRole('menuitem', { name: /长洲智慧换热站/ }).click()
 

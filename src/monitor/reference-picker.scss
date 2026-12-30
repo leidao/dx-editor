@@ -78,7 +78,7 @@
     max-width: 30%;
     padding: 1px 6px;
     border-radius: var(--dx-radius-sm);
-    color: var(--dx-accent);
+    color: var(--dx-accent-text);
     background: var(--dx-accent-soft);
     border: 1px solid var(--dx-accent-border);
   }
@@ -86,7 +86,7 @@
   .dx-reference-action {
     margin-left: auto;
     white-space: nowrap;
-    color: var(--dx-accent);
+    color: var(--dx-accent-text);
 
     .anticon {
       font-size: var(--dx-font-sm);

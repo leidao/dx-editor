@@ -17,7 +17,7 @@
 
 .dx-cross-device {
   flex-shrink: 0;
-  color: var(--dx-accent);
+  color: var(--dx-accent-text);
   font-size: var(--dx-font-sm);
 }
 
@@ -34,7 +34,7 @@
 
   code {
     grid-column: 1 / -1;
-    color: var(--dx-accent);
+    color: var(--dx-accent-text);
     font-size: var(--dx-font-sm);
     overflow-wrap: anywhere;
   }

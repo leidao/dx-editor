@@ -32,7 +32,7 @@
       &[aria-pressed='true'] {
         border-color: var(--dx-accent-border);
         background: var(--dx-accent-soft);
-        color: var(--dx-accent);
+        color: var(--dx-accent-text);
       }
     }
   }
@@ -88,7 +88,7 @@
 
   .dx-check-target {
     margin-left: auto;
-    color: var(--dx-accent);
+    color: var(--dx-accent-text);
     white-space: nowrap;
     font-size: var(--dx-font-sm);
 
@@ -116,7 +116,7 @@
     }
 
     &.info {
-      color: var(--dx-accent);
+      color: var(--dx-accent-text);
       background: var(--dx-accent-soft);
       border: 1px solid var(--dx-accent-border);
     }

@@ -1,8 +1,8 @@
-import { test, expect, capture, expectDrawing, openEditor, station, download } from './fixtures'
+import { test, expect, capture, expectDrawing, openEditor, openEngineeringMenu, station, download } from './fixtures'
 
 test('the Donggang example opens from the menu and reports live data with a separate canvas', async ({ page }) => {
   await openEditor(page)
-  await page.getByRole('button', { name: '文件', exact: true }).click()
+  await openEngineeringMenu(page, '文件')
   await page.getByRole('menuitem', { name: '打开示例' }).click()
   await page.getByRole('menuitem', { name: /东港配电室/ }).click()
   await expect(page.locator('.dx-project-title')).toContainText('东港配电室')
@@ -70,7 +70,8 @@ test('read-only mode isolates selection, shortcuts and history through repeated 
   await title.fill('选择保护验收')
   await title.press('Enter')
   await expect(page.locator('.dx-project-title i')).toBeAttached()
-  await page.locator('#dx_container').click({ position: { x: 240, y: 301 } })
+  await page.getByRole('button', { name: '图层', exact: true }).click()
+  await page.locator('.dx-library-layer-row').first().click()
   await expect(page.locator('.dx-status')).toContainText('已选择 1 个')
   for (let i = 0; i < 3; i++) {
     await page.getByRole('button', { name: '运行预览' }).click()

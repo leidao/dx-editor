@@ -18,9 +18,10 @@
   }
 
   .ant-modal-title {
+    font-family: var(--dx-font-serif);
     font-size: var(--dx-font-lg);
     line-height: var(--dx-lh-lg);
-    font-weight: 600;
+    font-weight: 700;
     color: var(--dx-text);
   }
 
@@ -167,7 +168,7 @@
   border: 0;
   padding: 0;
   background: transparent;
-  color: var(--dx-accent);
+  color: var(--dx-accent-text);
   font-size: var(--dx-font-sm);
   cursor: pointer;
 
@@ -253,7 +254,7 @@
   code {
     font-family: var(--dx-font-mono);
     font-size: var(--dx-font-sm);
-    color: var(--dx-accent);
+    color: var(--dx-accent-text);
     overflow-wrap: anywhere;
     word-break: break-word;
   }

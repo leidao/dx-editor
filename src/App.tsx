@@ -38,7 +38,11 @@ import './App.scss'
 
 type PanelRequest = { canvas: boolean; binding?: string; effect?: Binding['effect'] }
 type ManagerRequest = { tab: ManagerTab; entityId?: string; pointId?: string; sourceId?: string }
-type NodeMapOverlayComponent = ComponentType<{ onExit?: () => void; exitLabel?: string }>
+type NodeMapOverlayComponent = ComponentType<{
+  onExit?: () => void
+  exitLabel?: string
+  onSelectMode?: (mode: 'edit' | 'monitor' | 'nodemap' | 'ledger') => void
+}>
 
 const emptyDraftSubscribe = () => () => {}
 const idleDraftSnapshot = () => 'idle' as const
@@ -808,7 +812,7 @@ export default function App() {
       )}
       {nodemapOpen && NodeMapView && (
         <div className="dx-nodemap-overlay" role="dialog" aria-modal="true" aria-label="电网节点地图">
-          <NodeMapView onExit={() => setNodemapOpen(false)} exitLabel="返回编辑" />
+          <NodeMapView onExit={() => setNodemapOpen(false)} exitLabel="返回编辑" onSelectMode={handleSelectMode} />
         </div>
       )}
       {preview && <Preview drawing={preview.drawing} routing={preview.routing} onExit={() => setPreview(undefined)} />}

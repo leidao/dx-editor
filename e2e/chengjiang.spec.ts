@@ -1,4 +1,4 @@
-import { test, expect, capture, station, download, load, type Page } from './fixtures'
+import { test, expect, capture, openEngineeringMenu, station, download, load, type Page } from './fixtures'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const signal = (page: Page, id: string) => page.locator('[data-point-id="' + id + '"]')
@@ -21,7 +21,7 @@ const badgeArea = (page: Page) =>
 
 async function example(page: Page) {
   await station(page)
-  await button(page, '文件').click()
+  await openEngineeringMenu(page, '文件')
   await page.getByRole('menuitem', { name: '打开示例' }).click()
   await page.getByRole('menuitem', { name: /澄江/ }).click()
   await expect(page.locator('.dx-project-title')).toContainText('澄江')
@@ -51,7 +51,8 @@ test('Chengjiang editor exports an actual station, follows a moved transformer a
   expect(doc.project.entities).toHaveLength(29)
   expect(doc.project.points).toHaveLength(91)
   expect(doc.children.filter(item => item.userData.role === 'busbar')).toHaveLength(6)
-  await page.getByRole('tab', { name: '图层' }).click()
+  const layerBtn = page.getByRole('button', { name: '图层', exact: true })
+  if ((await layerBtn.getAttribute('aria-pressed')) !== 'true') await layerBtn.click()
   await page.getByLabel('筛选图层').fill('1 号主变 · 三绕组')
   await page.locator('.dx-library-layer-row', { hasText: '1 号主变 · 三绕组' }).click()
   await page.keyboard.press('ArrowDown')

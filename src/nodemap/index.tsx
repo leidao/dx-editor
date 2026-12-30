@@ -1,7 +1,6 @@
 import {
   AimOutlined,
   ArrowLeftOutlined,
-  BulbOutlined,
   CaretRightOutlined,
   CloseOutlined,
   DownloadOutlined,
@@ -23,7 +22,8 @@ import {
 } from '@ant-design/icons'
 import { App as AntApp } from 'antd'
 import FileSaver from 'file-saver'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
 import { GITHUB_REPO_URL } from '@/monitor/model'
 import { loadGridDatasetFromFile, loadInitialGridDataset } from './dataLoader'
 import { buildSyntheticGridPayload } from './demoData'
@@ -83,11 +83,12 @@ const QUICK_SEARCH_PRESETS = [
 type NodeMapWorkspaceProps = {
   onExit?: () => void
   exitLabel?: string
+  onSelectMode?: (mode: 'edit' | 'monitor' | 'nodemap' | 'ledger') => void
 }
 
 type OverviewTab = 'gas' | 'corridors' | 'topFlow'
 
-export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeMapWorkspaceProps) {
+export default function NodeMapWorkspace({ onExit, exitLabel = '返回', onSelectMode }: NodeMapWorkspaceProps) {
   const { message } = AntApp.useApp()
   const rootRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -102,7 +103,7 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
 
   const [dataset, setDataset] = useState<GridDataset>(() => parseGridDataset(buildSyntheticGridPayload()))
   const [loadingData, setLoadingData] = useState(true)
-  const [theme, setTheme] = useState<NodeMapTheme>('light')
+  const theme: NodeMapTheme = useSyncExternalStore(subscribeWorkbenchTheme, getWorkbenchTheme)
   const [regime, setRegime] = useState<TideRegimeKey>('sp')
   const [motion, setMotion] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
   const [showAll220Flow, setShowAll220Flow] = useState(false)
@@ -137,6 +138,7 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
       onHover: setHover,
       onZoomChange: setZoom
     })
+    board.setTheme(getWorkbenchTheme())
     boardRef.current = board
     // 暴露只读调试/测试句柄供 Playwright 零信任断言检查命中率与粒子状态
     ;(window as unknown as { __dxNodeMapBoard?: NodeMapBoard }).__dxNodeMapBoard = board
@@ -379,6 +381,23 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
     ].filter(Boolean).join(' · ')
   }, [hover, dataset, regime])
 
+  const handleModeSwitch = (mode: 'edit' | 'monitor' | 'nodemap' | 'ledger') => {
+    if (mode === 'nodemap') return
+    if (onSelectMode) {
+      onSelectMode(mode)
+      return
+    }
+    if (mode === 'edit' && onExit) {
+      onExit()
+      return
+    }
+    if (mode === 'monitor') {
+      window.location.assign('./?mode=viewer#nodemap')
+      return
+    }
+    window.location.assign('./')
+  }
+
   const palette = NODE_MAP_THEMES[theme]
 
   return (
@@ -398,16 +417,137 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
         void handleImportFile(e.dataTransfer.files?.[0])
       }}
     >
+      {/* 0. 40px 宋韵一体化顶栏（朱砂方印 + 宋体站名 + 四段模式切换器 + 视图/主题联动） */}
+      <header className="dx-nm-topbar" aria-label="节点地图顶栏">
+        <div className="dx-nm-topbar-left">
+          <span className="dx-nm-seal" aria-hidden="true">
+            <img src={import.meta.env.BASE_URL + 'dx.svg'} alt="" />
+          </span>
+          {onExit && (
+            <button type="button" className="dx-nm-back" onClick={onExit} title={exitLabel}>
+              <ArrowLeftOutlined />
+              <span>{exitLabel}</span>
+            </button>
+          )}
+          <span className="dx-nm-topbar-sep" aria-hidden="true" />
+          <strong className="dx-nm-title" title={dataset.name}>
+            {dataset.name}
+          </strong>
+        </div>
+
+        <nav className="dx-nm-mode-switch" aria-label="工作模式切换">
+          <button type="button" className="dx-nm-mode-btn" aria-pressed={false} onClick={() => handleModeSwitch('edit')}>
+            <span>编辑</span>
+          </button>
+          <button type="button" className="dx-nm-mode-btn" aria-pressed={false} onClick={() => handleModeSwitch('monitor')}>
+            <span>监控</span>
+          </button>
+          <button type="button" className="dx-nm-mode-btn is-active" aria-pressed={true}>
+            <span>节点地图</span>
+          </button>
+          <button type="button" className="dx-nm-mode-btn" aria-pressed={false} onClick={() => handleModeSwitch('ledger')}>
+            <span>数据台账</span>
+          </button>
+        </nav>
+
+        <div className="dx-nm-topbar-right" role="toolbar" aria-label="视图控制">
+          <button
+            type="button"
+            className={'dx-nm-top-btn' + (overviewOpen && !selection ? ' is-active' : '')}
+            title="燃机、大通道与潮流排行总览"
+            onClick={() => {
+              if (selection) boardRef.current?.clearSelection()
+              setOverviewOpen(v => (selection ? true : !v))
+            }}
+          >
+            <OrderedListOutlined />
+            <span className="dx-nm-btn-label">全网榜单</span>
+          </button>
+
+          <div className="dx-nm-zoom-group">
+            <button type="button" title="缩小视图" aria-label="缩小" onClick={() => boardRef.current?.zoomBy(0.78)}>
+              <MinusOutlined />
+            </button>
+            <output aria-label="缩放比例">{Math.round(zoom * 100)}%</output>
+            <button type="button" title="放大视图" aria-label="放大" onClick={() => boardRef.current?.zoomBy(1.28)}>
+              <PlusOutlined />
+            </button>
+            <button type="button" title="回到全网中心视图" aria-label="回到全网全景" onClick={() => boardRef.current?.fitAll(true)}>
+              <AimOutlined />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="dx-nm-top-btn dx-nm-theme-btn"
+            title={theme === 'dark' ? '切换至宣纸青绿白日主题' : '切换至深黛玄墨夜间主题'}
+            aria-label="切换明暗主题"
+            onClick={() => toggleWorkbenchTheme()}
+          >
+            {theme === 'light' ? (
+              <svg className="dx-nm-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            ) : (
+              <svg className="dx-nm-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+            )}
+            <span className="dx-nm-btn-label">{theme === 'light' ? '宣纸' : '玄墨'}</span>
+          </button>
+
+          <a
+            className="dx-nm-top-btn dx-nm-github"
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="前往 GitHub 仓库点 Star"
+            title="前往 GitHub 查看源码并点 Star"
+          >
+            <GithubOutlined aria-hidden />
+            <StarFilled className="dx-nm-star" aria-hidden />
+            <span className="dx-nm-btn-label">Star</span>
+          </a>
+
+          <div ref={moreWrapRef} className="dx-nm-more-wrap">
+            <button type="button" className="dx-nm-top-btn dx-nm-icon-only" aria-label="更多操作" title="导出与工具" onClick={() => setMoreOpen(v => !v)}>
+              <EllipsisOutlined />
+            </button>
+            {moreOpen && (
+              <div className="dx-nm-more-menu" role="menu">
+                <button type="button" onClick={handleExportViewportPng}>
+                  <DownloadOutlined />
+                  <span>导出当前视图高清 PNG</span>
+                </button>
+                <button type="button" onClick={handleExportDxSubgraph}>
+                  <ExpandOutlined />
+                  <span>导出拓扑子图为 DX 工程</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    fileInputRef.current?.click()
+                  }}
+                >
+                  <FolderOpenOutlined />
+                  <span>导入本地拓扑 JSON…</span>
+                </button>
+                <button type="button" onClick={() => void toggleFullscreen()}>
+                  {isFullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
+                  <span>{isFullscreen ? '退出全屏' : '全屏显示'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
       <div ref={stageRef} className="dx-nodemap-stage" aria-label="电网节点拓扑交互画布" />
 
-      {/* 1. 左上锚点：返回（可选）+ 多维任意内容搜索 + 图例与图层开关 */}
+      {/* 1. 左上锚点：多维任意内容搜索 + 图例与图层开关 */}
       <div className="dx-nm-topleft">
-        {onExit && (
-          <button type="button" className="dx-nm-back" onClick={onExit} title={exitLabel}>
-            <ArrowLeftOutlined />
-            <span>{exitLabel}</span>
-          </button>
-        )}
 
         <div ref={searchWrapRef} className="dx-nm-search-box">
           <div className="dx-nm-search-bar">
@@ -629,91 +769,6 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
         </div>
       </div>
 
-      {/* 2. 右上锚点：主题、全景居中、缩放、榜单抽屉与更多操作 */}
-      <div className="dx-nm-topright">
-        <div className="dx-nm-tool-cluster" role="toolbar" aria-label="视图控制">
-          <button
-            type="button"
-            title={theme === 'dark' ? '切换为高对比亮色主题' : '切换为深邃调度暗色主题'}
-            aria-label="切换明暗主题"
-            onClick={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))}
-          >
-            <BulbOutlined />
-            <span>{theme === 'dark' ? '亮色' : '暗色'}</span>
-          </button>
-          <span className="dx-nm-sep" />
-          <button type="button" title="缩小视图" aria-label="缩小" onClick={() => boardRef.current?.zoomBy(0.78)}>
-            <MinusOutlined />
-          </button>
-          <output aria-label="缩放比例">{Math.round(zoom * 100)}%</output>
-          <button type="button" title="放大视图" aria-label="放大" onClick={() => boardRef.current?.zoomBy(1.28)}>
-            <PlusOutlined />
-          </button>
-          <button type="button" title="回到全网中心视图" aria-label="回到全网全景" onClick={() => boardRef.current?.fitAll(true)}>
-            <AimOutlined />
-          </button>
-          <span className="dx-nm-sep" />
-          <button
-            type="button"
-            className={overviewOpen && !selection ? 'is-active' : ''}
-            title="燃机、大通道与潮流排行总览"
-            onClick={() => {
-              if (selection) boardRef.current?.clearSelection()
-              setOverviewOpen(v => (selection ? true : !v))
-            }}
-          >
-            <OrderedListOutlined />
-            <span>全网榜单</span>
-          </button>
-
-          <span className="dx-nm-sep" />
-          <a
-            className="dx-nm-github"
-            href={GITHUB_REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="前往 GitHub 仓库点 Star"
-            title="前往 GitHub 查看源码并点 Star"
-          >
-            <GithubOutlined aria-hidden />
-            <StarFilled className="dx-nm-star" aria-hidden />
-            <span>Star</span>
-          </a>
-
-          <div ref={moreWrapRef} className="dx-nm-more-wrap">
-            <button type="button" aria-label="更多操作" title="导出与工具" onClick={() => setMoreOpen(v => !v)}>
-              <EllipsisOutlined />
-            </button>
-            {moreOpen && (
-              <div className="dx-nm-more-menu" role="menu">
-                <button type="button" onClick={handleExportViewportPng}>
-                  <DownloadOutlined />
-                  <span>导出当前视图高清 PNG</span>
-                </button>
-                <button type="button" onClick={handleExportDxSubgraph}>
-                  <ExpandOutlined />
-                  <span>导出拓扑子图为 DX 工程</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    fileInputRef.current?.click()
-                  }}
-                >
-                  <FolderOpenOutlined />
-                  <span>导入本地拓扑 JSON…</span>
-                </button>
-                <button type="button" onClick={() => void toggleFullscreen()}>
-                  {isFullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
-                  <span>{isFullscreen ? '退出全屏' : '全屏显示'}</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
       <input
         ref={fileInputRef}
         type="file"
@@ -785,7 +840,7 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回' }: NodeM
           className="dx-nm-tooltip"
           style={{
             left: Math.min(window.innerWidth - 292, hover.clientX + 14),
-            top: Math.max(14, hover.clientY - 64)
+            top: Math.max(48, hover.clientY - 64)
           }}
         >
           <div className="dx-nm-tt-head">
