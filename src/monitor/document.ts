@@ -387,7 +387,7 @@ function checkGeometry(item: IObject, checked: Set<string>, path: string, collec
 }
 
 function checkMetadata(item: IObject, path: string, collector: DiagnosticCollector) {
-  const keys = ['entityId', 'bindings', 'widget', 'pageLink']
+  const keys = ['entityId', 'bindings', 'widget', 'pageLink', 'topologyRole']
   if (item.tag === 'Line') keys.push('role', 'pathKind', 'connections', '_points', '_movePoints')
   if (item.tag === 'Rect') keys.push('table')
   if (item.tag === 'Img') keys.push('ellipseData', 'portSize', 'junction', 'symbolId')
@@ -415,6 +415,41 @@ function checkMetadata(item: IObject, path: string, collector: DiagnosticCollect
             delete link.focusEntityId
           } else if (!isValidPageId(link.focusEntityId)) {
             collector.add(joinPath(linkPath, 'focusEntityId'), 'INVALID_PAGE_LINK_ENTITY', '跳转聚焦设备 ID 无效')
+          }
+        }
+      }
+    }
+  }
+  if ('topologyRole' in data) {
+    if (data.topologyRole === undefined) {
+      delete data.topologyRole
+    } else {
+      const rolePath = joinPath(userDataPath, 'topologyRole')
+      if (
+        checkFields(data.topologyRole, ['role', 'defaultClosed'], '拓扑角色配置', rolePath, collector) ||
+        isPlainRecord(data.topologyRole)
+      ) {
+        const cfg = { ...(data.topologyRole as IObject) }
+        data.topologyRole = cfg
+        if (
+          typeof cfg.role !== 'string' ||
+          !['source', 'switch', 'passthrough', 'isolate'].includes(cfg.role)
+        ) {
+          collector.add(
+            joinPath(rolePath, 'role'),
+            'INVALID_TOPOLOGY_ROLE',
+            '拓扑角色应为 source、switch、passthrough 或 isolate'
+          )
+        }
+        if ('defaultClosed' in cfg) {
+          if (cfg.defaultClosed === undefined) {
+            delete cfg.defaultClosed
+          } else if (typeof cfg.defaultClosed !== 'boolean') {
+            collector.add(
+              joinPath(rolePath, 'defaultClosed'),
+              'INVALID_TOPOLOGY_DEFAULT_CLOSED',
+              '拓扑开关默认分合态应为布尔值'
+            )
           }
         }
       }

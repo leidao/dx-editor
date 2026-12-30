@@ -21,6 +21,14 @@ export type PageLink = {
   focusEntityId?: string
 }
 
+export type TopologyRoleKind = 'source' | 'switch' | 'passthrough' | 'isolate'
+
+export type TopologyRoleConfig = {
+  role: TopologyRoleKind
+  /** 仅 role === 'switch' 时有意义；缺省按测点或图元默认分合态判定 */
+  defaultClosed?: boolean
+}
+
 export type DrawingPage = {
   id: string          // 满足 validId (/^[\w:.-]{1,128}$/ 且非原型保留字)
   name: string        // 1..40 字，禁控制字符
