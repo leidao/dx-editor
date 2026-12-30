@@ -227,6 +227,22 @@ test('AC1 & AC2: 澄江 110kV 拓扑仿真默认关闭、QF101 分闸失电停�
   const afterReopen100 = await parseEnergizedPair(page)
   expect(afterReopen100.energized).toBe(afterOpen101.energized)
 
+  // 3b) 切到「2.5D 轴测变电站」：自动隐藏拓扑仿真/重置按钮且绝不弹出「未检测到电源起点」横幅；切回「2D 一次接线」无缝恢复
+  const studyBar = run.getByRole('region', { name: '澄江站工况' })
+  await studyBar.getByRole('button', { name: '2.5D 轴测变电站' }).click()
+  await expect(studyBar.getByRole('button', { name: '2.5D 轴测变电站' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(run.getByTestId('topology-sim-toggle')).toHaveCount(0)
+  await expect(run.getByTestId('topology-sim-reset')).toHaveCount(0)
+  await expect(run.getByTestId('topology-no-source-banner')).toHaveCount(0)
+
+  await studyBar.getByRole('button', { name: '2D 一次接线' }).click()
+  await expect(studyBar.getByRole('button', { name: '2D 一次接线' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(run.getByTestId('topology-sim-toggle')).toBeVisible()
+  await expect(run.getByTestId('topology-sim-toggle')).toHaveAttribute('aria-pressed', 'true')
+  await expect(run.getByTestId('topology-sim-reset')).toBeVisible()
+  expect((await parseEnergizedPair(page)).energized).toBe(afterOpen101.energized)
+  await disableBoundsLimitIfActive(run)
+
   // 4) 右侧遥测抽屉手动修改布尔测点 -> 画布拓扑带电状态双向同步重算
   const q100Signal = run.locator('.dx-signal[data-point-id="q100-closed"]')
   await q100Signal.locator('.dx-signal-row').click()
@@ -609,13 +625,71 @@ test('AC5 & AC7: 1280×800 与 390×844 双视口顶栏零重叠零溢出，宣�
   await expect.poll(() => computeContrast(page, '[data-testid="topology-energized-count"]')).toBeGreaterThanOrEqual(4.5)
   await expect.poll(() => computeContrast(page, '[data-testid="topology-sim-reset"]')).toBeGreaterThanOrEqual(4.5)
 
-  // 390×844 移动端窄屏双主题零溢出零重叠
+  // 390×844 移动端窄屏双主题零溢出零重叠，且「拓扑」/「重置」短文案清晰可见（不只留裸图标）
   await page.setViewportSize({ width: 390, height: 844 })
   await assertHeaderGeometry(390)
+  const narrowLabels = await page.evaluate(() => {
+    const simLabel = document.querySelector('.dx-topo-sim-label') as HTMLElement | null
+    const resetLabel = document.querySelector('.dx-topo-reset-label') as HTMLElement | null
+    return {
+      simText: simLabel?.innerText.trim() ?? '',
+      simWidth: simLabel?.getBoundingClientRect().width ?? 0,
+      resetText: resetLabel?.innerText.trim() ?? '',
+      resetWidth: resetLabel?.getBoundingClientRect().width ?? 0
+    }
+  })
+  expect(narrowLabels.simText).toBe('拓扑')
+  expect(narrowLabels.simWidth).toBeGreaterThanOrEqual(20)
+  expect(narrowLabels.resetText).toBe('重置')
+  expect(narrowLabels.resetWidth).toBeGreaterThanOrEqual(20)
   await assertZeroHardClipWithoutEllipsis(page, 'wave4-preview-dark@390x844')
   await run.getByRole('button', { name: '切换亮色主题' }).click()
   await assertHeaderGeometry(390)
   await assertZeroHardClipWithoutEllipsis(page, 'wave4-preview-light@390x844')
+})
+
+test('长洲地理节点地图（2D + 2.5D）隐藏电气拓扑仿真且零误报横幅，澄江 390×844 极小缩放（zoom < 0.35）微标自适应瘦身', async ({
+  page
+}) => {
+  // 1) 澄江 390×844 窄屏全站适配（zoom < 0.35）：开启拓扑仿真 + 拉开 QF101，验证小圆点微标正常绘制且放大 >= 35% 无缝切换胶囊徽标
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openEditor(page)
+  await page.getByRole('button', { name: '运行预览' }).click()
+  const cjRun = page.getByRole('dialog', { name: '运行预览' })
+  await expect(cjRun).toBeVisible()
+  await expectDrawing(page, '.dx-run-canvas canvas')
+
+  const zoomText = await cjRun.getByRole('navigation', { name: '运行视图' }).locator('output').textContent()
+  expect(parseInt(zoomText || '100', 10)).toBeLessThan(35)
+
+  await cjRun.getByTestId('topology-sim-toggle').click()
+  expect((await parseEnergizedPair(page)).total).toBeGreaterThan(70)
+  await expect(cjRun.locator('.dx-topo-sim-label')).toHaveText('拓扑', { useInnerText: true })
+  await cjRun.getByRole('button', { name: '返回编辑' }).click()
+
+  // 2) 从工程菜单载入长洲主网节点地图：进入运行预览验证 2D 与 2.5D 均隐藏拓扑仿真按钮且绝不弹出「未检测到电源起点」横幅
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openEngineeringMenu(page, '文件')
+  await page.getByRole('menuitem', { name: '打开示例' }).click()
+  await page.getByRole('menuitem', { name: /长洲主网节点地图/ }).click()
+  await expect(page.locator('.dx-project-title')).toContainText('长洲主网节点地图')
+
+  await page.getByRole('button', { name: '运行预览', exact: true }).click()
+  const gridRun = page.getByRole('dialog', { name: '运行预览' })
+  await expect(gridRun).toBeVisible()
+  const gridStudy = gridRun.getByRole('region', { name: '长洲电网运行工况' })
+  await expect(gridStudy).toBeVisible()
+  await expectDrawing(page, '.dx-run-canvas canvas')
+
+  await expect(gridRun.getByTestId('topology-sim-toggle')).toHaveCount(0)
+  await expect(gridRun.getByTestId('topology-sim-reset')).toHaveCount(0)
+  await expect(gridRun.getByTestId('topology-no-source-banner')).toHaveCount(0)
+
+  await gridStudy.getByRole('button', { name: '2.5D 立体沙盘' }).click()
+  await expect(gridStudy.getByRole('button', { name: '2.5D 立体沙盘' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(gridRun.getByTestId('topology-sim-toggle')).toHaveCount(0)
+  await expect(gridRun.getByTestId('topology-sim-reset')).toHaveCount(0)
+  await expect(gridRun.getByTestId('topology-no-source-banner')).toHaveCount(0)
 })
 
 const shotsDir = process.env.DX_WAVE4_SHOTS_DIR

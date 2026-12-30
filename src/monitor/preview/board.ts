@@ -257,6 +257,9 @@ export class MonitorBoard extends Scene {
     const presentationNodes = new Set<Object2D>()
     for (const eff of this.effects) {
       presentationNodes.add(eff.node)
+      if (eff.node.uuid) {
+        this.presentationByUuid.set(eff.node.uuid, eff)
+      }
       const eid = eff.node.userData?.entityId
       if (typeof eid === 'string' && eid) {
         const list = this.effectsByEntity.get(eid) ?? []
@@ -2348,20 +2351,24 @@ export class MonitorBoard extends Scene {
 
   /**
    * 屏幕空间开关分合状态微标 HUD（仅拓扑仿真开启且存在电源时绘制）：
-   * - 合闸：宋韵青绿实心微标「合」（白日 #2A6B62 / 夜间 #55B4A6）；
-   * - 分闸：中性灰空心微标「分」（严禁用告警红标正常分闸）。
+   * - zoom < 0.35（极小缩放全景态，如移动端 19% 全站适配）：改绘精致小圆点状态指示（合闸青绿实心圆、分闸中性灰空心环，不挤占密集馈线排）；
+   * - zoom >= 0.35：展示完整「合」（宋韵青绿实心） / 「分」（中性灰空心，严禁用告警红）胶囊徽标。
    */
   private paintTopologySwitchHud(ctx: CanvasRenderingContext2D) {
     if (!this.topologyGraph || !this.topologyResult || !this.topologyResult.hasSources) return
     const zoom = this.camera.zoom
+    const compactDot = zoom < 0.35
+    const minPx = compactDot ? 2.5 : 7
     const { viewportWidth, viewportHeight } = this.viewPort
     const isDark = this.darkSurface
 
     ctx.save()
     ctx.setLineDash([])
-    ctx.font = '700 10px "PingFang SC", "Microsoft YaHei", sans-serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
+    if (!compactDot) {
+      ctx.font = '700 10px "PingFang SC", "Microsoft YaHei", sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+    }
 
     for (const [uuid, isClosed] of this.topologyResult.switchStates) {
       const swNode = this.topologySwitchNodes.get(uuid)
@@ -2371,7 +2378,7 @@ export class MonitorBoard extends Scene {
       const pMin = this.getPageByWorld(b.minX, b.minY)
       const pw = b.width * zoom
       const ph = b.height * zoom
-      if (pw < 7 && ph < 7) continue
+      if (pw < minPx && ph < minPx) continue
       if (
         pMin.x + pw < -20 ||
         pMin.y + ph < -20 ||
@@ -2383,6 +2390,29 @@ export class MonitorBoard extends Scene {
 
       const hasLink = Boolean(this.readValidDirectPageLink(swNode))
       const isHovered = swNode === this.hoveredNode
+
+      if (compactDot) {
+        const r = isHovered ? 3.8 : 2.9
+        const cx = pMin.x + pw - (hasLink ? r * 2.4 : r * 0.4)
+        const cy = pMin.y + r * 0.4
+        ctx.beginPath()
+        ctx.arc(cx, cy, r, 0, Math.PI * 2)
+        if (isClosed) {
+          ctx.fillStyle = isDark ? '#55B4A6' : '#2A6B62'
+          ctx.strokeStyle = isDark ? '#0E1716' : '#FBF9F4'
+          ctx.lineWidth = 1.05
+          ctx.fill()
+          ctx.stroke()
+        } else {
+          ctx.fillStyle = isDark ? 'rgba(21, 36, 35, 0.94)' : 'rgba(251, 249, 244, 0.96)'
+          ctx.strokeStyle = isDark ? '#9EB0AD' : '#6E6A63'
+          ctx.lineWidth = 1.35
+          ctx.fill()
+          ctx.stroke()
+        }
+        continue
+      }
+
       const size = isHovered ? 16 : 15
       const shiftLeft = hasLink ? size + 2 : 0
       const bx = Math.round(pMin.x + pw - size * 0.52 - shiftLeft)

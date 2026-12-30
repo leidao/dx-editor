@@ -216,10 +216,18 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const canvas = useRef<HTMLDivElement>(null)
   const board = useRef<MonitorBoard>()
 
-  // 预建当前页拓扑图（仅在开启仿真或切页时建图 1 次，rAF 循环内 0 调用）
+  const is25DPreview =
+    (gridMap && gridDimension === '25d') ||
+    (study && cjDimension === '25d') ||
+    (heatStation && heatDimension === '25d')
+  // 仅 2D 电气一次图开放电气拓扑带电仿真；地理节点地图与 2.5D 轴测立体沙盘自动隐藏按钮并暂挂拓扑建图
+  const topologySimSupported = !gridMap && !is25DPreview
+  const topologySimActive = topologySimSupported && topologySimEnabled
+
+  // 预建当前页拓扑图（仅在 2D 一次图开启仿真或切页时建图 1 次，2.5D/节点地图与 rAF 循环内 0 调用）
   const topologyGraph = useMemo(
-    () => (topologySimEnabled ? buildTopologyGraph(activeDrawing.children, project) : null),
-    [topologySimEnabled, activeDrawing.children, project]
+    () => (topologySimActive ? buildTopologyGraph(activeDrawing.children, project) : null),
+    [topologySimActive, activeDrawing.children, project]
   )
   const topologyGraphRef = useRef(topologyGraph)
   topologyGraphRef.current = topologyGraph
@@ -244,9 +252,11 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       resolveEffectiveSwitchClosed(sw, currentSamples, currentLocal)
     )
   }, [topologyGraph, topologySwitchSig, runtime])
+  const topologyResultRef = useRef(topologyResult)
+  topologyResultRef.current = topologyResult
 
   const hasManualSwitchOps = useMemo(() => {
-    if (!topologySimEnabled || !topologyGraph) return false
+    if (!topologySimActive || !topologyGraph) return false
     if (Object.keys(switchOverrides).length > 0) return true
     for (const sw of topologyGraph.switches.values()) {
       if (sw.closedPointId && Object.hasOwn(live.overrides, sw.closedPointId)) {
@@ -254,7 +264,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       }
     }
     return false
-  }, [topologySimEnabled, topologyGraph, switchOverrides, live.overrides])
+  }, [topologySimActive, topologyGraph, switchOverrides, live.overrides])
 
   const clearSyncedSwitchPointOverrides = useCallback(
     (includeAllGraphSwitchOverrides: boolean) => {
@@ -380,7 +390,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
 
   useEffect(() => {
     setSwitchPopover(null)
-  }, [currentPageId])
+  }, [currentPageId, topologySimSupported])
 
   useEffect(() => {
     if (!pageMenuOpen) return
@@ -727,10 +737,6 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     }
   }, [runtime, heatStation])
 
-  const is25DPreview =
-    (gridMap && gridDimension === '25d') ||
-    (study && cjDimension === '25d') ||
-    (heatStation && heatDimension === '25d')
   const boardThemeProfile = useMemo(
     () => resolveCanvasThemeProfile(project.background, theme, followCanvasTheme && !gridMap && !is25DPreview),
     [project.background, theme, followCanvasTheme, gridMap, is25DPreview]
@@ -757,7 +763,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     viewport.setCanvasThemeProfile(boardThemeProfileRef.current)
     board.current = viewport
     viewport.update(runtime.getSnapshot(), motionRef.current, rateRef.current)
-    viewport.setTopologySimulation(topologyGraphRef.current, topologyResult)
+    viewport.setTopologySimulation(topologyGraphRef.current, topologyResultRef.current)
     const pending = pendingPostMountRef.current
     if (pending) {
       pendingPostMountRef.current = null
@@ -788,7 +794,6 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       viewport.destroy()
       board.current = undefined
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeDrawing, runtime, select, handleZoomChanged, sessionRouting, handleBoardHover, handleCanvasControlAction, handleDrilldown, handleTopologySwitchClick, dismissSwitchPopover, gridMap, setSide])
 
   useLayoutEffect(() => {
@@ -998,31 +1003,35 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       </div>
 
       <div className="dx-run-header-end">
-        <button
-          type="button"
-          className={`dx-topo-sim-btn${topologySimEnabled ? ' is-active' : ''}`}
-          data-testid="topology-sim-toggle"
-          aria-pressed={topologySimEnabled}
-          aria-label="拓扑仿真"
-          title={
-            topologySimEnabled
-              ? '拓扑带电仿真已开启（手操仿真中·不改原图，点击退出仿真恢复原图）'
-              : '开启拓扑带电推导与手操倒闸仿真（纯内存推演，不改原工程）'
-          }
-          onClick={handleToggleTopologySim}
-        >
-          <svg className="dx-run-svg-ico dx-topo-bolt-ico" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
-          </svg>
-          <span className="dx-topo-sim-label">拓扑仿真</span>
-          {topologySimEnabled && topologyResult?.hasSources && (
-            <span className="dx-topo-sim-count" data-testid="topology-energized-count">
-              <span className="dx-topo-count-prefix">带电 </span>
-              {topologyResult.energizedCount}/{topologyResult.totalConductiveCount}
+        {topologySimSupported && (
+          <button
+            type="button"
+            className={`dx-topo-sim-btn${topologySimActive ? ' is-active' : ''}`}
+            data-testid="topology-sim-toggle"
+            aria-pressed={topologySimActive}
+            aria-label="拓扑仿真"
+            title={
+              topologySimActive
+                ? '拓扑带电仿真已开启（手操仿真中·不改原图，点击退出仿真恢复原图）'
+                : '开启拓扑带电推导与手操倒闸仿真（纯内存推演，不改原工程）'
+            }
+            onClick={handleToggleTopologySim}
+          >
+            <svg className="dx-run-svg-ico dx-topo-bolt-ico" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+            </svg>
+            <span className="dx-topo-sim-label">
+              拓扑<span className="dx-topo-label-tail">仿真</span>
             </span>
-          )}
-        </button>
-        {topologySimEnabled && hasManualSwitchOps && (
+            {topologySimActive && topologyResult?.hasSources && (
+              <span className="dx-topo-sim-count" data-testid="topology-energized-count">
+                <span className="dx-topo-count-prefix">带电 </span>
+                {topologyResult.energizedCount}/{topologyResult.totalConductiveCount}
+              </span>
+            )}
+          </button>
+        )}
+        {topologySimActive && hasManualSwitchOps && (
           <button
             type="button"
             className="dx-topo-reset-btn"
@@ -1033,7 +1042,9 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           >
             <ReloadOutlined aria-hidden />
             <span className="dx-topo-reset-hint">手操仿真中·</span>
-            <span className="dx-topo-reset-label">重置开关</span>
+            <span className="dx-topo-reset-label">
+              重置<span className="dx-topo-label-tail">开关</span>
+            </span>
           </button>
         )}
         <button
@@ -1251,7 +1262,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
               )}
             </div>
           )}
-          {topologySimEnabled && topologyResult && !topologyResult.hasSources && (
+          {topologySimActive && topologyResult && !topologyResult.hasSources && (
             <div
               className="dx-topo-empty-banner"
               role="status"
@@ -1331,7 +1342,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             </div>
           )
         })()}
-        {topologySimEnabled && switchPopover && (() => {
+        {topologySimActive && switchPopover && (() => {
           const popClosed = topologyResult?.switchStates.get(switchPopover.uuid) ?? true
           const targetPage = pageById.get(switchPopover.pageLink.targetPageId)
           const popW = 248

@@ -1669,8 +1669,7 @@
 }
 
 @media (max-width: 680px) {
-  .dx-run-header .dx-topo-sim-label,
-  .dx-run-header .dx-topo-reset-label {
+  .dx-run-header .dx-topo-label-tail {
     display: none;
   }
 }
@@ -1692,7 +1691,6 @@
 
     .dx-topo-sim-count {
       padding: 0 4px;
-      font-size: 10.5px;
     }
   }
 
@@ -1711,6 +1709,26 @@
 
   .dx-run-title {
     font-size: var(--dx-font-md);
+  }
+}
+
+@media (max-width: 460px) {
+  .dx-run-header {
+    padding: 0 5px;
+    gap: 4px;
+
+    button {
+      padding: 0 5px;
+      gap: 2px;
+    }
+
+    a.dx-run-github {
+      display: none;
+    }
+  }
+
+  .dx-run-header-end {
+    gap: 2px;
   }
 }
 
