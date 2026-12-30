@@ -35,6 +35,7 @@ type Props = {
   live: RuntimeSnapshot
   dimension?: '2d' | '25d'
   onDimensionChange?: (next: '2d' | '25d') => void
+  onModeChange?: (next: Mode) => void
   showArea: (entities: string[], panel?: string) => void
   onFocus: (pointId: string, follow?: boolean) => void
 }
@@ -45,6 +46,7 @@ export default function StudyBar({
   live,
   dimension = '2d',
   onDimensionChange,
+  onModeChange,
   showArea,
   onFocus
 }: Props) {
@@ -59,6 +61,7 @@ export default function StudyBar({
     const next = modes.find(item => item.id === id)
     if (!next || mode === id) return
     setMode(next.id)
+    onModeChange?.(next.id)
     runtime.setSimulation(sampler(next.id))
     if (current.focus !== next.focus) onFocus(next.focus, true)
   }

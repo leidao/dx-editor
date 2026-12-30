@@ -464,6 +464,9 @@ export class Presentation {
   animated = false
   private dimAlpha = 1
   private flowSuppressed = false
+  private topologyDeEnergized = false
+  private topologyTint?: string
+  private topologyAlpha = 1
 
   constructor(readonly node: Object2D, points: Map<string, Point>) {
     this.drawBase = node.drawShape.bind(node)
@@ -611,9 +614,18 @@ export class Presentation {
       const reason = (multiple ? secondary.point.name + ' ' : '') + QUALITY_TEXT[secondary.quality]
       this.badge = this.badge ? this.badge + ' · ' + reason : reason
     }
+    this.applyNodeStyle()
+  }
+
+  private applyNodeStyle() {
+    const { node, effects: { value, bar } } = this
+    const widget = node.userData.widget
+    const isTrend = node instanceof Rect && widget === 'trend' && !!value
+    const isBar = node instanceof Rect && !!bar
     const style = { ...this.baseStyle }
-    if (this.tint && !isTrend && !isBar && !(node instanceof Img) && node.tag !== 'Group') {
-      style[this.tintKey] = this.tint
+    const activeTint = this.topologyTint ?? this.tint
+    if (activeTint && !isTrend && !isBar && !(node instanceof Img) && node.tag !== 'Group') {
+      style[this.tintKey] = activeTint
     }
     node.style = style
     node._style.setOption(style)
@@ -621,7 +633,7 @@ export class Presentation {
 
   private syncAnimatedFlag() {
     const { flow, blink, rotate, bar } = this.effects
-    const flowRunning = Boolean(flow?.active && !this.flowSuppressed)
+    const flowRunning = Boolean(flow?.active && !this.flowSuppressed && !this.topologyDeEnergized)
     const widget = this.node.userData.widget
     const tankRippling = Boolean(
       bar?.active && bar.quality === 'good' && (widget === 'tank' || widget === 'tankIso')
@@ -641,9 +653,25 @@ export class Presentation {
     this.syncAnimatedFlag()
   }
 
+  setTopologyState(deEnergized: boolean, tintColor?: string, alpha = 1) {
+    const nextAlpha = Math.max(0.05, Math.min(1, alpha))
+    if (
+      this.topologyDeEnergized === deEnergized &&
+      this.topologyTint === tintColor &&
+      this.topologyAlpha === nextAlpha
+    ) {
+      return
+    }
+    this.topologyDeEnergized = deEnergized
+    this.topologyTint = tintColor
+    this.topologyAlpha = nextAlpha
+    this.syncAnimatedFlag()
+    this.applyNodeStyle()
+  }
+
   setBaseStroke(stroke: string) {
     this.baseStyle.strokeStyle = stroke
-    if (!this.tint) {
+    if (!this.tint && !this.topologyTint) {
       const style = { ...this.node.style, strokeStyle: stroke }
       this.node.style = style
       this.node._style.setOption(style)
@@ -696,8 +724,9 @@ export class Presentation {
   private paint(ctx: CanvasRenderingContext2D) {
     const { node, effects, now } = this
     const { blink, flow, bar, value } = effects
-    if (this.dimAlpha < 1) {
-      ctx.globalAlpha *= this.dimAlpha
+    const combinedAlpha = this.dimAlpha * this.topologyAlpha
+    if (combinedAlpha < 1) {
+      ctx.globalAlpha *= combinedAlpha
     }
     if (blink?.active && blink.rule.variant !== 'ripple') {
       const wave = 0.5 + Math.cos(now * Math.PI * 2 * Math.min(1.5, blink.rule.speed)) / 2
@@ -706,11 +735,14 @@ export class Presentation {
       ctx.shadowColor = blink.rule.activeColor
       ctx.shadowBlur = breathe ? 2 + 14 * wave : 7
     }
-    if (node instanceof Img && this.tint) this.image(ctx, node, this.tint)
+    const activeImgTint = this.topologyTint ?? this.tint
+    if (node instanceof Img && activeImgTint) this.image(ctx, node, activeImgTint)
     else if (node instanceof Rect && bar) {
       progress(ctx, node, bar, now, this.tint)
     } else this.drawBase(ctx)
-    if (flow?.active && !this.flowSuppressed && node instanceof Line) paintFlow(ctx, node, flow.rule, now, this.direction)
+    if (flow?.active && !this.flowSuppressed && !this.topologyDeEnergized && node instanceof Line) {
+      paintFlow(ctx, node, flow.rule, now, this.direction)
+    }
     if (value && node instanceof Rect && node.userData.widget === 'trend') {
       const goodQuality = value.quality === 'good'
       trend(

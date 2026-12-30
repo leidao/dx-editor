@@ -9,6 +9,7 @@ import { CONDITIONS, EFFECTS, createBinding, getAllowedConditions, type Binding,
 import { sourceLabels } from './rules'
 import { presetFor } from './motion'
 import PageLinkSection from './PageLinkSection'
+import TopologyRoleSection from './TopologyRoleSection'
 import { assertBindings } from './validation'
 import './bindings.scss'
 
@@ -948,6 +949,9 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
           </>
         )}
       </div>
+
+      {/* 拓扑角色 */}
+      <TopologyRoleSection editor={editor} target={target} project={project} />
 
       {/* 页面跳转（下钻） */}
       <PageLinkSection editor={editor} target={target} project={project} />

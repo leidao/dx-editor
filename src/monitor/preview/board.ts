@@ -1,4 +1,4 @@
-import { Bounds, Box, Group, Img, Line, Rect, Text, Vector2, Object2D, OrbitControler, OrbitEvent, Scene, type FitPadding } from '@/dxCanvas'
+import { Bounds, Box, Group, Img, Line, Rect, Text, Vector2, Object2D, OrbitControler, OrbitEvent, Scene, type FitPadding, type StandStyleType } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
 import {
   MAX_SVG_RASTER_CACHE,
@@ -7,6 +7,7 @@ import {
   computeSvgRasterBucket,
   createSvgRasterScheduler,
   createThemedCanvasContext,
+  getContextColorMapper,
   rewriteSvgDataUri,
   rewriteSvgUriForRasterSize,
   type CanvasThemeProfile,
@@ -16,7 +17,8 @@ import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
 import type { GridLabelLodEntry } from '@/nodemap/dxDrawingCase'
 import type { Grid25DVfxMeta } from '@/nodemap/iso25d'
 import type { Binding, Drawing, PageLink, RuntimeSnapshot } from '../model'
-import { isMultiPageDrawing } from '../pages'
+import { getActiveDrawingPage, getAllDrawingPages, isMultiPageDrawing, readObjectPageLink } from '../pages'
+import type { EnergizationResult, TopologyGraph } from '../topologyEnergize'
 import { paintFlow } from './flow'
 import { applyFrame, Presentation } from './presentation'
 import { drawBadge } from './readout'
@@ -28,10 +30,18 @@ export type MapLocation = {
   kind: string, fallback: boolean
 }
 
+export type HoverTopologySwitchInfo = {
+  uuid: string
+  name: string
+  closed: boolean
+  hasPageLink: boolean
+}
+
 export type HoverPreviewInfo = {
   entityId: string
   pointId?: string
   pageLink?: PageLink
+  topologySwitch?: HoverTopologySwitchInfo
   objectName: string
   kind: string
   clientX: number
@@ -39,6 +49,20 @@ export type HoverPreviewInfo = {
   candidateCount: number
   mapRight?: number
   mapBottom?: number
+}
+
+export type TopologySwitchClickPayload = {
+  uuid: string
+  name: string
+  closed: boolean
+  shiftKey: boolean
+  clientX: number
+  clientY: number
+  anchorLeft: number
+  anchorTop: number
+  anchorRight: number
+  anchorBottom: number
+  pageLink?: PageLink
 }
 
 export type CoLocatedState = {
@@ -119,6 +143,28 @@ export class MonitorBoard extends Scene {
   private latestSamples: RuntimeSnapshot['samples'] = {}
   private lastClickSpot?: { x: number; y: number; cycle: number }
 
+  // 拓扑带电推导仿真与手操倒闸瞬态渲染状态（默认关闭，对原工程 0 侵入）
+  private readonly validPageLinkIds: ReadonlySet<string> | null
+  private readonly currentStagePageId: string
+  private readonly presentationByUuid = new Map<string, Presentation>()
+  private topologySimActive = false
+  private topologyGraph: TopologyGraph | null = null
+  private topologyResult: EnergizationResult | null = null
+  private topologyConductiveNodes = new Map<string, Object2D>()
+  private topologySwitchNodes = new Map<string, Object2D>()
+  private topologySwitchPaintList: Object2D[] = []
+  private staticConductiveBackups = new Map<
+    string,
+    {
+      node: Object2D
+      strokeStyle: StandStyleType['strokeStyle']
+      fillStyle: StandStyleType['fillStyle']
+      globalAlpha: StandStyleType['globalAlpha']
+      rawDrawShape?: (ctx: CanvasRenderingContext2D) => void
+    }
+  >()
+  private staticImgTintTiles = new Map<string, { color: string; bitmap: HTMLCanvasElement }>()
+
   constructor(
     container: HTMLDivElement, drawing: Drawing,
     private selectEntity: (item: PreviewSelection) => void,
@@ -129,11 +175,17 @@ export class MonitorBoard extends Scene {
     private onCoLocated?: (state?: CoLocatedState) => void,
     private onControlAction?: (pointId: string, mode: 'on' | 'off' | 'toggle') => void,
     initialBoundsLimit = true,
-    private onPageLink?: (link: PageLink) => void
+    private onPageLink?: (link: PageLink) => void,
+    private onTopologySwitchClick?: (payload: TopologySwitchClickPayload) => void,
+    private onViewportInteract?: () => void
   ) {
     super({ container })
     this.boundsLimitEnabled = initialBoundsLimit
     this.multiPageStage = isMultiPageDrawing(drawing)
+    this.validPageLinkIds = this.multiPageStage
+      ? new Set(getAllDrawingPages(drawing).map(page => page.id))
+      : null
+    this.currentStagePageId = this.multiPageStage ? getActiveDrawingPage(drawing).id : ''
     this.rawBackground = drawing.project.background
     this.darkSurface = isDarkHex(drawing.project.background)
     this.controls = new OrbitControler(this, { minZoom: 0.04, maxZoom: 16, zoomSpeed: 3 })
@@ -141,6 +193,7 @@ export class MonitorBoard extends Scene {
       if (this.boundsLimitEnabled) this.clampGridCamera()
       this.zoomChanged(this.camera.zoom)
       if (this.gridMode) this.updateLabelLod()
+      this.onViewportInteract?.()
       this.render()
     })
     const points = new Map(drawing.project.points.map(point => [point.id, point]))
@@ -149,6 +202,9 @@ export class MonitorBoard extends Scene {
     this.add(...copy.map(raw => Creator.get(raw.tag).one(raw)))
     this.installSvgRasterCache()
     this.effects = Presentation.install(this, points, routing ?? drawing.project.routing)
+    for (const eff of this.effects) {
+      if (eff.node.uuid) this.presentationByUuid.set(eff.node.uuid, eff)
+    }
     this.targets = new PreviewTargets(this, drawing)
     this.refreshContentBounds()
     const reframe = () => {
@@ -189,6 +245,11 @@ export class MonitorBoard extends Scene {
     this.labelEntries = config.labelEntries
     this.sub220EdgeIds = config.sub220EdgeIds
     this.vfx25d = config.vfx25d
+    this.restoreTopologyVisuals()
+    this.topologyConductiveNodes.clear()
+    this.topologySwitchNodes.clear()
+    this.topologySwitchPaintList = []
+    this.presentationByUuid.clear()
     this.labelNodeByUuid.clear()
     this.effectsByEntity.clear()
     this.staticNodesByEntity.clear()
@@ -485,7 +546,248 @@ export class MonitorBoard extends Scene {
     this.canvasThemeProfile = profile
     const effectiveBg = !this.gridMode && profile?.enabled ? profile.canvasBg : this.rawBackground
     this.darkSurface = isDarkHex(effectiveBg)
+    if (this.topologySimActive) {
+      this.applyTopologyVisuals()
+    }
     this.render()
+  }
+
+  /** 同步拓扑带电推导图与增量 BFS 推演结果（关闭或无电源页自动 100% 还原原图本色） */
+  setTopologySimulation(graph: TopologyGraph | null, result: EnergizationResult | null) {
+    const graphChanged = graph !== this.topologyGraph
+    if (graphChanged) {
+      this.restoreTopologyVisuals()
+      this.topologyConductiveNodes.clear()
+      this.topologySwitchNodes.clear()
+      this.topologySwitchPaintList = []
+      if (graph) {
+        this.traverse(node => {
+          if (node === (this as unknown as Object2D) || !node.uuid) return
+          if (graph.conductiveUuids.has(node.uuid)) {
+            this.topologyConductiveNodes.set(node.uuid, node)
+          }
+          if (graph.switches.has(node.uuid)) {
+            this.topologySwitchNodes.set(node.uuid, node)
+            this.topologySwitchPaintList.push(node)
+          }
+        })
+      }
+    }
+    this.topologyGraph = graph
+    this.topologyResult = result
+    this.topologySimActive = Boolean(graph && result)
+    this.applyTopologyVisuals()
+    this.syncAnimationLoop()
+    this.render()
+  }
+
+  private getTopologyDeEnergizedColor(): string {
+    if (!this.darkSurface) return '#8C8880'
+    const songDarkActive = Boolean(
+      !this.gridMode &&
+      this.canvasThemeProfile?.enabled &&
+      this.canvasThemeProfile.theme === 'dark'
+    )
+    return songDarkActive ? '#5D6B69' : '#566D82'
+  }
+
+  private restoreTopologyVisuals() {
+    for (const eff of this.effects) {
+      eff.setTopologyState(false, undefined, 1)
+    }
+    for (const backup of this.staticConductiveBackups.values()) {
+      const { node, strokeStyle, fillStyle, globalAlpha, rawDrawShape } = backup
+      const restored = { ...node.style, strokeStyle, fillStyle, globalAlpha }
+      node.style = restored
+      node._style.setOption(restored)
+      if (rawDrawShape) {
+        node.drawShape = rawDrawShape
+      }
+    }
+    this.staticConductiveBackups.clear()
+    for (const tile of this.staticImgTintTiles.values()) {
+      tile.bitmap.width = 0
+      tile.bitmap.height = 0
+    }
+    this.staticImgTintTiles.clear()
+  }
+
+  private applyTopologyVisuals() {
+    if (
+      !this.topologySimActive ||
+      !this.topologyGraph ||
+      !this.topologyResult ||
+      !this.topologyResult.hasSources
+    ) {
+      this.restoreTopologyVisuals()
+      return
+    }
+
+    const deColor = this.getTopologyDeEnergizedColor()
+    const { energizedUuids, switchStates } = this.topologyResult
+
+    for (const [uuid, node] of this.topologyConductiveNodes) {
+      const isEnergized = energizedUuids.has(uuid)
+      const isSwitch = switchStates.has(uuid)
+      const isDeEnergized = !isEnergized
+      const targetAlpha = isDeEnergized ? (isSwitch ? 0.88 : 0.58) : 1
+
+      const eff = this.presentationByUuid.get(uuid)
+      if (eff) {
+        eff.setTopologyState(isDeEnergized, isDeEnergized ? deColor : undefined, targetAlpha)
+        continue
+      }
+
+      let backup = this.staticConductiveBackups.get(uuid)
+      if (!backup) {
+        const st = node.style as StandStyleType
+        backup = {
+          node,
+          strokeStyle: st.strokeStyle,
+          fillStyle: st.fillStyle,
+          globalAlpha: st.globalAlpha,
+          rawDrawShape: node instanceof Img ? node.drawShape.bind(node) : undefined
+        }
+        this.staticConductiveBackups.set(uuid, backup)
+      }
+
+      if (!isDeEnergized) {
+        const restored = {
+          ...node.style,
+          strokeStyle: backup.strokeStyle,
+          fillStyle: backup.fillStyle,
+          globalAlpha: backup.globalAlpha
+        }
+        node.style = restored
+        node._style.setOption(restored)
+        if (backup.rawDrawShape) {
+          node.drawShape = backup.rawDrawShape
+        }
+        continue
+      }
+
+      const baseAlpha = typeof backup.globalAlpha === 'number' ? backup.globalAlpha : 1
+      if (node instanceof Img && backup.rawDrawShape) {
+        const rawDraw = backup.rawDrawShape
+        const restoredBase = { ...node.style, globalAlpha: backup.globalAlpha }
+        node.style = restoredBase
+        node._style.setOption(restoredBase)
+        node.drawShape = (ctx: CanvasRenderingContext2D) => {
+          if (!node.loaded) return
+          const effectiveColor = getContextColorMapper(ctx)?.(deColor, 'stroke') ?? deColor
+          const { size, offset } = node
+          const sx = Math.abs(size.x)
+          const sy = Math.abs(size.y)
+          if (sx < 1 || sy < 1 || typeof document === 'undefined') {
+            ctx.save()
+            ctx.globalAlpha *= targetAlpha
+            rawDraw(ctx)
+            ctx.restore()
+            return
+          }
+          let tile = this.staticImgTintTiles.get(uuid)
+          if (!tile || tile.color !== effectiveColor) {
+            const bitmap = tile?.bitmap || document.createElement('canvas')
+            bitmap.width = Math.max(1, Math.min(512, Math.round(sx * 2)))
+            bitmap.height = Math.max(1, Math.min(512, Math.round(sy * 2)))
+            const bctx = bitmap.getContext('2d')
+            if (!bctx) {
+              rawDraw(ctx)
+              return
+            }
+            bctx.clearRect(0, 0, bitmap.width, bitmap.height)
+            bctx.scale(bitmap.width / size.x, bitmap.height / size.y)
+            bctx.translate(-offset.x, -offset.y)
+            rawDraw(bctx)
+            bctx.globalCompositeOperation = 'source-in'
+            bctx.fillStyle = effectiveColor
+            bctx.fillRect(offset.x, offset.y, size.x, size.y)
+            tile = { color: effectiveColor, bitmap }
+            this.staticImgTintTiles.set(uuid, tile)
+          }
+          ctx.save()
+          node.applyStyle(ctx)
+          ctx.globalAlpha *= targetAlpha
+          ctx.drawImage(tile.bitmap, offset.x, offset.y, size.x, size.y)
+          ctx.restore()
+        }
+      } else {
+        const nextAlpha = Number((baseAlpha * targetAlpha).toFixed(3))
+        const hasStroke = node instanceof Line || Boolean(backup.strokeStyle)
+        const dimmedStyle = {
+          ...node.style,
+          ...(hasStroke ? { strokeStyle: deColor } : {}),
+          ...(backup.fillStyle && !(node instanceof Line) ? { fillStyle: deColor } : {}),
+          globalAlpha: nextAlpha
+        }
+        node.style = dimmedStyle
+        node._style.setOption(dimmedStyle)
+      }
+    }
+  }
+
+  private readValidDirectPageLink(node: Object2D): PageLink | undefined {
+    if (!this.multiPageStage || !this.validPageLinkIds) return undefined
+    const sel = this.targets.selection(node)
+    if (sel?.pageLink) return sel.pageLink
+    for (let cur: Object2D | undefined = node; cur && cur !== (this as unknown as Object2D); cur = cur.parent) {
+      const link = readObjectPageLink(cur)
+      if (
+        link &&
+        this.validPageLinkIds.has(link.targetPageId) &&
+        link.targetPageId !== this.currentStagePageId
+      ) {
+        return link
+      }
+    }
+    return undefined
+  }
+
+  private hitTopologySwitchAt(worldPt: Vector2): { node: Object2D; exact: boolean } | undefined {
+    if (!this.topologySimActive || !this.topologySwitchPaintList.length) return undefined
+    const zoom = Math.max(0.04, this.camera.zoom)
+    const pagePt = this.getPageByWorld(worldPt.x, worldPt.y)
+    const marginWorld = 10 / zoom
+
+    let bestMarginHit: { node: Object2D; distPx: number } | undefined
+
+    for (let i = this.topologySwitchPaintList.length - 1; i >= 0; i--) {
+      const swNode = this.topologySwitchPaintList[i]
+      if (!shown(swNode)) continue
+      let hittable = true
+      for (let cur: Object2D | undefined = swNode; cur; cur = cur.parent) {
+        if (!cur.visible || !cur.hittable) {
+          hittable = false
+          break
+        }
+      }
+      if (!hittable) continue
+
+      const b = swNode.bounds
+      if (
+        worldPt.x < b.minX - marginWorld ||
+        worldPt.x > b.maxX + marginWorld ||
+        worldPt.y < b.minY - marginWorld ||
+        worldPt.y > b.maxY + marginWorld
+      ) {
+        continue
+      }
+
+      if (swNode.isPointInBounds(worldPt) && swNode.isPointInGraph(worldPt)) {
+        return { node: swNode, exact: true }
+      }
+
+      const pMin = this.getPageByWorld(b.minX, b.minY)
+      const pMax = this.getPageByWorld(b.maxX, b.maxY)
+      const dx = Math.max(0, pMin.x - pagePt.x, pagePt.x - pMax.x)
+      const dy = Math.max(0, pMin.y - pagePt.y, pagePt.y - pMax.y)
+      const distPx = Math.hypot(dx, dy)
+      if (distPx <= 7.5 && (!bestMarginHit || distPx < bestMarginHit.distPx)) {
+        bestMarginHit = { node: swNode, distPx }
+      }
+    }
+
+    return bestMarginHit ? { node: bestMarginHit.node, exact: false } : undefined
   }
 
   /** 动态开启或关闭运行预览的缩放上下限与平移边界保护（所有案例均可实时切换） */
@@ -1227,7 +1529,16 @@ export class MonitorBoard extends Scene {
   }
 
   private hit(event: PointerEvent, cycleIndex = 0) {
-    return this.targets.hitAt(this.getWorldByClient(event.clientX, event.clientY), this, cycleIndex)
+    const worldPt = this.getWorldByClient(event.clientX, event.clientY)
+    const base = this.targets.hitAt(worldPt, this, cycleIndex)
+    if (!this.topologySimActive) return base
+    const swHit = this.hitTopologySwitchAt(worldPt)
+    if (!swHit) return base
+    if (base.target && this.topologySwitchNodes.has(base.target.uuid)) return base
+    if (!base.target || base.target instanceof Line || swHit.exact) {
+      return { target: swHit.node, candidates: [swHit.node] }
+    }
+    return base
   }
 
   private onWheel = (event: WheelEvent) => {
@@ -1280,13 +1591,25 @@ export class MonitorBoard extends Scene {
     const pending = this.pendingHover
     this.pendingHover = undefined
     if (!pending || this.pointers.size > 0) return
-    const { target, candidates } = this.targets.hitAt(
-      this.getWorldByClient(pending.clientX, pending.clientY),
-      this,
-      0
-    )
+    const worldPt = this.getWorldByClient(pending.clientX, pending.clientY)
+    let { target, candidates } = this.targets.hitAt(worldPt, this, 0)
+    if (this.topologySimActive) {
+      const swHit = this.hitTopologySwitchAt(worldPt)
+      if (
+        swHit &&
+        !(target && this.topologySwitchNodes.has(target.uuid)) &&
+        (!target || target instanceof Line || swHit.exact)
+      ) {
+        target = swHit.node
+        candidates = [swHit.node]
+      }
+    }
     this.container.style.cursor = target ? 'pointer' : 'grab'
     const sel = target ? this.targets.selection(target) : undefined
+    const swMeta =
+      this.topologySimActive && target && this.topologyGraph
+        ? this.topologyGraph.switches.get(target.uuid)
+        : undefined
     const nextHoverId = sel?.entityId ?? ''
     if (nextHoverId !== this.hoveredEntityId || target !== this.hoveredNode) {
       this.hoveredEntityId = nextHoverId
@@ -1300,12 +1623,22 @@ export class MonitorBoard extends Scene {
       this.flushRender()
     }
     if (this.onHover) {
-      if (target && (sel?.entityId || sel?.pageLink)) {
+      const effectivePageLink = target ? (sel?.pageLink ?? this.readValidDirectPageLink(target)) : undefined
+      const topologySwitch: HoverTopologySwitchInfo | undefined = swMeta
+        ? {
+            uuid: swMeta.uuid,
+            name: swMeta.name,
+            closed: this.topologyResult?.switchStates.get(swMeta.uuid) ?? swMeta.defaultClosed,
+            hasPageLink: Boolean(effectivePageLink)
+          }
+        : undefined
+      if (target && (sel?.entityId || effectivePageLink || topologySwitch)) {
         const rect = this.container.getBoundingClientRect()
         this.onHover({
-          entityId: sel.entityId,
-          pointId: sel.pointId,
-          pageLink: sel.pageLink,
+          entityId: sel?.entityId ?? '',
+          pointId: sel?.pointId,
+          pageLink: effectivePageLink,
+          topologySwitch,
           objectName: target.name || kindOf(target),
           kind: kindOf(target),
           clientX: pending.clientX,
@@ -1399,6 +1732,43 @@ export class MonitorBoard extends Scene {
       this.setLocation(undefined)
 
       if (this.pointed) {
+        const swMeta =
+          this.topologySimActive && this.topologyGraph
+            ? this.topologyGraph.switches.get(this.pointed.uuid)
+            : undefined
+        if (swMeta && this.onTopologySwitchClick) {
+          const sel = this.targets.selection(this.pointed)
+          const effectiveLink = sel?.pageLink ?? this.readValidDirectPageLink(this.pointed)
+          const closed =
+            this.topologyResult?.switchStates.get(swMeta.uuid) ?? swMeta.defaultClosed
+          const containerRect = this.container.getBoundingClientRect()
+          const b = visibleBounds(this.pointed)
+          const pMin = b ? this.getPageByWorld(b.minX, b.minY) : { x: event.clientX - containerRect.left, y: event.clientY - containerRect.top }
+          const pMax = b ? this.getPageByWorld(b.maxX, b.maxY) : pMin
+          this.onTopologySwitchClick({
+            uuid: swMeta.uuid,
+            name: swMeta.name,
+            closed,
+            shiftKey: event.shiftKey,
+            clientX: event.clientX,
+            clientY: event.clientY,
+            anchorLeft: containerRect.left + Math.min(pMin.x, pMax.x),
+            anchorTop: containerRect.top + Math.min(pMin.y, pMax.y),
+            anchorRight: containerRect.left + Math.max(pMin.x, pMax.x),
+            anchorBottom: containerRect.top + Math.max(pMin.y, pMax.y),
+            pageLink: effectiveLink
+          })
+          if (sel?.entityId) {
+            this.selectEntity(sel)
+          }
+          this.onCoLocated?.(undefined)
+          this.startPulse(900)
+          this.render()
+          this.cancelPan()
+          return
+        }
+
+        this.onViewportInteract?.()
         const w = this.pointed.userData?.widget
         const sel = this.targets.selection(this.pointed)!
         const isSwitchControl =
@@ -1439,6 +1809,7 @@ export class MonitorBoard extends Scene {
         }
         this.startPulse(1100)
       } else {
+        this.onViewportInteract?.()
         this.onCoLocated?.(undefined)
         if (this.gridMode) {
           this.selectEntity({ entityId: '' })
@@ -1968,7 +2339,82 @@ export class MonitorBoard extends Scene {
       ctx.restore()
       return
     }
+    if (this.topologySimActive) {
+      this.paintTopologySwitchHud(ctx)
+    }
     this.paintMonitorHighlight(ctx)
+    ctx.restore()
+  }
+
+  /**
+   * 屏幕空间开关分合状态微标 HUD（仅拓扑仿真开启且存在电源时绘制）：
+   * - 合闸：宋韵青绿实心微标「合」（白日 #2A6B62 / 夜间 #55B4A6）；
+   * - 分闸：中性灰空心微标「分」（严禁用告警红标正常分闸）。
+   */
+  private paintTopologySwitchHud(ctx: CanvasRenderingContext2D) {
+    if (!this.topologyGraph || !this.topologyResult || !this.topologyResult.hasSources) return
+    const zoom = this.camera.zoom
+    const { viewportWidth, viewportHeight } = this.viewPort
+    const isDark = this.darkSurface
+
+    ctx.save()
+    ctx.setLineDash([])
+    ctx.font = '700 10px "PingFang SC", "Microsoft YaHei", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+
+    for (const [uuid, isClosed] of this.topologyResult.switchStates) {
+      const swNode = this.topologySwitchNodes.get(uuid)
+      if (!swNode || !shown(swNode)) continue
+      const b = visibleBounds(swNode)
+      if (!b) continue
+      const pMin = this.getPageByWorld(b.minX, b.minY)
+      const pw = b.width * zoom
+      const ph = b.height * zoom
+      if (pw < 7 && ph < 7) continue
+      if (
+        pMin.x + pw < -20 ||
+        pMin.y + ph < -20 ||
+        pMin.x > viewportWidth + 20 ||
+        pMin.y > viewportHeight + 20
+      ) {
+        continue
+      }
+
+      const hasLink = Boolean(this.readValidDirectPageLink(swNode))
+      const isHovered = swNode === this.hoveredNode
+      const size = isHovered ? 16 : 15
+      const shiftLeft = hasLink ? size + 2 : 0
+      const bx = Math.round(pMin.x + pw - size * 0.52 - shiftLeft)
+      const by = Math.round(pMin.y - size * 0.38)
+
+      if (isClosed) {
+        // 实心宋韵青绿「合」微标（双主题文本对比度均 >= 6.1:1）
+        ctx.fillStyle = isDark ? '#55B4A6' : '#2A6B62'
+        ctx.strokeStyle = isDark ? '#0E1716' : '#FBF9F4'
+        ctx.lineWidth = 1.25
+        ctx.beginPath()
+        ctx.roundRect(bx, by, size, size, 4)
+        ctx.fill()
+        ctx.stroke()
+
+        ctx.fillStyle = isDark ? '#0C1917' : '#FBF9F4'
+        ctx.fillText('合', bx + size / 2, by + size / 2 + 0.5)
+      } else {
+        // 中性灰空心「分」微标（严禁用告警红）
+        ctx.fillStyle = isDark ? 'rgba(21, 36, 35, 0.94)' : 'rgba(251, 249, 244, 0.96)'
+        ctx.strokeStyle = isDark ? '#8E9E9B' : '#6E6A63'
+        ctx.lineWidth = 1.3
+        ctx.beginPath()
+        ctx.roundRect(bx, by, size, size, 4)
+        ctx.fill()
+        ctx.stroke()
+
+        ctx.fillStyle = isDark ? '#D5DFDD' : '#43403B'
+        ctx.fillText('分', bx + size / 2, by + size / 2 + 0.5)
+      }
+    }
+
     ctx.restore()
   }
 
@@ -2711,6 +3157,11 @@ export class MonitorBoard extends Scene {
     this.pointed = undefined
     this.hoveredNode = undefined
     this.hoveredNode = undefined
+    this.restoreTopologyVisuals()
+    this.topologyConductiveNodes.clear()
+    this.topologySwitchNodes.clear()
+    this.topologySwitchPaintList = []
+    this.presentationByUuid.clear()
     this.labelNodeByUuid.clear()
     this.effectsByEntity.clear()
     this.staticNodesByEntity.clear()
