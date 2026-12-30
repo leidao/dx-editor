@@ -584,7 +584,7 @@ export function distributeSelectedPorts(
   ports: readonly CustomSymbolPort[],
   selectedIndices: readonly number[],
   axis: 'horizontal' | 'vertical',
-  _baseSize: readonly [number, number]
+  baseSize: readonly [number, number]
 ): CustomSymbolPort[] {
   const cloned = ports.map(p => ({ ...p, rx: clamp01(p.rx), ry: clamp01(p.ry) }))
   const uniqueIndices = Array.from(
@@ -598,16 +598,38 @@ export function distributeSelectedPorts(
     return cloned
   }
 
+  const [bw, bh] = safeBaseSize(baseSize)
+  const edgePx = axis === 'horizontal' ? bw : bh
   const key = axis === 'horizontal' ? 'rx' : 'ry'
   uniqueIndices.sort((a, b) => {
     const diff = cloned[a][key] - cloned[b][key]
     return Math.abs(diff) > 1e-9 ? diff : a - b
   })
 
-  const minVal = clamp01(cloned[uniqueIndices[0]][key])
-  const maxVal = clamp01(cloned[uniqueIndices[uniqueIndices.length - 1]][key])
+  let minVal = clamp01(cloned[uniqueIndices[0]][key])
+  let maxVal = clamp01(cloned[uniqueIndices[uniqueIndices.length - 1]][key])
   const count = uniqueIndices.length
-  const span = maxVal - minVal
+  let span = maxVal - minVal
+
+  if (span < 1e-6) {
+    const minBound = 0.08
+    const maxBound = 0.92
+    const center = (minVal + maxVal) / 2
+    const safeStep = Math.max(0.08, MIN_PORT_DISTANCE_PX / Math.max(1, edgePx))
+    const desiredSpan = Math.min(maxBound - minBound, safeStep * (count - 1))
+    let start = center - desiredSpan / 2
+    let end = center + desiredSpan / 2
+    if (start < minBound) {
+      end = Math.min(maxBound, end + (minBound - start))
+      start = minBound
+    } else if (end > maxBound) {
+      start = Math.max(minBound, start - (end - maxBound))
+      end = maxBound
+    }
+    minVal = start
+    maxVal = end
+    span = maxVal - minVal
+  }
 
   for (let i = 0; i < count; i++) {
     const targetIdx = uniqueIndices[i]

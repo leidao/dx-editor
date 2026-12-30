@@ -184,9 +184,119 @@ test('DX-ROADMAP-01 v2 AC1~AC5: 顶置王牌入口(>=12px)、双主题对比度�
   await page.mouse.move(pBox.x + 2, pBox.y + pBox.height * 0.25)
   await expect(makerModal.getByTestId('symbol-snap-guide')).toContainText('25%')
   await assertContainerWcagContrast(page, '.dx-symbol-maker-modal .ant-modal-content', 'light-maker-template')
-  await maybeShot(page, 'v2-maker-template-light.png')
 
+  // --- M2 + m4 几何实测：端口表 4 列控件 border-box 零重叠且支持完整显示 100 ---
+  const pctFirstInput = makerModal.getByLabel('端口 1 位置百分比')
+  await pctFirstInput.fill('100')
+  await pctFirstInput.blur()
+  await expect(pctFirstInput).toHaveValue('100')
+
+  const row1Geometry = await makerModal.locator('.dx-sym-port-row').first().evaluate(row => {
+    const inputs = row.querySelectorAll('input')
+    const nameRect = inputs[0].getBoundingClientRect()
+    const dirRect = row.querySelector('select')!.getBoundingClientRect()
+    const pctInput = inputs[1]
+    const pctRect = pctInput.getBoundingClientRect()
+    const delRect = row.querySelector('button.dx-sym-port-del')!.getBoundingClientRect()
+    return {
+      nameBoxSizing: getComputedStyle(inputs[0]).boxSizing,
+      pctBoxSizing: getComputedStyle(pctInput).boxSizing,
+      pctScrollFits: pctInput.scrollWidth <= pctInput.clientWidth + 1,
+      gapNameToDir: dirRect.left - nameRect.right,
+      gapDirToPct: pctRect.left - dirRect.right,
+      gapPctToDel: delRect.left - pctRect.right
+    }
+  })
+  expect(row1Geometry.nameBoxSizing).toBe('border-box')
+  expect(row1Geometry.pctBoxSizing).toBe('border-box')
+  expect(row1Geometry.pctScrollFits).toBe(true)
+  expect(row1Geometry.gapNameToDir).toBeGreaterThanOrEqual(4)
+  expect(row1Geometry.gapDirToPct).toBeGreaterThanOrEqual(4)
+  expect(row1Geometry.gapPctToDel).toBeGreaterThanOrEqual(4)
+
+  await pctFirstInput.fill('50')
+  await pctFirstInput.blur()
+  await expect(pctFirstInput).toHaveValue('50')
+
+  await maybeShot(page, 'v2-r2-maker-template-light.png')
+
+  // --- M1 + m3 几何实测：1440×900 / 1280×800 / 1024×800 视口下（含默认态、对称排口、单排排口、粘贴面板）首屏底栏 100% 露出且无双滚动条 ---
+  const browMetrics = await makerModal.locator('.ant-modal-content').evaluate(el => {
+    const cs = getComputedStyle(el)
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--dx-accent)'
+    el.appendChild(probe)
+    const expectedAccent = getComputedStyle(probe).color
+    probe.remove()
+    return {
+      // Blink 1x DPR 下 CSS border-top: 2.5px 会像素对齐为 2px，2x Retina 下为 2.5px
+      borderTopWidth: Number.parseFloat(cs.borderTopWidth),
+      borderTopColor: cs.borderTopColor,
+      expectedAccent
+    }
+  })
+  expect(browMetrics.borderTopWidth).toBeGreaterThanOrEqual(2)
+  expect(browMetrics.borderTopWidth).toBeLessThanOrEqual(3)
+  expect(browMetrics.borderTopColor).toBe(browMetrics.expectedAccent)
+
+  const assertStickyFooterVisible = async (vh: number) => {
+    const metrics = await makerModal.evaluate(modal => {
+      const wrap = modal.closest('.ant-modal-wrap') as HTMLElement | null
+      const bodyEl = modal.querySelector('.ant-modal-body') as HTMLElement
+      const scrollEl = modal.querySelector('.dx-sym-scroll-body') as HTMLElement
+      const footerEl = modal.querySelector('.dx-sym-footer') as HTMLElement
+      const saveRect = modal
+        .querySelector('button[aria-label="保存自定义图元"]')!
+        .getBoundingClientRect()
+      const cancelRect = Array.from(footerEl.querySelectorAll('button'))
+        .find(b => b.textContent?.trim() === '取消')!
+        .getBoundingClientRect()
+      return {
+        wrapNoOuterScroll: wrap ? wrap.scrollHeight <= wrap.clientHeight + 1 : true,
+        bodyOverflow: getComputedStyle(bodyEl).overflowY,
+        scrollOverflow: getComputedStyle(scrollEl).overflowY,
+        footerBorderTop: Number.parseFloat(getComputedStyle(footerEl).borderTopWidth),
+        saveTop: saveRect.top,
+        saveBottom: saveRect.bottom,
+        cancelBottom: cancelRect.bottom
+      }
+    })
+    expect(metrics.wrapNoOuterScroll).toBe(true)
+    expect(metrics.bodyOverflow).toBe('hidden')
+    expect(metrics.scrollOverflow).toBe('auto')
+    expect(metrics.footerBorderTop).toBeGreaterThanOrEqual(1)
+    expect(metrics.saveTop).toBeGreaterThan(0)
+    expect(metrics.saveBottom).toBeLessThanOrEqual(vh)
+    expect(metrics.cancelBottom).toBeLessThanOrEqual(vh)
+  }
+
+  // 1440×900 默认模板态
+  await assertStickyFooterVisible(900)
+
+  // 1280×800 默认模板态 + 实拍截图
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await assertStickyFooterVisible(800)
+  await maybeShot(page, 'v2-r2-maker-1280-light.png')
+
+  // 1280×800 展开单排排口、左右对称排口、粘贴批量建口
+  await makerModal.getByRole('button', { name: '端口布局 单排排口' }).click()
+  await expect(makerModal.getByTestId('layout-params-singleRow')).toBeVisible()
+  await assertStickyFooterVisible(800)
+
+  await makerModal.getByRole('button', { name: '端口布局 左右对称排口' }).click()
+  await expect(makerModal.getByTestId('layout-params-lrSymmetric')).toBeVisible()
   await makerModal.getByTestId('toggle-port-paste').click()
+  await expect(makerModal.getByTestId('port-paste-panel')).toBeVisible()
+  await assertStickyFooterVisible(800)
+
+  // 1024×800 同时展开左右对称排口 + 粘贴批量建口面板
+  await page.setViewportSize({ width: 1024, height: 800 })
+  await assertStickyFooterVisible(800)
+
+  // 恢复 1440×900 与左右双口基线，继续后续批量粘贴与焦点隔离测试
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await makerModal.getByRole('button', { name: '端口布局 左右双口' }).click()
+
   const pasteArea = makerModal.getByTestId('port-paste-textarea')
   await expect(pasteArea).toBeVisible()
   await pasteArea.fill('左: IN1, IN2\n右: OUT1\n未知边: BAD1\n???')
@@ -199,7 +309,7 @@ test('DX-ROADMAP-01 v2 AC1~AC5: 顶置王牌入口(>=12px)、双主题对比度�
   await page.waitForTimeout(160)
   await assertContainerWcagContrast(page, '.dx-symbol-maker-modal .ant-modal-content', 'dark-maker-paste')
   await assertContainerWcagContrast(page, 'section[aria-label="我的图元"]', 'dark-personal-drawer')
-  await maybeShot(page, 'v2-maker-paste-dark.png')
+  await maybeShot(page, 'v2-r2-maker-paste-dark.png')
 
   // 应用批量粘贴：生成 3 个有效端口且 0 NaN
   await makerModal.getByRole('button', { name: '应用批量端口' }).click()
@@ -316,7 +426,7 @@ test('DX-ROADMAP-01 v2 AC1~AC5: 顶置王牌入口(>=12px)、双主题对比度�
   await expect(page.locator('.ant-message')).toContainText('剥离导线与连接点后没有可烘焙的可见矢量图形')
   await expect(makerModal).toHaveCount(0)
 
-  // 2) 选中矩形：右侧检查器顶部与右键菜单第一组均出现「制作自定义图元」
+  // 2) 选中矩形：右侧检查器顶部与右键菜单第一组均出现「制作自定义图元」，且 268px 检查器内单行不折行不截断 (m1)
   await load(page, {
     schemaVersion: 2,
     project: emptyProject('选区成件测试'),
@@ -335,7 +445,20 @@ test('DX-ROADMAP-01 v2 AC1~AC5: 顶置王牌入口(>=12px)、双主题对比度�
   await stage.click({ position: { x: 40, y: 40 } })
   await page.keyboard.press(`${MOD_KEY}+KeyA`)
   await expect(page.locator('.dx-status')).toContainText('已选择 1 个')
-  await expect(page.locator('.dx-property-side').getByRole('button', { name: '制作自定义图元' })).toBeVisible()
+  const inspectorMakeBtn = page.locator('.dx-property-side').getByRole('button', { name: '制作自定义图元' })
+  await expect(inspectorMakeBtn).toBeVisible()
+  const inspectorBtnLayout = await inspectorMakeBtn.evaluate(btn => {
+    const textSpan = btn.querySelector('.dx-make-symbol-text') as HTMLElement
+    const rect = btn.getBoundingClientRect()
+    return {
+      height: rect.height,
+      textClipped: textSpan ? textSpan.scrollWidth > textSpan.clientWidth + 1 : false,
+      btnOverflow: btn.scrollWidth > btn.clientWidth + 1
+    }
+  })
+  expect(inspectorBtnLayout.height).toBeLessThanOrEqual(30)
+  expect(inspectorBtnLayout.textClipped).toBe(false)
+  expect(inspectorBtnLayout.btnOverflow).toBe(false)
   await stage.click({ button: 'right', position: { x: 400, y: 260 } })
   await expect(ctxMenu).toBeVisible()
   await expect(ctxMenu.locator('[role="menuitem"]').first()).toContainText('制作自定义图元')
@@ -365,8 +488,9 @@ test('DX-ROADMAP-01 v2 AC1~AC5: 顶置王牌入口(>=12px)、双主题对比度�
   await expect(makerModal).toHaveCount(0)
 
   await expect(firstLibrarySection.getByTestId('custom-category-group-电力')).toBeVisible()
+  await expect(inspectorMakeBtn).toBeVisible()
   await valveCard.hover()
-  await maybeShot(page, 'v2-drawer-flagship-light.png')
+  await maybeShot(page, 'v2-r2-drawer-flagship-light.png')
 })
 
 test('DX-ROADMAP-01 v2 AC6~AC8: 拖入旋转正交连线、回炉编辑隔离旧实例、离线工程还原、损坏备份一键下载及 v1 图元包兼容', async ({
@@ -447,7 +571,7 @@ test('DX-ROADMAP-01 v2 AC6~AC8: 拖入旋转正交连线、回炉编辑隔离旧
   // 切入夜间深黛玄墨主题实拍自定义图元旋转连线整体画布效果
   await page.getByRole('button', { name: '切换暗色主题' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await maybeShot(page, 'v2-canvas-wired-dark.png')
+  await maybeShot(page, 'v2-r2-canvas-wired-dark.png')
   await page.getByRole('button', { name: '切换亮色主题' }).click()
 
   // 3) 回左侧库点「编辑」，验证自动回填 v2 模板参数 -> 删 1 个端口并改中心标注为 V-02 保存
@@ -482,7 +606,7 @@ test('DX-ROADMAP-01 v2 AC6~AC8: 拖入旋转正交连线、回炉编辑隔离旧
   await expect(page.locator('.dx-status')).toContainText('4 个图形')
   expect((await download(page)).children).toEqual(withNewInstanceDoc.children)
 
-  // 5) AC8: 导入不含 template 字段的 v1 .json 图元包，验证 100% 无损兼容与斜杠名称分组
+  // 5) AC8 + M3 极端四角端口零遮挡几何断言：导入含 (0,0)/(1,0)/(0,1)/(1,1) 四顶点端口的 v1 图元包，悬停实测 N口 徽标与 4 个圆点碰撞面积严格为 0
   const v1Pack = {
     format: 'dx-custom-symbols',
     version: 1,
@@ -501,8 +625,10 @@ test('DX-ROADMAP-01 v2 AC6~AC8: 拖入旋转正交连线、回炉编辑隔离旧
               '</svg>'
           ),
         ports: [
-          { rx: 0.5, ry: 0, name: 'IN', dir: 'up' },
-          { rx: 0.5, ry: 1, name: 'OUT', dir: 'down' }
+          { rx: 0, ry: 0, name: 'TL', dir: 'left' },
+          { rx: 1, ry: 0, name: 'TR', dir: 'right' },
+          { rx: 0, ry: 1, name: 'BL', dir: 'left' },
+          { rx: 1, ry: 1, name: 'BR', dir: 'right' }
         ],
         updatedAt: 1700000000000
       }
@@ -519,6 +645,23 @@ test('DX-ROADMAP-01 v2 AC6~AC8: 拖入旋转正交连线、回炉编辑隔离旧
   await expect(packModal).toHaveCount(0)
   await expect(personalSection.getByTestId('custom-category-group-电力')).toBeVisible()
   await expect(personalSection.getByRole('button', { name: '放置电力/旧版断路器' })).toBeVisible()
+
+  const cornerCard = personalSection.locator('[data-symbol-id="sym-v1-legacy-breaker"]')
+  await cornerCard.hover()
+  await expect(cornerCard.locator('.dx-custom-port-badge')).toContainText('4口')
+  await expect(cornerCard.locator('.dx-custom-xray-dot')).toHaveCount(4)
+  const overlapAreas = await cornerCard.evaluate(card => {
+    const badge = card.querySelector('.dx-custom-port-badge')!.getBoundingClientRect()
+    const dots = Array.from(card.querySelectorAll('.dx-custom-xray-dot')).map(d =>
+      d.getBoundingClientRect()
+    )
+    return dots.map(dot => {
+      const ix = Math.max(0, Math.min(badge.right, dot.right) - Math.max(badge.left, dot.left))
+      const iy = Math.max(0, Math.min(badge.bottom, dot.bottom) - Math.max(badge.top, dot.top))
+      return ix * iy
+    })
+  })
+  expect(overlapAreas).toEqual([0, 0, 0, 0])
 
   // 6) AC6 损坏恢复：注入损坏 localStorage -> 刷新 -> 验证「下载损坏备份 (.json)」真实下载原始损坏内容 + 清除提示
   const corruptText = '{"format":"dx-custom-symbols","version":1,"symbols":[CORRUPT_BACKUP_PAYLOAD'

@@ -111,7 +111,7 @@ function computeFittedThumbSize(baseSize: readonly [number, number]): [number, n
   const bw = Math.max(1, Number.isFinite(baseSize[0]) ? baseSize[0] : 96)
   const bh = Math.max(1, Number.isFinite(baseSize[1]) ? baseSize[1] : 96)
   const maxW = 54
-  const maxH = 36
+  const maxH = 34
   const scale = Math.min(maxW / bw, maxH / bh)
   return [Math.max(14, Math.round(bw * scale)), Math.max(14, Math.round(bh * scale))]
 }
@@ -402,6 +402,15 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
           onDragEnd={() => editor?.endSymbolDrag()}
           onClick={() => editor?.tool.setActiveTool('addPic', { customSymbol: sym })}
         >
+          <span className="dx-custom-port-slot">
+            <span
+              className="dx-custom-port-badge"
+              data-testid={`symbol-port-badge-${sym.id}`}
+              aria-hidden="true"
+            >
+              {portCountText}
+            </span>
+          </span>
           <span className="dx-custom-symbol-preview">
             <span
               className="dx-custom-symbol-canvas"
@@ -428,13 +437,6 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                   />
                 ))}
               </span>
-            </span>
-            <span
-              className="dx-custom-port-badge"
-              data-testid={`symbol-port-badge-${sym.id}`}
-              aria-hidden="true"
-            >
-              {portCountText}
             </span>
           </span>
           <span className="dx-custom-symbol-label" title={sym.name}>

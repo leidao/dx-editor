@@ -605,7 +605,7 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
       maskClosable={false}
       transitionName=""
       maskTransitionName=""
-      className="dx-symbol-maker-modal"
+      className="dx-symbol-maker-modal dx-sym-modal"
       onCancel={requestClose}
     >
       <div
@@ -614,6 +614,7 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
         className="dx-sym-maker"
         onKeyDown={handleMakerKeyDown}
       >
+        <div className="dx-sym-scroll-body">
         {stripNotice && (
           <div className="dx-sym-banner is-info" role="status" data-testid="symbol-strip-notice">
             <span>{stripNotice}</span>
@@ -857,6 +858,7 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
               onWarning={setPortWarning}
             />
           </div>
+        </div>
         </div>
 
         <div className="dx-sym-footer">

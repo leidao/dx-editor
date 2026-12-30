@@ -109,11 +109,10 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
         <Button size="small" icon={<GroupOutlined />} aria-label="组合" onClick={() => groupSelection(editor)}>组合</Button>
       </div>}
       {canBakeSymbol && (
-        <div className="dx-prop-row">
-          <span>自定义模板</span>
-          <Button
-            size="small"
-            icon={<AppstoreAddOutlined />}
+        <div className="dx-prop-make-symbol">
+          <button
+            type="button"
+            className="dx-make-symbol-btn"
             aria-label="制作自定义图元"
             title={`制作自定义图元 (${makeSymbolHint})`}
             onClick={() =>
@@ -123,8 +122,10 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
               )
             }
           >
-            制作自定义图元 ({makeSymbolHint})
-          </Button>
+            <AppstoreAddOutlined className="dx-make-symbol-ico" />
+            <span className="dx-make-symbol-text">制作自定义图元</span>
+            <kbd aria-hidden="true">{makeSymbolHint}</kbd>
+          </button>
         </div>
       )}
       {sameGroup && <div className="dx-prop-row">

@@ -1012,22 +1012,33 @@
   .dx-custom-symbol-tile {
     width: 100%;
     min-width: 0;
-    padding: 6px 4px 5px;
+    padding: 4px 4px 5px;
     border: none;
     background: transparent;
     color: var(--dx-text);
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
     cursor: pointer;
+  }
+
+  .dx-custom-port-slot {
+    width: 100%;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 2px;
+    flex-shrink: 0;
+    pointer-events: none;
   }
 
   .dx-custom-symbol-preview {
     position: relative;
     width: 68px;
     height: 44px;
-    padding: 3px;
+    padding: 5px;
     border-radius: var(--dx-radius-sm);
     background: var(--dx-bg-canvas);
     border: 1px solid var(--dx-border);
@@ -1071,10 +1082,7 @@
   }
 
   .dx-custom-port-badge {
-    position: absolute;
-    top: 1px;
-    right: 1px;
-    padding: 0 4px;
+    padding: 0 5px;
     height: 16px;
     line-height: 16px;
     border-radius: 3px;
@@ -1083,6 +1091,7 @@
     font-size: var(--dx-font-sm);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
     pointer-events: none;
     opacity: 0;
     transition: opacity var(--dx-transition-fast);

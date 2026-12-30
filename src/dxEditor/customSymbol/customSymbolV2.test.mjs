@@ -812,6 +812,28 @@ test('V2-4: portOps 边缘等分磁吸、Alt 内部打点、前缀递增、同�
   assert.equal(distributedV[2].ry, 0.5)
   assert.equal(distributedV[0].ry, 0.8)
 
+  // 重叠坐标（span < 1e-6）均分：围绕原中心按安全间距展开并越界回缩在 [0.08, 0.92] 内
+  const overlapped3 = [
+    { rx: 0.1, ry: 0.5, name: 'O1' },
+    { rx: 0.1, ry: 0.5, name: 'O2' },
+    { rx: 0.1, ry: 0.5, name: 'O3' }
+  ]
+  const spreadH = distributeSelectedPorts(overlapped3, [0, 1, 2], 'horizontal', [100, 100])
+  assert.equal(spreadH.some(p => Number.isNaN(p.rx) || Number.isNaN(p.ry)), false)
+  assert.ok(spreadH.every(p => p.rx >= 0.08 - 1e-6 && p.rx <= 0.92 + 1e-6))
+  assert.ok(spreadH[1].rx - spreadH[0].rx >= 0.08 - 1e-6)
+  assert.ok(spreadH[2].rx - spreadH[1].rx >= 0.08 - 1e-6)
+
+  const centeredOverlap = [
+    { rx: 0.5, ry: 0.5, name: 'C1' },
+    { rx: 0.5, ry: 0.5, name: 'C2' },
+    { rx: 0.5, ry: 0.5, name: 'C3' }
+  ]
+  const spreadCentered = distributeSelectedPorts(centeredOverlap, [0, 1, 2], 'horizontal', [100, 100])
+  assert.ok(Math.abs(spreadCentered[0].rx - 0.42) < 1e-6)
+  assert.ok(Math.abs(spreadCentered[1].rx - 0.5) < 1e-6)
+  assert.ok(Math.abs(spreadCentered[2].rx - 0.58) < 1e-6)
+
   // 5) 方向键步进微调（1px / 5px）与 [0..1] 边界钳制
   const nudged1 = nudgeSelectedPorts(
     [

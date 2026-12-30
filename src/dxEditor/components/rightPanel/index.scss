@@ -332,6 +332,60 @@
     max-width: 100%;
   }
 
+  .dx-prop-make-symbol {
+    margin-top: var(--dx-space-2);
+  }
+
+  .dx-make-symbol-btn {
+    width: 100%;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: var(--dx-radius-md);
+    border: 1px solid var(--dx-accent-border);
+    background: var(--dx-bg-surface);
+    color: var(--dx-accent-text);
+    font-size: var(--dx-font-sm);
+    font-weight: 600;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    cursor: pointer;
+
+    .dx-make-symbol-ico {
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+
+    .dx-make-symbol-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    kbd {
+      margin-left: auto;
+      padding: 0 5px;
+      height: 18px;
+      line-height: 16px;
+      border-radius: 3px;
+      border: 1px solid var(--dx-border-strong);
+      background: var(--dx-bg-control);
+      color: var(--dx-text-2);
+      font-family: var(--dx-font-mono);
+      font-size: var(--dx-font-sm);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    &:hover {
+      background: var(--dx-accent-soft);
+      border-color: var(--dx-accent);
+    }
+  }
+
   /* 2x2 等宽数字几何步进器矩阵（X/Y、宽度/高度、旋转° + 保持宽高比） */
   .dx-geometry-fields {
     display: grid;
