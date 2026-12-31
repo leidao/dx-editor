@@ -251,9 +251,13 @@
     min-height: var(--dx-control-sm);
     white-space: nowrap;
 
-    > select,
+    > .ant-select,
     > input {
       flex: 1;
+      min-width: 0;
+    }
+
+    > input {
       height: var(--dx-control-sm);
     }
 

@@ -199,7 +199,7 @@ test('DX-ROADMAP-01 AC1~AC4 & AC7: 选区准入剥离、可视化打端口防重
 
   // 点击左边缘内侧 3px 处 -> 自动吸附 rx=0, dir='left'
   await previewBox.click({ position: { x: 3, y: midY } })
-  await expect(makerModal.getByLabel('端口 1 方向')).toHaveValue('left')
+  await expect(makerModal.locator('.dx-sym-port-row').nth(0).locator('.dx-sym-dir-select')).toHaveAttribute('data-value', 'left')
   await expect(makerModal.getByLabel('端口 1 位置百分比')).toHaveValue('50')
 
   // 在距端口 1 小于 6px 处（偏移 8px 避开 20x20 端口按钮本身但 baseSize 距离 < 6px）点击 -> 拦截重合提示，端口总数仍为 1
@@ -210,7 +210,7 @@ test('DX-ROADMAP-01 AC1~AC4 & AC7: 选区准入剥离、可视化打端口防重
   // 点击右边缘内侧 3px 处 -> 自动吸附 rx=1, dir='right'
   await previewBox.click({ position: { x: Math.round(boxRect.width - 3), y: midY } })
   await expect(makerModal.locator('.dx-sym-port-row')).toHaveCount(2)
-  await expect(makerModal.getByLabel('端口 2 方向')).toHaveValue('right')
+  await expect(makerModal.locator('.dx-sym-port-row').nth(1).locator('.dx-sym-dir-select')).toHaveAttribute('data-value', 'right')
   await expect(makerModal.getByLabel('端口 2 位置百分比')).toHaveValue('50')
 
   // 改名为 IN / OUT，设置图元名称与关键词

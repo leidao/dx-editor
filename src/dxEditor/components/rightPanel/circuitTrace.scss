@@ -19,7 +19,6 @@
     color: inherit;
   }
 
-  select,
   input,
   > header button {
     font: inherit;
@@ -33,8 +32,13 @@
     transition: background-color var(--dx-transition-fast), border-color var(--dx-transition-fast), color var(--dx-transition-fast);
   }
 
-  select {
-    min-width: 86px;
+  .dx-trace-port-select {
+    min-width: 88px;
+
+    .ant-select-selector {
+      border-color: var(--dx-border-strong) !important;
+      background: var(--dx-bg-surface) !important;
+    }
   }
 
   > header button {

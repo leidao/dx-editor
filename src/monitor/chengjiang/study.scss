@@ -62,7 +62,6 @@
     display: none;
   }
 
-  select,
   .dx-study-focus {
     min-height: var(--dx-control-md);
     border-radius: var(--dx-radius-md);
@@ -72,30 +71,42 @@
     font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
-    color: var(--dx-text);
-    background: var(--dx-bg-surface);
-    border: 1px solid var(--dx-border-strong);
-
-    &:hover {
-      border-color: var(--dx-accent-border);
-      color: var(--dx-accent-text);
-      background: var(--dx-accent-soft);
-    }
-  }
-
-  select {
-    width: 122px;
-  }
-
-  .dx-study-focus {
     color: var(--dx-ok);
-    border-color: var(--dx-ok-border);
+    border: 1px solid var(--dx-ok-border);
     background: var(--dx-ok-soft);
 
     &:hover {
       background: var(--dx-ok-soft);
       color: var(--dx-ok);
       border-color: var(--dx-ok);
+    }
+  }
+
+  .dx-study-select {
+    width: 122px;
+
+    .ant-select-selector {
+      border-color: var(--dx-border-strong) !important;
+      background: var(--dx-bg-surface) !important;
+      font-weight: 500;
+    }
+
+    .ant-select-selection-placeholder {
+      color: var(--dx-text);
+      font-weight: 500;
+    }
+
+    &:hover {
+      .ant-select-selector {
+        border-color: var(--dx-accent-border) !important;
+        background: var(--dx-accent-soft) !important;
+      }
+
+      .ant-select-selection-item,
+      .ant-select-selection-placeholder,
+      .ant-select-arrow {
+        color: var(--dx-accent-text);
+      }
     }
   }
 
@@ -158,12 +169,20 @@
     }
 
     .dx-study-switch {
-      display: block;
+      display: inline-flex;
       margin-right: auto;
-      width: 120px;
-      color: var(--dx-ok);
-      border-color: var(--dx-ok-border);
-      font-weight: 600;
+      width: 124px;
+
+      .ant-select-selector {
+        border-color: var(--dx-ok-border) !important;
+        background: var(--dx-bg-surface) !important;
+      }
+
+      .ant-select-selection-item,
+      .ant-select-arrow {
+        color: var(--dx-ok);
+        font-weight: 600;
+      }
     }
   }
 }
@@ -189,12 +208,11 @@
       width: 100%;
     }
 
-    select,
+    .dx-study-select,
     .dx-study-switch {
       width: 0;
-      flex: 1;
+      flex: 1 1 0;
       min-width: 0;
-      padding: 2px;
     }
 
     .dx-study-focus {

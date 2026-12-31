@@ -648,10 +648,11 @@ test('DX-ROADMAP-01 v2.1 AC4 & AC6: 试拉连线 + 旋转 90°/180°/270° 预�
       const firstRow = modal.querySelector('.dx-sym-port-row') as HTMLElement | null
       let portRowGaps = [8, 8, 8]
       if (firstRow) {
-        const inputs = firstRow.querySelectorAll('input')
-        const rName = inputs[0].getBoundingClientRect()
-        const rDir = firstRow.querySelector('select')!.getBoundingClientRect()
-        const rPct = inputs[1].getBoundingClientRect()
+        const nameInput = firstRow.querySelector('input.dx-sym-native-input:not(.is-num)') as HTMLInputElement
+        const pctInput = firstRow.querySelector('input.dx-sym-native-input.is-num') as HTMLInputElement
+        const rName = nameInput.getBoundingClientRect()
+        const rDir = firstRow.querySelector('.dx-sym-dir-select')!.getBoundingClientRect()
+        const rPct = pctInput.getBoundingClientRect()
         const rDel = firstRow.querySelector('button.dx-sym-port-del')!.getBoundingClientRect()
         portRowGaps = [
           rDir.left - rName.right,

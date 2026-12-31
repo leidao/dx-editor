@@ -334,7 +334,8 @@ test('AC4 + AC5: 澄江 110kV 运行预览与 ?mode=viewer 历史故障时间轴
   await recBtn.click()
   await expect(recBtn).toHaveAttribute('aria-pressed', 'false')
   await expect(page.locator('.ant-message')).toContainText('未记录到开关操作')
-  await expect(pbBar.getByTestId('playback-script-select')).toHaveValue(
+  await expect(pbBar.getByTestId('playback-script-select')).toHaveAttribute(
+    'data-value',
     'chengjiang-110kv-bzt-playback'
   )
 
@@ -347,7 +348,8 @@ test('AC4 + AC5: 澄江 110kV 运行预览与 ?mode=viewer 历史故障时间轴
   await page.mouse.click(qf100Pt.cx, qf100Pt.cy)
   await recBtn.click()
 
-  await expect(pbBar.getByTestId('playback-script-select')).toHaveValue(
+  await expect(pbBar.getByTestId('playback-script-select')).toHaveAttribute(
+    'data-value',
     'recorded-switch-playback-1'
   )
   await expect(pbBar.getByTestId('playback-log-toggle')).toContainText('日志 2')

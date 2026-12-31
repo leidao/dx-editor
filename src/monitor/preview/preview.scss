@@ -760,22 +760,34 @@
     }
   }
 
-    select {
-      font: inherit;
+  .dx-map-speed-select {
+    height: var(--dx-control-sm);
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+
+    .ant-select-selector {
+      padding-inline: var(--dx-space-2) 4px !important;
+    }
+
+    .ant-select-selection-item {
+      padding-inline-end: 13px !important;
       font-weight: 500;
       font-variant-numeric: tabular-nums;
-      cursor: pointer;
-      height: var(--dx-control-sm);
-      border: 0;
-      border-left: 1px solid var(--line);
-      padding-left: var(--dx-space-2);
-      background: transparent;
       color: var(--ink-secondary);
+    }
 
-      &:hover {
+    .ant-select-arrow {
+      inset-inline-end: 3px;
+      color: var(--ink-secondary);
+    }
+
+    &:hover {
+      .ant-select-selection-item,
+      .ant-select-arrow {
         color: var(--accent);
       }
     }
+  }
 
   output {
     min-width: 48px;

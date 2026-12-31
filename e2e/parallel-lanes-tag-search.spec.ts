@@ -324,7 +324,13 @@ test('第 2 轮复审回归: 运行预览跨断点缩放窗口后实时数据与
   await page.setViewportSize({ width: 760, height: 800 })
   await expect(preview).toBeVisible()
   const narrowBefore = (await studyReadout.textContent())?.trim() || ''
-  await preview.getByLabel('切换工况').selectOption({ label: '晚峰重载' })
+  await preview
+    .getByRole('combobox', { name: '切换工况' })
+    .locator('xpath=ancestor::div[contains(@class,"ant-select-selector")][1]')
+    .click()
+  const studyDropdown = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)').last()
+  await expect(studyDropdown).toBeVisible()
+  await studyDropdown.locator('.ant-select-item-option-content').getByText('晚峰重载', { exact: true }).click()
   await expect.poll(async () => (await studyReadout.textContent())?.trim()).not.toBe(narrowBefore)
 
   // 再跨全部断点恢复宽屏，验证右侧实时测点列表与工况切换仍持续响应

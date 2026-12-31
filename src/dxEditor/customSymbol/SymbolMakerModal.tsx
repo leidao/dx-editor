@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { App as AntApp, Button, Input, Modal, type InputRef } from 'antd'
+import { App as AntApp, AutoComplete, Button, Input, Modal, type InputRef } from 'antd'
 import { UploadOutlined } from '@ant-design/icons'
 import { encodeSvgDataUri } from './bakeSvg'
 import {
@@ -263,6 +263,7 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
 
   const [name, setName] = useState(initialName)
   const [category, setCategory] = useState(initialCategory)
+  const [categoryFiltering, setCategoryFiltering] = useState(false)
   const [keywordsText, setKeywordsText] = useState(initialKeywords)
   const [portWarning, setPortWarning] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -346,6 +347,11 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
     }
     return Array.from(cats)
   }, [])
+
+  const categoryOptions = useMemo(
+    () => existingCategories.map(cat => ({ value: cat, label: cat })),
+    [existingCategories]
+  )
 
   const initialSnapshot = useMemo(
     () =>
@@ -657,7 +663,7 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
   // 非文本输入控件焦点下支持直接 Cmd/Ctrl+V 粘贴 <svg>...</svg> 源码
   const handleMakerPaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement | null
-    if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+    if (target?.closest('input, textarea, select, [contenteditable="true"], .ant-select')) return
     if (!isCreateEntry) return
     const text = event.clipboardData?.getData('text/plain') ?? ''
     if (!/<svg[\s>]/i.test(text)) return
@@ -998,21 +1004,32 @@ export default function SymbolMakerModal({ request, onClose, onSaved }: SymbolMa
 
             <div className="dx-sym-field">
               <label htmlFor="dx-sym-category-input">所属分类（支持两级 / 分组）</label>
-              <Input
+              <AutoComplete
                 id="dx-sym-category-input"
-                aria-label="图元分类"
-                size="small"
-                list="dx-sym-category-datalist"
+                className="dx-sym-category-select"
+                popupMatchSelectWidth={false}
                 maxLength={MAX_SYMBOL_CATEGORY_LENGTH}
-                placeholder="例如：阀门/电动阀"
+                options={categoryOptions}
                 value={category}
-                onChange={e => setCategory(e.target.value)}
-              />
-              <datalist id="dx-sym-category-datalist">
-                {existingCategories.map(cat => (
-                  <option key={cat} value={cat} />
-                ))}
-              </datalist>
+                filterOption={(inputValue, option) =>
+                  !categoryFiltering ||
+                  String(option?.value ?? '')
+                    .toLowerCase()
+                    .includes(inputValue.trim().toLowerCase())
+                }
+                onFocus={() => setCategoryFiltering(false)}
+                onBlur={() => setCategoryFiltering(false)}
+                onSelect={() => setCategoryFiltering(false)}
+                onSearch={() => setCategoryFiltering(true)}
+                onChange={val => setCategory(val.slice(0, MAX_SYMBOL_CATEGORY_LENGTH))}
+              >
+                <Input
+                  type="text"
+                  aria-label="图元分类"
+                  size="small"
+                  placeholder="例如：阀门/电动阀"
+                />
+              </AutoComplete>
             </div>
 
             {(!useTemplateMode || isSvgImportActive || isForkEntry) && (

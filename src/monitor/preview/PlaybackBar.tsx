@@ -6,6 +6,7 @@ import {
   StepForwardOutlined,
   UnorderedListOutlined
 } from '@ant-design/icons'
+import { Select } from 'antd'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Drawing } from '../model'
 import { getActiveDrawingPage } from '../pages'
@@ -69,6 +70,11 @@ export default function PlaybackBar({
   const allScripts = useMemo(
     () => [...builtinScripts, ...recordedScripts],
     [builtinScripts, recordedScripts]
+  )
+
+  const scriptOptions = useMemo(
+    () => allScripts.map(s => ({ value: s.id, label: s.name })),
+    [allScripts]
   )
 
   const [selectedScriptId, setSelectedScriptId] = useState<string>(() => builtinScripts[0].id)
@@ -289,25 +295,23 @@ export default function PlaybackBar({
           role="group"
           aria-label="剧本与录制菜单"
         >
-          <label>
-            <span>回放剧本</span>
-            <select
+          <div className="dx-playback-mobile-field">
+            <label htmlFor="dx-playback-mobile-script">回放剧本</label>
+            <Select
+              id="dx-playback-mobile-script"
               className="dx-playback-script-select"
               aria-label="移动端切换回放剧本"
+              placement="topRight"
+              popupMatchSelectWidth={false}
               disabled={isRecording}
               value={activeScript.id}
-              onChange={e => {
-                handleSelectScript(e.target.value)
+              options={scriptOptions}
+              onChange={val => {
+                handleSelectScript(val)
                 setMobileMoreOpen(false)
               }}
-            >
-              {allScripts.map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
           <button
             type="button"
             className={`dx-pb-btn is-record${isRecording ? ' is-recording' : ''}`}
@@ -417,21 +421,19 @@ export default function PlaybackBar({
         </div>
 
         <div className="dx-playback-controls-right">
-          <select
+          <Select
             className="dx-playback-script-select"
             data-testid="playback-script-select"
+            data-value={activeScript.id}
             aria-label="切换回放剧本"
             title={activeScript.name}
+            placement="topRight"
+            popupMatchSelectWidth={false}
             disabled={isRecording}
             value={activeScript.id}
-            onChange={e => handleSelectScript(e.target.value)}
-          >
-            {allScripts.map(s => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+            options={scriptOptions}
+            onChange={val => handleSelectScript(val)}
+          />
 
           <button
             type="button"

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { Select } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import {
   MAX_PORT_NAME_LENGTH,
@@ -38,6 +39,14 @@ export type PortTableProps = {
 }
 
 const PASTE_PLACEHOLDER = '左: IN1, IN2\n右: OUT1, OUT2\n或 IN1, left, 25%'
+
+const PORT_DIR_OPTIONS = [
+  { value: 'up', label: '向上 ↑' },
+  { value: 'right', label: '向右 →' },
+  { value: 'down', label: '向下 ↓' },
+  { value: 'left', label: '向左 ←' },
+  { value: '', label: '自由' }
+]
 
 function renderLayoutIcon(id: PortLayoutPresetId) {
   switch (id) {
@@ -629,19 +638,17 @@ export default function PortTable({
                       onChange={e => updatePortName(idx, e.target.value)}
                       onKeyDown={e => handleCellEnter(idx, e)}
                     />
-                    <select
-                      className="dx-sym-native-select"
+                    <Select
+                      size="small"
+                      className="dx-sym-dir-select"
+                      data-value={port.dir ?? ''}
                       aria-label={`端口 ${idx + 1} 方向`}
+                      popupMatchSelectWidth={false}
                       disabled={locked}
                       value={port.dir ?? ''}
-                      onChange={e => updatePortDir(idx, e.target.value)}
-                    >
-                      <option value="up">向上 ↑</option>
-                      <option value="right">向右 →</option>
-                      <option value="down">向下 ↓</option>
-                      <option value="left">向左 ←</option>
-                      <option value="">自由</option>
-                    </select>
+                      options={PORT_DIR_OPTIONS}
+                      onChange={val => updatePortDir(idx, val)}
+                    />
                     <input
                       type="text"
                       inputMode="decimal"

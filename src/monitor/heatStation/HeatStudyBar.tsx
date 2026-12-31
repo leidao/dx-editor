@@ -1,3 +1,4 @@
+import { Select } from 'antd'
 import { HEAT_SCENARIOS, type HeatScenarioKey } from './plant'
 import '../chengjiang/study.scss'
 
@@ -39,16 +40,14 @@ export default function HeatStudyBar({
           ))}
         </div>
 
-        <select
+        <Select
           className="dx-study-switch"
           aria-label="选择换热站工况"
+          popupMatchSelectWidth={false}
           value={scenario}
-          onChange={e => onScenarioChange(e.target.value as HeatScenarioKey)}
-        >
-          {HEAT_SCENARIOS.map(item => (
-            <option key={item.id} value={item.id}>{item.label}</option>
-          ))}
-        </select>
+          options={HEAT_SCENARIOS.map(item => ({ value: item.id, label: item.label }))}
+          onChange={val => onScenarioChange(val)}
+        />
 
         <div className="dx-dim-tabs" role="group" aria-label="2D与2.5D组态视角切换">
           <button

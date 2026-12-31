@@ -10,7 +10,7 @@ import {
   ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, DownOutlined, ExpandOutlined, GithubOutlined, LockOutlined,
   MinusOutlined, PauseOutlined, PlusOutlined, ReloadOutlined, RightOutlined, LeftOutlined, SearchOutlined, StarFilled, UnlockOutlined
 } from '@ant-design/icons'
-import { App as AntApp } from 'antd'
+import { App as AntApp, Select } from 'antd'
 import { usePanel } from '@/usePanel'
 import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
 import {
@@ -1780,10 +1780,18 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
               {boundsLimited ? <LockOutlined /> : <UnlockOutlined />}
               <span className="dx-bounds-label">限位</span>
             </button>
-            <select aria-label="动效播放速度" title="仅调整动效播放速度，采样频率不变" value={rate}
-              onChange={e => setRate(Number(e.target.value))}>
-              {[0.25, 0.5, 1].map(speed => <option key={speed} value={speed}>{speed}×</option>)}
-            </select>
+            <Select
+              size="small"
+              variant="borderless"
+              className="dx-map-speed-select"
+              aria-label="动效播放速度"
+              title="仅调整动效播放速度，采样频率不变"
+              placement="topLeft"
+              popupMatchSelectWidth={false}
+              value={rate}
+              options={[0.25, 0.5, 1].map(speed => ({ value: speed, label: `${speed}×` }))}
+              onChange={val => setRate(Number(val))}
+            />
             <button title={motion ? '暂停动效' : '开启动效'} aria-label={motion ? '暂停动效' : '开启动效'} onClick={() => setMotion(!motion)}>
               {motion ? <PauseOutlined /> : <CaretRightOutlined />}{motion ? '暂停动效' : '开启动效'}
             </button>

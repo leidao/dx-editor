@@ -192,14 +192,14 @@ test('DX-ROADMAP-01 v2 AC1~AC5: 顶置王牌入口(>=12px)、双主题对比度�
   await expect(pctFirstInput).toHaveValue('100')
 
   const row1Geometry = await makerModal.locator('.dx-sym-port-row').first().evaluate(row => {
-    const inputs = row.querySelectorAll('input')
-    const nameRect = inputs[0].getBoundingClientRect()
-    const dirRect = row.querySelector('select')!.getBoundingClientRect()
-    const pctInput = inputs[1]
+    const nameInput = row.querySelector('input.dx-sym-native-input:not(.is-num)') as HTMLInputElement
+    const nameRect = nameInput.getBoundingClientRect()
+    const dirRect = row.querySelector('.dx-sym-dir-select')!.getBoundingClientRect()
+    const pctInput = row.querySelector('input.dx-sym-native-input.is-num') as HTMLInputElement
     const pctRect = pctInput.getBoundingClientRect()
     const delRect = row.querySelector('button.dx-sym-port-del')!.getBoundingClientRect()
     return {
-      nameBoxSizing: getComputedStyle(inputs[0]).boxSizing,
+      nameBoxSizing: getComputedStyle(nameInput).boxSizing,
       pctBoxSizing: getComputedStyle(pctInput).boxSizing,
       pctScrollFits: pctInput.scrollWidth <= pctInput.clientWidth + 1,
       gapNameToDir: dirRect.left - nameRect.right,
@@ -332,7 +332,7 @@ test('DX-ROADMAP-01 v2 AC1~AC5: 顶置王牌入口(>=12px)、双主题对比度�
   await page.keyboard.press('Backspace')
   await expect(port1Input).toHaveValue('IN1')
   await expect(makerModal.locator('.dx-sym-port-row')).toHaveCount(3)
-  await expect(makerModal.getByLabel('端口 1 方向')).toHaveValue('left')
+  await expect(makerModal.locator('.dx-sym-port-row').nth(0).locator('.dx-sym-dir-select')).toHaveAttribute('data-value', 'left')
 
   // --- 舞台选中端口按 Cmd/Ctrl+D 同侧复制 -> Cmd/Ctrl+Z 撤销 -> Shift+Cmd/Ctrl+Z 重做 ---
   await makerModal.getByRole('button', { name: '预览端口 3 OUT1' }).click()
@@ -363,7 +363,7 @@ test('DX-ROADMAP-01 v2 AC1~AC5: 顶置王牌入口(>=12px)、双主题对比度�
     position: { x: Math.round(freshBox.width * 0.5), y: 2 }
   })
   await expect(makerModal.locator('.dx-sym-port-row')).toHaveCount(5)
-  await expect(makerModal.getByLabel('端口 5 方向')).toHaveValue('up')
+  await expect(makerModal.locator('.dx-sym-port-row').nth(4).locator('.dx-sym-dir-select')).toHaveAttribute('data-value', 'up')
   await makerModal.getByLabel('端口 5 名称').fill('CTRL')
 
   // 在左侧边再加第 3 个端口，Shift 多选左侧 3 个端口执行「垂直均分端口」

@@ -216,15 +216,29 @@ export default function MotionEditor({ target, editor, initialEffect, onManage, 
         ]} optionRender={renderPoint} />
       <p title={point.key}>{creating ? (entityId ? '应用时为当前设备新增一个模拟测点' : '应用时同时建立模拟设备和测点')
         : [labels.get(point.sourceId), point.key].join(' · ')}</p>
-      <label className="dx-motion-row">触发条件
-        <select aria-label="动效触发条件" value={rule.when} onChange={e => {
-          setThreshold(undefined)
-          patch({ when:e.target.value as Binding['when'] })
-        }}>
-          {!allowed.includes(rule.when) && <option value={rule.when} disabled>请重选条件</option>}
-          {allowed.map(k => <option key={k} value={k} disabled={k === 'alarm' && point.low == null && point.high == null}>{CONDITIONS[k]}</option>)}
-        </select>
-      </label>
+      <div className="dx-motion-row">触发条件
+        <Select
+          size="small"
+          aria-label="动效触发条件"
+          className="dx-motion-when"
+          popupMatchSelectWidth={false}
+          value={rule.when}
+          options={[
+            ...(!allowed.includes(rule.when)
+              ? [{ value: rule.when, label: '请重选条件', disabled: true }]
+              : []),
+            ...allowed.map(k => ({
+              value: k,
+              label: CONDITIONS[k],
+              disabled: k === 'alarm' && point.low == null && point.high == null
+            }))
+          ]}
+          onChange={val => {
+            setThreshold(undefined)
+            patch({ when: val as Binding['when'] })
+          }}
+        />
+      </div>
       {needsThreshold && <label className="dx-motion-row">阈值
         <input type="number" aria-label="动效阈值" step="any" value={edited && threshold != null ? threshold : rule.threshold}
           onChange={e => {

@@ -369,7 +369,8 @@ test('五波全链路串联：Wave 5 文本 DSL 出图(核验 0 error / 0 warnin
   // 停止录制并拖动回放时间轴验证
   await recBtn.click()
   await expect(recBtn).toHaveAttribute('aria-pressed', 'false')
-  await expect(pbBar.getByTestId('playback-script-select')).toHaveValue(
+  await expect(pbBar.getByTestId('playback-script-select')).toHaveAttribute(
+    'data-value',
     'recorded-switch-playback-1'
   )
   await expect(pbBar.getByTestId('playback-log-toggle')).toContainText('日志 2')

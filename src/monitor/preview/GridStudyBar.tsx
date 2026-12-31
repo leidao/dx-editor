@@ -1,4 +1,5 @@
 import { AimOutlined, BulbOutlined, EyeOutlined, ThunderboltOutlined } from '@ant-design/icons'
+import { Select } from 'antd'
 import { GRID_PRESETS, gridNodeMapSampler, type GridNodeMapMeta, type GridPresetKey } from '@/nodemap/dxDrawingCase'
 import { TIDE_REGIMES, type TideRegimeKey } from '@/nodemap/types'
 import type { RuntimeSnapshot } from '../model'
@@ -66,31 +67,23 @@ export default function GridStudyBar({
             </button>
           ))}
         </div>
-        <select
+        <Select
           aria-label="切换工况"
           className="dx-study-switch"
+          popupMatchSelectWidth={false}
           value={regime}
-          onChange={e => onRegimeChange(e.target.value as TideRegimeKey)}
-        >
-          {TIDE_REGIMES.map(item => (
-            <option key={item.key} value={item.key}>
-              {item.label}
-            </option>
-          ))}
-        </select>
+          options={TIDE_REGIMES.map(item => ({ value: item.key, label: item.label }))}
+          onChange={val => onRegimeChange(val)}
+        />
 
-        <select
+        <Select
           aria-label="专题与分区聚焦"
-          className="dx-grid-preset-select"
+          className="dx-study-select dx-grid-preset-select"
+          popupMatchSelectWidth={false}
           value={preset}
-          onChange={e => onPresetChange(e.target.value as GridPresetKey)}
-        >
-          {GRID_PRESETS.map(p => (
-            <option key={p.key} value={p.key}>
-              {p.label}
-            </option>
-          ))}
-        </select>
+          options={GRID_PRESETS.map(p => ({ value: p.key, label: p.label }))}
+          onChange={val => onPresetChange(val)}
+        />
 
         <div className="dx-grid-layer-pills" role="group" aria-label="图层与潮流开关">
           <button

@@ -1,4 +1,5 @@
 import { AimOutlined } from '@ant-design/icons'
+import { Select } from 'antd'
 import { useState } from 'react'
 import type { Point, RuntimeSnapshot } from '../model'
 import { exceeds, QUALITY_TEXT, reading, sampleQuality } from '../rules'
@@ -73,20 +74,31 @@ export default function StudyBar({
         {modes.map(item => <button key={item.id} type="button" aria-pressed={mode === item.id}
           onClick={() => change(item.id)}>{item.label}</button>)}
       </div>
-      <select aria-label="切换工况" className="dx-study-switch" value={mode}
-        onChange={event => change(event.target.value)}>
-        {modes.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-      </select>
-      <select aria-label="分区查看" value="" onChange={event => {
-        const value = event.target.value
-        const ids = areas.find(area => area.label === value)?.ids ?? []
-        showArea(ids, value === '全站统计' ? 'meter-panel' : undefined)
-      }}>
-        <option value="" disabled>分区查看</option>
-        <option value="全站">全站</option>
-        <option value="全站统计">全站统计</option>
-        {areas.map(area => <option key={area.label}>{area.label}</option>)}
-      </select>
+      <Select
+        aria-label="切换工况"
+        className="dx-study-switch"
+        popupMatchSelectWidth={false}
+        value={mode}
+        options={modes.map(item => ({ value: item.id, label: item.label }))}
+        onChange={val => change(val)}
+      />
+      <Select<string | null>
+        aria-label="分区查看"
+        className="dx-study-select"
+        popupMatchSelectWidth={false}
+        value={null}
+        placeholder="分区查看"
+        options={[
+          { value: '全站', label: '全站' },
+          { value: '全站统计', label: '全站统计' },
+          ...areas.map(area => ({ value: area.label, label: area.label }))
+        ]}
+        onChange={value => {
+          if (!value) return
+          const ids = areas.find(area => area.label === value)?.ids ?? []
+          showArea(ids, value === '全站统计' ? 'meter-panel' : undefined)
+        }}
+      />
       <button type="button" className="dx-study-focus" onClick={() => onFocus(current.focus)}>
         <AimOutlined aria-hidden />查看重点
       </button>

@@ -16,7 +16,7 @@
   }
 
   .dx-grid-preset-select {
-    width: 132px;
+    width: 136px;
   }
 
   .dx-grid-layer-pills {
@@ -813,8 +813,7 @@
     border-color: rgba(142, 184, 174, 0.28);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
 
-    button,
-    select {
+    button {
       background: transparent;
       color: #cbdcd8;
       border-color: rgba(142, 184, 174, 0.2);
@@ -822,6 +821,22 @@
       &:hover:enabled {
         background: rgba(94, 234, 212, 0.14);
         color: #5eead4;
+      }
+    }
+
+    .dx-map-speed-select {
+      border-left-color: rgba(142, 184, 174, 0.2);
+
+      .ant-select-selection-item,
+      .ant-select-arrow {
+        color: #cbdcd8;
+      }
+
+      &:hover {
+        .ant-select-selection-item,
+        .ant-select-arrow {
+          color: #5eead4;
+        }
       }
     }
 

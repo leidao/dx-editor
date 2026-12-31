@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
+import { Select } from 'antd'
 import type { Object2D } from '@/dxCanvas'
 import { Img } from '@/dxCanvas'
 import { ExpandOutlined, NodeIndexOutlined, CloseOutlined } from '@ant-design/icons'
@@ -102,9 +103,19 @@ export default function CircuitTracePanel({editor,item,revision}: {editor:Editor
     [editor.tree,item,active,selected,revision])
   return <section className="dx-trace-panel">
     <header>
-      {count>1 && <select aria-label="追踪起始端口" value={selected} onChange={e=>setPort(Number(e.target.value))}>
-        {Array.from({length:count},(_,i)=><option key={i} value={i}>端口 {i+1}</option>)}
-      </select>}
+      {count > 1 && (
+        <Select
+          aria-label="追踪起始端口"
+          className="dx-trace-port-select"
+          popupMatchSelectWidth={false}
+          value={selected}
+          options={Array.from({ length: count }, (_, i) => ({
+            value: i,
+            label: `端口 ${i + 1}`
+          }))}
+          onChange={val => setPort(Number(val))}
+        />
+      )}
       <button type="button" aria-pressed={active} aria-label={active?'退出追踪':'追踪接线'} onClick={()=>setActive(!active)}>
         {active ? <CloseOutlined/> : <NodeIndexOutlined/>}{active?'退出追踪':'追踪接线'}
       </button>
