@@ -588,6 +588,8 @@ const themedSvgCache = new Map<string, SvgCacheEntry>()
 const MAX_SVG_CACHE = 512
 
 export const MAX_SVG_RASTER_CACHE = 64
+export const RUNTIME_SVG_RASTER_CACHE_LIMIT = 96
+export const MAX_SVG_RASTER_PIXELS = 36_000_000
 export const MAX_SVG_RASTER_SIDE = 2048
 export const SVG_RASTER_IDLE_MS = 120
 export const SVG_HIDPI_SCALE_THRESHOLD = 1.25
@@ -652,13 +654,39 @@ function releaseRasterCanvas(canvas: HTMLCanvasElement | undefined): void {
   canvas.height = 0
 }
 
-export function putSvgRasterCache(cacheKey: string, canvas: HTMLCanvasElement): void {
+function canvasPixelArea(canvas: HTMLCanvasElement | undefined): number {
+  if (!canvas) return 0
+  const w = Number(canvas.width) || 0
+  const h = Number(canvas.height) || 0
+  return w > 0 && h > 0 ? w * h : 0
+}
+
+export function getSvgRasterCachePixels(): number {
+  let total = 0
+  for (const canvas of svgRasterCache.values()) {
+    total += canvasPixelArea(canvas)
+  }
+  return total
+}
+
+export function putSvgRasterCache(
+  cacheKey: string,
+  canvas: HTMLCanvasElement,
+  maxEntries = MAX_SVG_RASTER_CACHE,
+  maxPixels = MAX_SVG_RASTER_PIXELS
+): void {
+  const safeMaxEntries = Math.max(1, Math.trunc(Number(maxEntries) || MAX_SVG_RASTER_CACHE))
+  const safeMaxPixels = Math.max(1, Math.trunc(Number(maxPixels) || MAX_SVG_RASTER_PIXELS))
   const existing = svgRasterCache.get(cacheKey)
   if (existing) {
     if (existing !== canvas) releaseRasterCanvas(existing)
     svgRasterCache.delete(cacheKey)
   }
-  while (svgRasterCache.size >= MAX_SVG_RASTER_CACHE) {
+  const incomingPixels = canvasPixelArea(canvas)
+  while (
+    svgRasterCache.size >= safeMaxEntries ||
+    (svgRasterCache.size > 0 && getSvgRasterCachePixels() + incomingPixels > safeMaxPixels)
+  ) {
     const oldestKey = svgRasterCache.keys().next().value
     if (oldestKey === undefined) break
     const oldest = svgRasterCache.get(oldestKey)
@@ -680,14 +708,22 @@ export function getSvgRasterCacheEntry(cacheKey: string): HTMLCanvasElement | un
   return entry
 }
 
-function findFallbackRasterCanvas(prefix: string): HTMLCanvasElement | undefined {
-  let candidate: HTMLCanvasElement | undefined
+function findFallbackRasterCanvas(prefix: string, targetPw?: number): HTMLCanvasElement | undefined {
+  let best: HTMLCanvasElement | undefined
+  let bestDist = Infinity
   for (const [key, canvas] of svgRasterCache) {
-    if (key.startsWith(prefix) && canvas.width > 0 && canvas.height > 0) {
-      candidate = canvas
+    if (!key.startsWith(prefix) || !(canvas.width > 0 && canvas.height > 0)) continue
+    if (targetPw === undefined || !(targetPw > 0)) {
+      best = canvas
+      continue
+    }
+    const dist = Math.abs(canvas.width - targetPw)
+    if (dist <= bestDist) {
+      bestDist = dist
+      best = canvas
     }
   }
-  return candidate
+  return best
 }
 
 export function clearSvgRasterCache(): void {
@@ -751,7 +787,12 @@ export function createSvgRasterScheduler(
       canvas.height = job.ph
       bctx.clearRect?.(0, 0, job.pw, job.ph)
       bctx.drawImage(imgSource, 0, 0, job.pw, job.ph)
-      putSvgRasterCache(job.cacheKey, canvas)
+      putSvgRasterCache(
+        job.cacheKey,
+        canvas,
+        RUNTIME_SVG_RASTER_CACHE_LIMIT,
+        MAX_SVG_RASTER_PIXELS
+      )
       onAsyncAssetReady?.()
     }
 
@@ -857,10 +898,6 @@ function drawSvgAwareImage(
   const scaleInfo = getScale ? getScale() : { dpr: 1, zoom: 1 }
   const dpr = Number(scaleInfo.dpr) || 1
   const zoom = Number(scaleInfo.zoom) || 1
-  if (dpr * zoom <= SVG_HIDPI_SCALE_THRESHOLD) {
-    ;(rawCtx.drawImage as (...args: unknown[]) => void)(resolvedBase, ...rest)
-    return
-  }
 
   const [dx, dy, dw, dh] = rest
   const dims = computeSvgRasterDimensions(dw, dh, dpr, zoom)
@@ -889,7 +926,7 @@ function drawSvgAwareImage(
     })
   }
 
-  const fallbackCanvas = findFallbackRasterCanvas(prefix)
+  const fallbackCanvas = findFallbackRasterCanvas(prefix, dims.pw)
   rawCtx.drawImage(fallbackCanvas ?? resolvedBase, dx, dy, dw, dh)
 }
 
@@ -1325,7 +1362,7 @@ function paintSceneTrendPlaceholders(
   }
 }
 
-function createHiDpiPassthroughContext(
+export function createHiDpiPassthroughContext(
   rawCtx: CanvasRenderingContext2D,
   getProfile: () => CanvasThemeProfile,
   onAsyncAssetReady: () => void,
@@ -1402,16 +1439,11 @@ export function installSceneThemeAdapter(
 
     try {
       if (!profile.enabled) {
-        if (dpr * zoom > SVG_HIDPI_SCALE_THRESHOLD) {
-          scene.ctx = passthroughHiDpiCtx
-          try {
-            rawDrawFrame()
-          } finally {
-            scene.ctx = rawCtx
-          }
-        } else {
-          scene.ctx = rawCtx
+        scene.ctx = passthroughHiDpiCtx
+        try {
           rawDrawFrame()
+        } finally {
+          scene.ctx = rawCtx
         }
         return
       }

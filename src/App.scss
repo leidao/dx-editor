@@ -3,6 +3,7 @@
   height: 100%;
   width: 100%;
   min-width: 0;
+  touch-action: pan-x pan-y;
   grid-template-rows: var(--dx-header-h) minmax(0, 1fr);
   color: var(--dx-text);
   background: var(--dx-bg-canvas);

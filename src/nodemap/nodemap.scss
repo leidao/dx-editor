@@ -30,6 +30,7 @@
   width: 100%;
   height: 100vh;
   overflow: hidden;
+  touch-action: pan-x pan-y;
   background: var(--nm-bg);
   color: var(--nm-text);
   font-family: var(--dx-font-sans);

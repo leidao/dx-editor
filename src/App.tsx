@@ -496,6 +496,8 @@ export default function App() {
   const [leftTab, setLeftTab] = useState<LeftTabKey>('element')
   const [right, setRight] = usePanel(1060, 990)
   const panelsRef = useRef({ left, right })
+  const panelActionsRef = useRef({ setLeft, setRight })
+  panelActionsRef.current = { setLeft, setRight }
   const [panel, resetPanel] = useReducer(
     (value: PanelRequest & { version: number }, next: PanelRequest) =>
       ({ version: value.version + 1, ...next }),
@@ -523,6 +525,12 @@ export default function App() {
     view.addEventListener(EditorEvent.SELECTION_CHANGE, refresh)
     view.addEventListener(EditorEvent.SAVED, refresh)
     view.addEventListener(EditorEvent.VIEW_CHANGE, refresh)
+    view.addEventListener(EditorEvent.PINCH_START, () => {
+      if (typeof window !== 'undefined' && window.innerWidth < 820) {
+        panelActionsRef.current.setLeft(false)
+        panelActionsRef.current.setRight(false)
+      }
+    })
     view.addEventListener(EditorEvent.EDIT_TABLE, event => {
       const target = event.target
       if (!(target instanceof Rect) || !target.userData.table) return

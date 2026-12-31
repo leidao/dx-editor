@@ -62,6 +62,16 @@ const EDGE_DRAW_ORDER: readonly EdgeCategory[] = [
 ]
 
 const MAX_PARTICLES_PER_FRAME = 2800
+const PARTICLE_FRAME_INTERVAL_MS = 32
+const MOBILE_MOTION_MAX_DPR = 1.5
+
+function isMobileCoarseViewport(): boolean {
+  if (typeof window === 'undefined') return false
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+    return true
+  }
+  return typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth < 768
+}
 
 /** 节点地图双画布单层总物理像素面积预算（8.3M ≈ 4K@1x）：390×804 手机跑满原生 DPR=3.0，4K 大屏安全封顶 <= 1.5 */
 export const NODEMAP_PIXEL_BUDGET = 8_300_000
@@ -172,6 +182,7 @@ export class NodeMapBoard extends Scene {
   private readonly controls: OrbitControler
   private readonly motionCanvas = document.createElement('canvas')
   private readonly motionCtx: CanvasRenderingContext2D
+  private motionDpr = 1
   private dataset: GridDataset
   private spatial: GridSpatialIndex
   private batches = new Map<EdgeCategory, PathBatch>()
@@ -201,6 +212,8 @@ export class NodeMapBoard extends Scene {
 
   private flyTween: FlyTween | null = null
   private rafId: number | null = null
+  private tickTimer: ReturnType<typeof setTimeout> | null = null
+  private lastMotionDrawTime = -Infinity
   private elapsedSec = 0
   private lastTickTime: number | null = null
   private cleanedUp = false
@@ -244,6 +257,9 @@ export class NodeMapBoard extends Scene {
     container.addEventListener('pointerup', this.onPointerUp)
     container.addEventListener('pointerleave', this.onPointerLeave)
     container.addEventListener('pointercancel', this.onPointerCancel)
+    container.addEventListener('lostpointercapture', this.onLostPointerCapture)
+    container.addEventListener('gesturestart', this.onGesture, { passive: false })
+    container.addEventListener('gesturechange', this.onGesture, { passive: false })
     container.addEventListener('dblclick', this.onDoubleClick)
     document.addEventListener('visibilitychange', this.onVisibilityChange)
     window.addEventListener('blur', this.resetPointerGesture)
@@ -283,7 +299,7 @@ export class NodeMapBoard extends Scene {
       Math.max(60, usableW - 48) / Math.max(100, b.maxX - b.minX),
       Math.max(60, viewportHeight - 48) / Math.max(100, b.maxY - b.minY)
     )
-    this.controls.minZoom = Math.max(0.08, Number((fitZoom * 0.85).toFixed(3)))
+    this.controls.minZoom = Math.max(0.02, Math.min(0.05, Number((fitZoom * 0.65).toFixed(3))))
     this.controls.maxZoom = 3.2
     if (this.camera.zoom < this.controls.minZoom) this.camera.zoom = this.controls.minZoom
     else if (this.camera.zoom > this.controls.maxZoom) this.camera.zoom = this.controls.maxZoom
@@ -325,11 +341,15 @@ export class NodeMapBoard extends Scene {
   }
 
   private syncMotionCanvasSize() {
-    const { width, height, viewportWidth, viewportHeight } = this.viewPort
+    const { viewportWidth, viewportHeight } = this.viewPort
+    const targetDpr = isMobileCoarseViewport() ? Math.min(this.dpr, MOBILE_MOTION_MAX_DPR) : this.dpr
+    this.motionDpr = targetDpr > 0 ? targetDpr : 1
+    const mw = Math.max(1, Math.trunc(viewportWidth * this.motionDpr))
+    const mh = Math.max(1, Math.trunc(viewportHeight * this.motionDpr))
     this.motionCanvas.style.width = viewportWidth + 'px'
     this.motionCanvas.style.height = viewportHeight + 'px'
-    if (this.motionCanvas.width !== width) this.motionCanvas.width = width
-    if (this.motionCanvas.height !== height) this.motionCanvas.height = height
+    if (this.motionCanvas.width !== mw) this.motionCanvas.width = mw
+    if (this.motionCanvas.height !== mh) this.motionCanvas.height = mh
   }
 
   getDataset(): GridDataset {
@@ -1107,15 +1127,50 @@ export class NodeMapBoard extends Scene {
     return false
   }
 
-  private ensureLoopState() {
-    if (this.cleanedUp) return
-    const needLoop = this.flyTween !== null || (this.motionEnabled && !document.hidden && this.hasActiveAnimations())
-    if (needLoop && this.rafId === null) {
-      this.lastTickTime = performance.now()
-      this.rafId = requestAnimationFrame(this.tick)
-    } else if (!needLoop && this.rafId !== null) {
+  private cancelLoopHandles() {
+    if (this.tickTimer !== null) {
+      clearTimeout(this.tickTimer)
+      this.tickTimer = null
+    }
+    if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId)
       this.rafId = null
+    }
+  }
+
+  private scheduleNextLoopTick(now: number) {
+    if (this.cleanedUp || this.rafId !== null || this.tickTimer !== null) return
+    // flyTween 飞行动画保持 60fps 逐帧推进；纯潮流粒子层锁 30fps 并以低唤醒定时器避免高刷屏空转
+    if (this.flyTween !== null) {
+      this.rafId = requestAnimationFrame(this.tick)
+      return
+    }
+    const elapsedSinceDraw = now - this.lastMotionDrawTime
+    const waitMs = Math.max(0, Math.floor(PARTICLE_FRAME_INTERVAL_MS - elapsedSinceDraw - 10))
+    if (waitMs >= 12) {
+      this.tickTimer = setTimeout(() => {
+        this.tickTimer = null
+        if (this.cleanedUp || !this.motionEnabled || document.hidden) return
+        this.rafId = requestAnimationFrame(this.tick)
+      }, waitMs)
+    } else {
+      this.rafId = requestAnimationFrame(this.tick)
+    }
+  }
+
+  private ensureLoopState() {
+    if (this.cleanedUp) return
+    const gestureActive = this.dragging || Boolean(this.pinch)
+    const needLoop =
+      this.flyTween !== null ||
+      (!gestureActive && this.motionEnabled && !document.hidden && this.hasActiveAnimations())
+    if (needLoop) {
+      if (this.rafId === null && this.tickTimer === null) {
+        this.lastTickTime = performance.now()
+        this.scheduleNextLoopTick(this.lastTickTime)
+      }
+    } else {
+      this.cancelLoopHandles()
       this.lastTickTime = null
     }
   }
@@ -1139,17 +1194,25 @@ export class NodeMapBoard extends Scene {
       cameraMoved = true
     }
 
-    if (this.motionEnabled && !document.hidden) {
-      const dt = this.lastTickTime !== null ? Math.min(0.08, Math.max(0, (now - this.lastTickTime) / 1000)) : 0
-      this.elapsedSec += dt
+    const shouldPaintMotion = cameraMoved || now - this.lastMotionDrawTime >= PARTICLE_FRAME_INTERVAL_MS
+    if (shouldPaintMotion) {
+      if (this.motionEnabled && !document.hidden) {
+        const dt = this.lastTickTime !== null ? Math.min(0.08, Math.max(0, (now - this.lastTickTime) / 1000)) : 0
+        this.elapsedSec += dt
+      }
+      this.lastTickTime = now
+      this.lastMotionDrawTime = now
+
+      if (cameraMoved) this.drawFrame()
+      this.drawMotionFrame()
     }
-    this.lastTickTime = now
 
-    if (cameraMoved) this.drawFrame()
-    this.drawMotionFrame()
-
-    if (this.flyTween !== null || (this.motionEnabled && !document.hidden && this.hasActiveAnimations())) {
-      this.rafId = requestAnimationFrame(this.tick)
+    const gestureActive = this.dragging || Boolean(this.pinch)
+    if (
+      this.flyTween !== null ||
+      (!gestureActive && this.motionEnabled && !document.hidden && this.hasActiveAnimations())
+    ) {
+      this.scheduleNextLoopTick(now)
     } else {
       this.lastTickTime = null
     }
@@ -1159,8 +1222,7 @@ export class NodeMapBoard extends Scene {
     if (this.cleanedUp) return
     this.syncMotionCanvasSize()
     const ctx = this.motionCtx
-    const { width, height } = this.viewPort
-    ctx.clearRect(0, 0, width, height)
+    ctx.clearRect(0, 0, this.motionCanvas.width, this.motionCanvas.height)
 
     const palette = NODE_MAP_THEMES[this.theme]
     const zoom = Math.max(0.05, this.camera.zoom)
@@ -1170,7 +1232,7 @@ export class NodeMapBoard extends Scene {
     const hasFocus = this.focusNodeIds.size > 0 || this.focusEdgeIds.size > 0 || this.batchNodeIds.size > 0 || this.batchEdgeIds.size > 0
 
     ctx.save()
-    ctx.scale(this.dpr, this.dpr)
+    ctx.scale(this.motionDpr, this.motionDpr)
     this.camera.transformInvert(ctx)
 
     // 1. 绘制潮流发光粒子与方向箭头（仅在动效开启时绘制动态流动；暂停时仍保留静态选中标记）
@@ -1365,18 +1427,32 @@ export class NodeMapBoard extends Scene {
     return { center, distance }
   }
 
+  private onGesture = (event: Event) => {
+    event.preventDefault()
+  }
+
   private onPointerDown = (event: PointerEvent) => {
-    if (event.button !== 0) return
-    const [first] = this.pointers.values()
-    if (first ? event.pointerType !== 'touch' || first.pointerType !== 'touch' : !event.isPrimary) return
-    if (this.pointers.size >= 2) {
-      this.resetPointerGesture()
+    if (event.pointerType !== 'touch') {
+      if (event.button !== 0 || !event.isPrimary || this.pointers.size > 0) return
+      this.cancelFly()
+      this.pointers.set(event.pointerId, event)
+      this.container.setPointerCapture?.(event.pointerId)
+      this.dragging = false
+      this.downClient = { x: event.clientX, y: event.clientY }
+      this.controls.pointerdown(event)
+      return
+    }
+    // 触控输入：放行任意触点进入 pointers Map，防止左手擦碰顶栏占走 isPrimary=true 后右手双指瘫痪
+    for (const [id, existing] of this.pointers) {
+      if (existing.pointerType !== 'touch') this.pointers.delete(id)
+    }
+    if (!this.pointers.has(event.pointerId) && this.pointers.size >= 2) {
       return
     }
     this.cancelFly()
     this.pointers.set(event.pointerId, event)
     this.container.setPointerCapture?.(event.pointerId)
-    if (!first) {
+    if (this.pointers.size === 1) {
       this.dragging = false
       this.downClient = { x: event.clientX, y: event.clientY }
       this.controls.pointerdown(event)
@@ -1384,6 +1460,7 @@ export class NodeMapBoard extends Scene {
     }
     this.controls.pointerup()
     this.dragging = true
+    this.cancelLoopHandles()
     this.callbacks.onHover(null)
     const { center, distance } = this.touchPair()
     this.pinch = { anchor: this.getWorldByPage(center.x, center.y), distance, zoom: this.camera.zoom }
@@ -1413,7 +1490,10 @@ export class NodeMapBoard extends Scene {
       return
     }
     this.pointers.set(event.pointerId, event)
-    this.dragging = true
+    if (!this.dragging) {
+      this.dragging = true
+      this.cancelLoopHandles()
+    }
     this.container.style.cursor = 'grabbing'
     if (this.hovered) {
       this.hovered = null
@@ -1483,20 +1563,31 @@ export class NodeMapBoard extends Scene {
     if (this.pointers.has(event.pointerId)) this.resetPointerGesture()
   }
 
+  private onLostPointerCapture = (event: PointerEvent) => {
+    if (!this.pointers.delete(event.pointerId)) return
+    const [remaining] = this.pointers.values()
+    if (remaining) {
+      this.pinch = undefined
+      this.controls.pointerdown(remaining)
+      return
+    }
+    this.resetPointerGesture()
+  }
+
   private resetPointerGesture = () => {
     this.pointers.clear()
     this.pinch = undefined
     this.dragging = false
     this.controls.pointerup()
-    if (!this.cleanedUp) this.container.style.cursor = this.hovered ? 'pointer' : 'grab'
+    if (!this.cleanedUp) {
+      this.container.style.cursor = this.hovered ? 'pointer' : 'grab'
+      this.ensureLoopState()
+    }
   }
 
   private onVisibilityChange = () => {
     if (document.hidden) {
-      if (this.rafId !== null) {
-        cancelAnimationFrame(this.rafId)
-        this.rafId = null
-      }
+      this.cancelLoopHandles()
       this.lastTickTime = null
     } else {
       this.ensureLoopState()
@@ -1507,16 +1598,16 @@ export class NodeMapBoard extends Scene {
     if (this.cleanedUp) return
     this.cleanedUp = true
     this.cancelFly()
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId)
-      this.rafId = null
-    }
+    this.cancelLoopHandles()
     this.container.removeEventListener('wheel', this.onWheel)
     this.container.removeEventListener('pointerdown', this.onPointerDown)
     this.container.removeEventListener('pointermove', this.onPointerMove)
     this.container.removeEventListener('pointerup', this.onPointerUp)
     this.container.removeEventListener('pointerleave', this.onPointerLeave)
     this.container.removeEventListener('pointercancel', this.onPointerCancel)
+    this.container.removeEventListener('lostpointercapture', this.onLostPointerCapture)
+    this.container.removeEventListener('gesturestart', this.onGesture)
+    this.container.removeEventListener('gesturechange', this.onGesture)
     this.container.removeEventListener('dblclick', this.onDoubleClick)
     document.removeEventListener('visibilitychange', this.onVisibilityChange)
     window.removeEventListener('blur', this.resetPointerGesture)

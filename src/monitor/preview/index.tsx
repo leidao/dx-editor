@@ -103,8 +103,25 @@ function resolveDrilldownPath(
 function Clock() {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const interval = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(interval)
+    let interval: number | undefined
+    const syncTimer = () => {
+      const hiddenOnMobile = typeof window !== 'undefined' && window.innerWidth < 850
+      if (hiddenOnMobile) {
+        if (interval !== undefined) {
+          window.clearInterval(interval)
+          interval = undefined
+        }
+      } else if (interval === undefined) {
+        setNow(Date.now())
+        interval = window.setInterval(() => setNow(Date.now()), 1000)
+      }
+    }
+    syncTimer()
+    window.addEventListener('resize', syncTimer)
+    return () => {
+      window.removeEventListener('resize', syncTimer)
+      if (interval !== undefined) window.clearInterval(interval)
+    }
   }, [])
   return <time>{new Date(now).toLocaleTimeString('zh-CN', { hour12: false })}</time>
 }
@@ -570,6 +587,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     return { title, source }
   }, [project, location, labels])
   const [side, setSide] = usePanel(gridMap ? 99999 : 850)
+  const [mobileSheetExpanded, setMobileSheetExpanded] = useState(false)
   const [motion, setMotion] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [rate, setRate] = useState(1)
   const motionRef = useRef(motion)
@@ -635,8 +653,9 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const good = Object.values(live.samples).filter(sample => sample.quality === 'good').length
   const simCount = project.sources.filter(source => source.kind === 'sim').length
   const online = Object.values(live.sources).filter(state => state.state === 'online').length
-  const show = useCallback((next: Tab) => {
+  const show = useCallback((next: Tab, expandSheet = false) => {
     setTab(next)
+    if (expandSheet) setMobileSheetExpanded(true)
     setSide(true)
   }, [setSide])
 
@@ -645,7 +664,8 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     setSelection(item)
     setKey(value => value + 1)
     if (item.entityId) {
-      show('values')
+      setMobileSheetExpanded(false)
+      show('values', false)
     }
   }, [show])
 
@@ -966,6 +986,10 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const boardThemeProfileRef = useRef(boardThemeProfile)
   boardThemeProfileRef.current = boardThemeProfile
 
+  const handlePinchStart = useCallback(() => {
+    setMobileSheetExpanded(false)
+  }, [])
+
   useLayoutEffect(() => {
     const viewport = new MonitorBoard(
       canvas.current!,
@@ -980,7 +1004,8 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       boundsLimitedRef.current,
       handleDrilldown,
       handleTopologySwitchClick,
-      dismissSwitchPopover
+      dismissSwitchPopover,
+      handlePinchStart
     )
     viewport.setCanvasThemeProfile(boardThemeProfileRef.current)
     board.current = viewport
@@ -1020,7 +1045,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       viewport.destroy()
       board.current = undefined
     }
-  }, [activeDrawing, runtime, select, handleZoomChanged, sessionRouting, handleBoardHover, handleCanvasControlAction, handleDrilldown, handleTopologySwitchClick, dismissSwitchPopover, gridMap, setSide])
+  }, [activeDrawing, runtime, select, handleZoomChanged, sessionRouting, handleBoardHover, handleCanvasControlAction, handleDrilldown, handleTopologySwitchClick, dismissSwitchPopover, handlePinchStart, gridMap, setSide])
 
   useLayoutEffect(() => {
     board.current?.setCanvasThemeProfile(boardThemeProfile)
@@ -1314,14 +1339,14 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         >
           <SearchOutlined /><span>检索</span>
         </button>
-        <button type="button" onClick={() => show('sources')} className="dx-run-mode">
+        <button type="button" onClick={() => show('sources', true)} className="dx-run-mode">
           <i className={online > 0 ? 'active' : ''} />{simCount && project.sources.length === simCount ? '本地模拟' : `在线源 ${online}/${project.sources.length}`}
         </button>
         <button
           type="button"
           aria-label={`${alarms.length} 告警`}
           title={`${alarms.length} 告警`}
-          onClick={() => show('alarms')}
+          onClick={() => show('alarms', true)}
           className={`dx-run-alarms-btn${alarms.length ? ' has-alarms' : ''}`}
         >
           <BellOutlined />{alarms.length}<span className="dx-run-alarm-tail"> 告警</span>
@@ -1728,16 +1753,29 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           className="dx-rail-toggle"
           aria-label={side ? '收起监视面板' : '展开监视面板'}
           title={side ? '收起监视面板' : '展开监视面板'}
-          onClick={() => setSide(!side)}
+          onClick={() => {
+            if (!side) setMobileSheetExpanded(true)
+            setSide(!side)
+          }}
         >
           {side ? <RightOutlined aria-hidden /> : <LeftOutlined aria-hidden />}
         </button>
       </div>
-      {side && <aside className="dx-live">
+      {side && <aside className={`dx-live ${mobileSheetExpanded ? 'is-sheet-expanded' : 'is-sheet-peek'}`}>
         <nav>{(Object.keys(tabs) as Tab[]).map(id => <button key={id}
-          aria-pressed={id === tab} onClick={() => show(id)}>
+          aria-pressed={id === tab} onClick={() => show(id, true)}>
           {tabs[id]}{id === 'alarms' && alarms.length > 0 && <em>{alarms.length}</em>}
         </button>)}
+          <button
+            type="button"
+            className="dx-sheet-expand-btn"
+            aria-label={mobileSheetExpanded ? '收起' : '详情'}
+            title={mobileSheetExpanded ? '收起为底部紧凑矮栏' : '展开完整监视详情'}
+            data-testid="live-sheet-toggle"
+            onClick={() => setMobileSheetExpanded(v => !v)}
+          >
+            {mobileSheetExpanded ? '收起 ▼' : '详情 ▲'}
+          </button>
           <button className="dx-close-panel" aria-label="关闭面板" title="关闭面板" onClick={() => setSide(false)}><RightOutlined aria-hidden /></button>
         </nav>
         {tab === 'values' && (

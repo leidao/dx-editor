@@ -103,6 +103,14 @@ function utf8ByteLength(text: string): number {
   return new Blob([text]).size
 }
 
+function isMobileCoarseViewport(): boolean {
+  if (typeof window === 'undefined') return false
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+    return true
+  }
+  return typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth < 768
+}
+
 function countTreeObjects(children: IObject[]): number {
   let count = 0
   visitObjects(children, () => { count++ })
@@ -214,7 +222,11 @@ export class EditorView extends EventDispatcher {
     }
     if (option.reportError) this.reportError = option.reportError
     this.camera = new Camera()
-    this.ground = new Scene({ container: this.domElement, camera: this.camera })
+    this.ground = new Scene({
+      container: this.domElement,
+      camera: this.camera,
+      maxDpr: () => (isMobileCoarseViewport() ? 1.5 : Infinity)
+    })
     this.tree = new Scene({ container: this.domElement, camera: this.camera })
     this.detachTreeTheme = installSceneThemeAdapter(this.tree, () => resolveCanvasThemeProfile(this.project?.background))
     // 统一收口所有直接调用 tree.render() 的内容编辑路径，自动同步跨线跳弧；
@@ -224,7 +236,11 @@ export class EditorView extends EventDispatcher {
     this.tree.render = () => {
       this.renderTree()
     }
-    this.sky = new Scene({ container: this.domElement, camera: this.camera })
+    this.sky = new Scene({
+      container: this.domElement,
+      camera: this.camera,
+      maxDpr: () => (isMobileCoarseViewport() ? 2.0 : Infinity)
+    })
     // 控制器相关
     this.orbitControler = new OrbitControler(this.tree)
     this.orbitControler.maxZoom = 50
@@ -310,10 +326,32 @@ export class EditorView extends EventDispatcher {
     this.renderLayers()
   }
 
-  private renderLayers() {
+  private hasActiveSkyOverlay(): boolean {
+    if (this.ruler?.visible) return true
+    if (this.guideline?.visible) return true
+    if ((this.selector?.list.length ?? 0) > 0 || Boolean(this.selector?.hoverTarget)) return true
+    if (this.tool?.activeTool?.pending) return true
+    if (this.locateHighlight?.activeTarget) return true
+    for (const child of this.sky?.children ?? []) {
+      if (
+        child !== this.guideline &&
+        child !== this.selectionLayer &&
+        child !== this.locateHighlight &&
+        child !== this.ruler?.group &&
+        child.visible
+      ) {
+        return true
+      }
+    }
+    return false
+  }
+
+  private renderLayers(skipIdleSky = false) {
     this.ground.render()
     this.renderTreeVisualOnly()
-    this.sky.render()
+    if (!skipIdleSky || this.hasActiveSkyOverlay()) {
+      this.sky.render()
+    }
   }
 
   onWheel = (event: WheelEvent) => {
@@ -544,15 +582,32 @@ export class EditorView extends EventDispatcher {
     this.cancelPointer()
   }
 
+  onLostPointerCapture = (event: PointerEvent) => {
+    if (!event) return
+    if (event.pointerType === 'touch') {
+      if (this.touchPointers?.has(event.pointerId)) {
+        this.onPointerup(event)
+      }
+      return
+    }
+    if (this.pointer?.id === event.pointerId || this.resizing?.pointer === event.pointerId) {
+      this.cancelPointer()
+    }
+  }
+
+  private onGesture = (event: Event) => {
+    event.preventDefault()
+  }
+
   onPointerdown = (event: PointerEvent) => {
-    if (this.suspended || event.button !== 0) return
+    if (this.suspended) return
 
     // 触控专属分流（双指捏合缩放 + 选择工具单指防误触平移）；桌面 mouse / pen 路径 100% 原样保留
     if (event.pointerType === 'touch') {
       const touchPointers = (this.touchPointers ??= new Map())
       this.doFlushPendingTouchMove()
-      if (touchPointers.size >= 2) {
-        this.cancelPointer()
+      if (!touchPointers.has(event.pointerId) && touchPointers.size >= 2) {
+        // 已有双指在画布捏合时忽略第 3 指擦碰，保持头两个活跃触点连续缩放不中断
         return
       }
       touchPointers.set(event.pointerId, event)
@@ -563,6 +618,7 @@ export class EditorView extends EventDispatcher {
         this.abortSinglePointerAction(true)
         this.touchGestureMoved = true
         this.selector.hoverTarget = null
+        this.dispatchEvent(EditorEvent.PINCH_START, new EditorEvent('pinch'))
         const { center, distance } = this.getTouchPair()
         this.touchPinch = {
           anchor: this.tree.getWorldByPage(center.x, center.y),
@@ -607,7 +663,7 @@ export class EditorView extends EventDispatcher {
     }
 
     // 忽略非主指针及并发重入，确保桌面单手势单指针原子语义
-    if (event.isPrimary === false || this.downing || this.resizing) return
+    if (event.button !== 0 || event.isPrimary === false || this.downing || this.resizing) return
     if (this.selector.editing) this.selector.closeInnerEditor()
     const corner = this.selectionLayer.hit(event)
     if (corner) {
@@ -1878,6 +1934,9 @@ export class EditorView extends EventDispatcher {
     /* 滑动滚轮缩放 */
     this.domElement.addEventListener('wheel', this.onWheel, { passive: false })
     this.domElement.addEventListener('pointerdown', this.onPointerdown)
+    this.domElement.addEventListener('lostpointercapture', this.onLostPointerCapture)
+    this.domElement.addEventListener('gesturestart', this.onGesture, { passive: false })
+    this.domElement.addEventListener('gesturechange', this.onGesture, { passive: false })
     window.addEventListener('pointermove', this.onPointermove, { passive: true })
     window.addEventListener('pointerup', this.onPointerup)
     window.addEventListener('pointercancel', this.onPointercancel)
@@ -1935,13 +1994,14 @@ export class EditorView extends EventDispatcher {
     })
 
     this.orbitControler.addEventListener(OrbitEvent.CHANGE, (event) => {
-      if (event.type === 'move' || event.type === 'wheel') this.fitToWindow = false
+      const isPanOrZoom = event.type === 'move' || event.type === 'wheel'
+      if (isPanOrZoom) this.fitToWindow = false
       // A wheel pan changes the world point under a stationary pointer.
       // Reuse the active tool's move logic, without starting a drag or a tap.
       if (this.drawingPointer && this.guideline.visible && !this.suspended && !this.downing && !this.resizing) {
         this.dispatchEvent(MyPointerEvent.MOVE, new MyPointerEvent('move', this.drawingPointer))
       }
-      this.renderLayers()
+      this.renderLayers(isPanOrZoom)
     })
 
     const refreshThemeLayers = () => this.renderLayers()
@@ -1963,6 +2023,9 @@ export class EditorView extends EventDispatcher {
     /* 滑动滚轮缩放 */
     this.domElement.removeEventListener('wheel', this.onWheel)
     this.domElement.removeEventListener('pointerdown', this.onPointerdown)
+    this.domElement.removeEventListener('lostpointercapture', this.onLostPointerCapture)
+    this.domElement.removeEventListener('gesturestart', this.onGesture)
+    this.domElement.removeEventListener('gesturechange', this.onGesture)
     window.removeEventListener('pointermove', this.onPointermove)
     window.removeEventListener('pointerup', this.onPointerup)
     window.removeEventListener('pointercancel', this.onPointercancel)

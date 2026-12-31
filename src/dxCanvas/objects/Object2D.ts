@@ -34,6 +34,38 @@ export interface IObject {
   [key: string]: any;
 }
 
+function cloneJsonValue(val: unknown): unknown {
+  if (val === null || typeof val === 'boolean' || typeof val === 'string') return val
+  if (typeof val === 'number') return Number.isFinite(val) ? (val === 0 ? 0 : val) : null
+  if (typeof val !== 'object') return undefined
+  if (typeof (val as { toJSON?: unknown }).toJSON === 'function') {
+    return cloneJsonValue((val as { toJSON: () => unknown }).toJSON())
+  }
+  if (Array.isArray(val)) {
+    const out = new Array<unknown>(val.length)
+    for (let i = 0; i < val.length; i++) {
+      const item = cloneJsonValue(val[i])
+      out[i] = item === undefined ? null : item
+    }
+    return out
+  }
+  return cloneJsonObject(val as Record<string, unknown>)
+}
+
+/** 等价于 JSON.parse(JSON.stringify(obj)) 的零序列化纯对象深克隆（自动剥离 undefined 键与函数，非有限数转 null） */
+export function cloneJsonObject<T extends Record<string, unknown>>(obj: T): T {
+  if (!obj || typeof obj !== 'object') return {} as T
+  const keys = Object.keys(obj)
+  if (keys.length === 0) return {} as T
+  const out: Record<string, unknown> = {}
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]
+    const cloned = cloneJsonValue(obj[key])
+    if (cloned !== undefined) out[key] = cloned
+  }
+  return out as T
+}
+
 
 abstract class Object2D extends EventDispatcher {
   /** 自定义属性 */
@@ -138,7 +170,7 @@ abstract class Object2D extends EventDispatcher {
 
   get isHitBounds() {
     const { parent } = this
-    if (!this.hitBounds) return false
+    if (!this.hitBounds || !this.enableBoundsBoxOptimize) return false
     if (!parent?.isHitBounds) return false
     return this.enableCamera
   }
@@ -217,8 +249,9 @@ abstract class Object2D extends EventDispatcher {
     if (this.isEnableCamera && this.isHitBounds) {
       const scene = this.getScene()
       if (!scene) return
-      // 判断是否在视口内
-      if (!scene.bounds.hit(this.bounds)) return
+      // 判断是否在视口剔除盒内（外扩 64px 保护边缘粗线、阴影与告警波纹）
+      const cullBox = scene.cullBounds ?? scene.bounds
+      if (!cullBox.hit(this.bounds)) return
     }
     ctx.save()
     /*  矩阵变换 */
@@ -266,10 +299,10 @@ abstract class Object2D extends EventDispatcher {
     object.index = this.index
     object.uuid = this.uuid
     // object.state = this.state
-    object.userData = JSON.parse(JSON.stringify(this.userData))
-    object.style = JSON.parse(JSON.stringify(this.style))
-    object.hoverStyle = JSON.parse(JSON.stringify(this.hoverStyle))
-    object.selectStyle = JSON.parse(JSON.stringify(this.selectStyle))
+    object.userData = cloneJsonObject(this.userData)
+    object.style = cloneJsonObject(this.style as Record<string, unknown>)
+    object.hoverStyle = cloneJsonObject(this.hoverStyle as Record<string, unknown>)
+    object.selectStyle = cloneJsonObject(this.selectStyle as Record<string, unknown>)
     if (!this.visible) object.visible = this.visible
     if (this.locked) object.locked = this.locked
     if (!this.enableCamera) object.enableCamera = this.enableCamera

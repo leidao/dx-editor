@@ -7,8 +7,10 @@
  */
 
 
+import { Bounds } from "../math/Bounds";
 import { Vector2 } from "../math/Vector2";
 import { Group } from "../objects/Group";
+import { invalidateTextMeasureCache } from "../objects/Text";
 import { getDprScale } from "../utils";
 import { Camera } from "./Camera";
 
@@ -16,7 +18,10 @@ type SceneType = {
   container: HTMLDivElement
   camera?: Camera
   autoCenter?: boolean
+  maxDpr?: number | (() => number)
 }
+
+const VIEWPORT_CULL_MARGIN_PX = 64
 
 class Scene extends Group {
   private frame: number | null = null
@@ -24,6 +29,9 @@ class Scene extends Group {
   private disposed = false
   private observer?: ResizeObserver
   private onFontsReady?: () => void
+  maxDpr?: number | (() => number)
+  /** 视口外剔除安全包围盒（含 64px 屏幕边距，不影响对外暴露的精确视口 bounds） */
+  readonly cullBounds = new Bounds()
   /** canvas元素 */
   _canvas = document.createElement('canvas')
   /** canvas 上下文对象 */
@@ -40,9 +48,11 @@ class Scene extends Group {
   constructor(attr: SceneType) {
     super()
     this.setOption(attr)
+    this.dpr = this.resolveEffectiveDpr()
     this._canvas.style.position = 'absolute'
     this._canvas.style.left = '0px'
     this._canvas.style.top = '0px'
+    this._canvas.style.touchAction = 'none'
     // Respect absolutely positioned editor and preview surfaces. Replacing their
     // positioning context can collapse the viewport to zero height.
     if (getComputedStyle(this.container).position === 'static') this.container.style.position = 'relative'
@@ -52,6 +62,20 @@ class Scene extends Group {
 
     this.setViewPort(width, height)
     this.listen()
+  }
+
+  override get isEnableCamera() {
+    return true
+  }
+
+  override get isHitBounds() {
+    return true
+  }
+
+  private resolveEffectiveDpr(): number {
+    const raw = getDprScale()
+    const cap = typeof this.maxDpr === 'function' ? this.maxDpr() : this.maxDpr
+    return typeof cap === 'number' && Number.isFinite(cap) && cap > 0 ? Math.min(raw, cap) : raw
   }
 
   /** 设置视口大小 */
@@ -121,9 +145,18 @@ class Scene extends Group {
   }
 
   computeBoundsBox = () => {
-    const { bounds, viewPort } = this
-    bounds.min = this.getWorldByPage(0, 0)
-    bounds.max = this.getWorldByPage(viewPort.viewportWidth, viewPort.viewportHeight)
+    const { bounds, cullBounds, viewPort } = this
+    const v0 = this.getWorldByPage(0, 0)
+    const v1 = this.getWorldByPage(viewPort.viewportWidth, viewPort.viewportHeight)
+    bounds.min.set(Math.min(v0.x, v1.x), Math.min(v0.y, v1.y))
+    bounds.max.set(Math.max(v0.x, v1.x), Math.max(v0.y, v1.y))
+    const p0 = this.getWorldByPage(-VIEWPORT_CULL_MARGIN_PX, -VIEWPORT_CULL_MARGIN_PX)
+    const p1 = this.getWorldByPage(
+      viewPort.viewportWidth + VIEWPORT_CULL_MARGIN_PX,
+      viewPort.viewportHeight + VIEWPORT_CULL_MARGIN_PX
+    )
+    cullBounds.min.set(Math.min(p0.x, p1.x), Math.min(p0.y, p1.y))
+    cullBounds.max.set(Math.max(p0.x, p1.x), Math.max(p0.y, p1.y))
   }
 
   // page坐标指canvas坐标
@@ -182,7 +215,7 @@ class Scene extends Group {
     const width = this.container.clientWidth
     const height = this.container.clientHeight
     if (!width || !height) return
-    const dpr = getDprScale()
+    const dpr = this.resolveEffectiveDpr()
     const { viewportWidth, viewportHeight } = this.viewPort
     if (width === viewportWidth && height === viewportHeight && dpr === this.dpr) return
     this.dpr = dpr
@@ -197,6 +230,7 @@ class Scene extends Group {
 
   private remeasure = () => {
     if (this.disposed) return
+    invalidateTextMeasureCache()
     for (const child of this.children) {
       if (child.tag === 'Text' || child instanceof Group) child.computeBoundsBox(true)
     }

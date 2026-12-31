@@ -1,13 +1,16 @@
 import { Bounds, Box, Group, Img, Line, Rect, Text, Vector2, Object2D, OrbitControler, OrbitEvent, Scene, type FitPadding, type StandStyleType } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
 import {
-  MAX_SVG_RASTER_CACHE,
+  MAX_SVG_RASTER_PIXELS,
   MAX_SVG_RASTER_SIDE,
+  RUNTIME_SVG_RASTER_CACHE_LIMIT,
   SVG_RASTER_IDLE_MS,
   computeSvgRasterBucket,
+  createHiDpiPassthroughContext,
   createSvgRasterScheduler,
   createThemedCanvasContext,
   getContextColorMapper,
+  resolveCanvasThemeProfile,
   rewriteSvgDataUri,
   rewriteSvgUriForRasterSize,
   type CanvasThemeProfile,
@@ -72,6 +75,15 @@ export type CoLocatedState = {
 
 // 30fps 目标节拍留出 VSync 抖动与帧内耗时余量，确保 60Hz（每 2 帧）/ 120Hz（每 4 帧）稳定命中 30fps 不掉至 20fps
 const MOTION_FRAME_INTERVAL_MS = 30
+const MOBILE_MOTION_FRAME_INTERVAL_MS = 50
+
+function isMobileCoarseViewport(): boolean {
+  if (typeof window === 'undefined') return false
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+    return true
+  }
+  return typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth < 768
+}
 
 function isDarkHex(color?: string): boolean {
   if (typeof color !== 'string') return false
@@ -96,6 +108,7 @@ export class MonitorBoard extends Scene {
   private pinned = false
   private resizeBoard: ResizeObserver
   private animate?: number
+  private animateTimer?: ReturnType<typeof setTimeout>
   private flyFrame?: number
   private pulseUntil = 0
   private pulseDuration = 1600
@@ -118,6 +131,7 @@ export class MonitorBoard extends Scene {
   private darkSurface = false
   private canvasThemeProfile?: CanvasThemeProfile
   private themedCtx?: CanvasRenderingContext2D
+  private passthroughSvgCtx?: CanvasRenderingContext2D
   private themedSvgScheduler?: SvgRasterScheduler
   private gridThemeMode: 'dark' | 'light' = 'light'
   private labelsEnabled = true
@@ -177,7 +191,8 @@ export class MonitorBoard extends Scene {
     initialBoundsLimit = true,
     private onPageLink?: (link: PageLink) => void,
     private onTopologySwitchClick?: (payload: TopologySwitchClickPayload) => void,
-    private onViewportInteract?: () => void
+    private onViewportInteract?: () => void,
+    private onPinchStart?: () => void
   ) {
     super({ container })
     this.boundsLimitEnabled = initialBoundsLimit
@@ -229,7 +244,9 @@ export class MonitorBoard extends Scene {
     container.addEventListener('dblclick', this.onDblClick)
     container.addEventListener('pointerleave', this.onLeave)
     container.addEventListener('pointercancel', this.onCancel)
-    container.addEventListener('lostpointercapture', this.onCancel)
+    container.addEventListener('lostpointercapture', this.onLostCapture)
+    container.addEventListener('gesturestart', this.onGesture, { passive: false })
+    container.addEventListener('gesturechange', this.onGesture, { passive: false })
     window.addEventListener('blur', this.cancelPan)
     document.addEventListener('visibilitychange', this.onVisibilityChange)
     this.fit()
@@ -356,6 +373,16 @@ export class MonitorBoard extends Scene {
     return maxX - minX < 160 && maxY - minY < 160
   }
 
+  private getSvgBitmapsPixelTotal(): number {
+    let sum = 0
+    for (const bmp of this.svgBitmaps.values()) {
+      const w = Number(bmp.width) || 0
+      const h = Number(bmp.height) || 0
+      if (w > 0 && h > 0) sum += w * h
+    }
+    return sum
+  }
+
   private putSvgBitmapLru(cacheKey: string, bitmap: HTMLCanvasElement) {
     const existing = this.svgBitmaps.get(cacheKey)
     if (existing) {
@@ -365,7 +392,11 @@ export class MonitorBoard extends Scene {
       }
       this.svgBitmaps.delete(cacheKey)
     }
-    while (this.svgBitmaps.size >= MAX_SVG_RASTER_CACHE) {
+    const incomingPixels = Math.max(0, (Number(bitmap.width) || 0) * (Number(bitmap.height) || 0))
+    while (
+      this.svgBitmaps.size >= RUNTIME_SVG_RASTER_CACHE_LIMIT ||
+      (this.svgBitmaps.size > 0 && this.getSvgBitmapsPixelTotal() + incomingPixels > MAX_SVG_RASTER_PIXELS)
+    ) {
       const oldestKey = this.svgBitmaps.keys().next().value
       if (oldestKey === undefined) break
       const oldest = this.svgBitmaps.get(oldestKey)
@@ -390,10 +421,18 @@ export class MonitorBoard extends Scene {
     return hit
   }
 
-  private findFallbackSvgBitmap(prefix: string): HTMLCanvasElement | undefined {
+  private findFallbackSvgBitmap(prefix: string, targetPw?: number): HTMLCanvasElement | undefined {
     let candidate: HTMLCanvasElement | undefined
+    let bestDist = Infinity
     for (const [key, bmp] of this.svgBitmaps) {
-      if (key.startsWith(prefix) && bmp.width > 0 && bmp.height > 0) {
+      if (!key.startsWith(prefix) || !(bmp.width > 0 && bmp.height > 0)) continue
+      if (targetPw === undefined || !(targetPw > 0)) {
+        candidate = bmp
+        continue
+      }
+      const dist = Math.abs(bmp.width - targetPw)
+      if (dist <= bestDist) {
+        bestDist = dist
         candidate = bmp
       }
     }
@@ -435,9 +474,7 @@ export class MonitorBoard extends Scene {
           rawDraw(ctx)
           return
         }
-        const zoomBucket = Math.max(1, computeSvgRasterBucket(1, this.camera.zoom))
-        const dprZoomScale = Math.min(8, Math.max(2, Math.ceil((Number(this.dpr) || 1) * zoomBucket)))
-        const rasterBucket = Math.min(8, Math.pow(2, Math.ceil(Math.log2(dprZoomScale))))
+        const rasterBucket = computeSvgRasterBucket(Number(this.dpr) || 1, this.camera.zoom)
         const scale = Math.min(rasterBucket, MAX_SVG_RASTER_SIDE / Math.max(sx, sy))
         const pw = Math.max(1, Math.round(sx * scale))
         const ph = Math.max(1, Math.round(sy * scale))
@@ -826,8 +863,8 @@ export class MonitorBoard extends Scene {
       this.controls.minZoom = Math.max(0.08, Number((rawFit * 0.85).toFixed(3)))
       this.controls.maxZoom = 3.2
     } else {
-      this.controls.minZoom = Math.max(0.08, Number((baseFit * 0.72).toFixed(3)))
-      this.controls.maxZoom = Math.max(Number((baseFit * 2.4).toFixed(2)), Math.min(6.0, Number((baseFit * 4.2).toFixed(2))))
+      this.controls.minZoom = Math.max(0.02, Math.min(0.08, Number((baseFit * 0.5).toFixed(3))))
+      this.controls.maxZoom = Math.max(4.0, Number((baseFit * 8).toFixed(2)))
     }
     if (this.camera.zoom < this.controls.minZoom) this.camera.zoom = this.controls.minZoom
     else if (this.camera.zoom > this.controls.maxZoom) this.camera.zoom = this.controls.maxZoom
@@ -1563,20 +1600,40 @@ export class MonitorBoard extends Scene {
     return { center, distance }
   }
 
+  private onGesture = (event: Event) => {
+    event.preventDefault()
+  }
+
   private onDown = (event: PointerEvent) => {
-    if (event.button !== 0) return
+    if (event.pointerType !== 'touch') {
+      if (event.button !== 0 || !event.isPrimary || this.pointers.size > 0) return
+      this.stopFly()
+      this.pointers.set(event.pointerId, event)
+      this.container.setPointerCapture(event.pointerId)
+      this.controls.pointerdown(event)
+      return
+    }
+    // 触控输入：放行任意 pointerId 进入 pointers Map，不因持机手指擦碰外层 UI 占走 isPrimary=true 而瘫痪
+    for (const [id, existing] of this.pointers) {
+      if (existing.pointerType !== 'touch') this.pointers.delete(id)
+    }
     this.stopFly()
-    const [first] = this.pointers.values()
-    if (first ? event.pointerType !== 'touch' || first.pointerType !== 'touch' : !event.isPrimary) return
-    if (this.pointers.size >= 2) return this.cancelPan()
+    if (!this.pointers.has(event.pointerId) && this.pointers.size >= 2) {
+      return
+    }
     this.pointers.set(event.pointerId, event)
     this.container.setPointerCapture(event.pointerId)
-    if (!first) return this.controls.pointerdown(event)
+    if (this.pointers.size === 1) {
+      this.controls.pointerdown(event)
+      return
+    }
     // Once a second contact arrives, neither release can be a device tap.
     this.controls.pointerup()
     this.moving = true
+    this.pauseAnimationTick()
     this.hoveredNode = undefined
     this.onHover?.(undefined)
+    this.onPinchStart?.()
     const { center, distance } = this.touchPair()
     this.pinch = { anchor: this.getWorldByPage(center.x, center.y), distance, zoom: this.camera.zoom }
   }
@@ -1674,7 +1731,10 @@ export class MonitorBoard extends Scene {
     if (!this.moving && Math.hypot(event.clientX - pointer.clientX, event.clientY - pointer.clientY) < 4) return
     this.pointers.set(event.pointerId, event)
     this.container.style.cursor = 'grabbing'
-    this.moving = true
+    if (!this.moving) {
+      this.moving = true
+      this.pauseAnimationTick()
+    }
     this.hoveredNode = undefined
     this.onHover?.(undefined)
     this.fitToWindow = false
@@ -1828,20 +1888,64 @@ export class MonitorBoard extends Scene {
     if (this.pointers.has(event.pointerId)) this.cancelPan()
   }
 
+  private onLostCapture = (event: PointerEvent) => {
+    if (!this.pointers.delete(event.pointerId)) return
+    const [remaining] = this.pointers.values()
+    if (remaining) {
+      this.pinch = undefined
+      this.controls.pointerdown(remaining)
+      return
+    }
+    this.cancelPan()
+  }
+
+  private pauseAnimationTick() {
+    if (this.animateTimer !== undefined) {
+      clearTimeout(this.animateTimer)
+      this.animateTimer = undefined
+    }
+    if (this.animate !== undefined) {
+      cancelAnimationFrame(this.animate)
+      this.animate = undefined
+    }
+  }
+
+  private scheduleNextAnimationTick(now = performance.now()) {
+    if (this.destroyedBoard || this.animate !== undefined || this.animateTimer !== undefined) return
+    if (!isMobileCoarseViewport()) {
+      this.animate = requestAnimationFrame(this.tick)
+      return
+    }
+    const elapsedSinceLast = now - this.lastFrame
+    const waitMs = Math.max(0, Math.floor(MOBILE_MOTION_FRAME_INTERVAL_MS - elapsedSinceLast - 12))
+    if (waitMs >= 14) {
+      this.animateTimer = setTimeout(() => {
+        this.animateTimer = undefined
+        if (this.destroyedBoard || !this.playing || !this.hasMotion || document.hidden || this.moving || this.pinch) {
+          return
+        }
+        this.animate = requestAnimationFrame(this.tick)
+      }, waitMs)
+    } else {
+      this.animate = requestAnimationFrame(this.tick)
+    }
+  }
+
   private cancelPan = () => {
+    const wasActive = this.moving || Boolean(this.pinch)
     this.pointers.clear()
     this.pinch = undefined
     this.moving = false
     this.controls.pointerup()
     this.container.style.cursor = 'grab'
+    if (wasActive && !this.destroyedBoard) {
+      this.syncAnimationLoop()
+    }
   }
 
   private onVisibilityChange = () => {
     if (document.hidden) {
-      if (this.animate !== undefined) {
-        cancelAnimationFrame(this.animate)
-        this.animate = undefined
-      }
+      this.pauseAnimationTick()
       this.previousTime = undefined
     } else {
       this.syncAnimationLoop()
@@ -1850,15 +1954,15 @@ export class MonitorBoard extends Scene {
 
   private syncAnimationLoop() {
     this.hasMotion = Boolean(this.vfx25d) || this.effects.some(effect => effect.animated && shown(effect.node))
-    if (this.playing && this.hasMotion && !document.hidden) {
+    const gestureActive = this.moving || Boolean(this.pinch)
+    if (this.playing && this.hasMotion && !document.hidden && !gestureActive) {
       this.previousTime ??= performance.now()
-      if (this.animate === undefined) this.animate = requestAnimationFrame(this.tick)
+      this.scheduleNextAnimationTick()
     } else {
-      if (this.animate !== undefined) {
-        cancelAnimationFrame(this.animate)
-        this.animate = undefined
+      this.pauseAnimationTick()
+      if (!this.playing || !this.hasMotion || document.hidden) {
+        this.previousTime = undefined
       }
-      this.previousTime = undefined
     }
   }
 
@@ -1875,12 +1979,15 @@ export class MonitorBoard extends Scene {
 
   private tick = (now: number) => {
     this.animate = undefined
-    if (!this.playing || !this.hasMotion || document.hidden) return
-    if (now - this.lastFrame >= MOTION_FRAME_INTERVAL_MS) {
+    if (!this.playing || !this.hasMotion || document.hidden || this.moving || this.pinch) return
+    const targetInterval = isMobileCoarseViewport()
+      ? MOBILE_MOTION_FRAME_INTERVAL_MS
+      : MOTION_FRAME_INTERVAL_MS
+    if (now - this.lastFrame >= targetInterval) {
       this.flushRender()
       this.lastFrame = Math.min(this.lastFrame, now)
     }
-    this.animate = requestAnimationFrame(this.tick)
+    this.scheduleNextAnimationTick(now)
   }
 
   private getLinePagePoints(line: Line): Vector2[] {
@@ -2312,6 +2419,21 @@ export class MonitorBoard extends Scene {
         this.ctx = rawCtx
       }
       this.paintThemedTrendFrames(rawCtx, this.canvasThemeProfile)
+    } else if (!this.gridMode) {
+      this.themedSvgScheduler ??= createSvgRasterScheduler(() => this.render(), SVG_RASTER_IDLE_MS)
+      this.passthroughSvgCtx ??= createHiDpiPassthroughContext(
+        rawCtx,
+        () => this.canvasThemeProfile ?? resolveCanvasThemeProfile(this.rawBackground, 'light', false),
+        () => this.render(),
+        () => ({ dpr: this.dpr, zoom: this.camera.zoom }),
+        this.themedSvgScheduler
+      )
+      this.ctx = this.passthroughSvgCtx
+      try {
+        super.drawFrame()
+      } finally {
+        this.ctx = rawCtx
+      }
     } else {
       super.drawFrame()
     }
@@ -3165,7 +3287,8 @@ export class MonitorBoard extends Scene {
     this.pendingSvgBitmapTasks.clear()
     this.themedSvgScheduler?.dispose()
     this.themedSvgScheduler = undefined
-    if (this.animate !== undefined) cancelAnimationFrame(this.animate)
+    this.passthroughSvgCtx = undefined
+    this.pauseAnimationTick()
     for (const bmp of this.svgBitmaps.values()) {
       bmp.width = 0
       bmp.height = 0
@@ -3179,7 +3302,9 @@ export class MonitorBoard extends Scene {
     this.container.removeEventListener('dblclick', this.onDblClick)
     this.container.removeEventListener('pointerleave', this.onLeave)
     this.container.removeEventListener('pointercancel', this.onCancel)
-    this.container.removeEventListener('lostpointercapture', this.onCancel)
+    this.container.removeEventListener('lostpointercapture', this.onLostCapture)
+    this.container.removeEventListener('gesturestart', this.onGesture)
+    this.container.removeEventListener('gesturechange', this.onGesture)
     window.removeEventListener('blur', this.cancelPan)
     document.removeEventListener('visibilitychange', this.onVisibilityChange)
     this.cancelPan()

@@ -292,7 +292,7 @@ export class Line extends Object2D {
 
   toJSON() {
     const object = super.toJSON();
-    object.points = JSON.parse(JSON.stringify(this.points))
+    object.points = this.points.map(([x, y]) => [x, y])
     // object.style = JSON.parse(JSON.stringify(this.style))
     return object
   }
