@@ -1,7 +1,8 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
 import type { CanvasRef } from './references'
 
-const ReferencePickerModal = lazy(() => import('./ReferencePickerModal'))
+const ReferencePickerModal = lazyRecoverable(() => import('./ReferencePickerModal'))
 
 type ReferencePickerProps = {
   targets: CanvasRef[]
@@ -33,9 +34,9 @@ export default function ReferencePicker({ targets, entityId, label, onLocate, cl
     </button>
     {/* Portal 事件仍沿 React 树冒泡，在内层弹窗处理完 Tab 和 Esc 后拦截。 */}
     {open && (
-      <Suspense fallback={null}>
+      <LazyChunkBoundary onError={close}>
         <ReferencePickerModal targets={targets} entityId={entityId} onLocate={onLocate} onClose={close} />
-      </Suspense>
+      </LazyChunkBoundary>
     )}
   </>
 }

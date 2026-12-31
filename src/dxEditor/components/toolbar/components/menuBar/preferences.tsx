@@ -1,9 +1,10 @@
-import { lazy, Suspense, useCallback, useContext, useState } from 'react'
+import { useCallback, useContext, useState } from 'react'
+import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
 import EditorContext from '@/dxEditor/context'
 import type { ShortcutEntry } from '@/dxEditor/keybord/keybordManger'
 import 快捷键 from '@/dxEditor/components/toolbar/icons/快捷键.svg?react'
 
-const ShortcutsModal = lazy(() => import('./ShortcutsModal'))
+const ShortcutsModal = lazyRecoverable(() => import('./ShortcutsModal'))
 
 export function useShortcutsController() {
   const editor = useContext(EditorContext)
@@ -21,9 +22,9 @@ export function useShortcutsController() {
   const closeShortcuts = () => setOpen(false)
 
   const modalElement = open ? (
-    <Suspense fallback={null}>
+    <LazyChunkBoundary onError={closeShortcuts}>
       <ShortcutsModal key={sessionId} open={open} entries={entries} onClose={closeShortcuts} />
-    </Suspense>
+    </LazyChunkBoundary>
   ) : null
 
   return { openShortcuts, modalElement }

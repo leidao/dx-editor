@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentType } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentType } from 'react'
 import { App as AntApp, Tooltip } from 'antd'
 import {
   CheckCircleOutlined,
@@ -10,6 +10,7 @@ import {
 } from '@ant-design/icons'
 import { OrbitEvent, Rect, Text, Group, type Object2D } from '@/dxCanvas'
 import CanvasContextMenu from '@/dxEditor/components/CanvasContextMenu'
+import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
 import PageTabsBar from '@/dxEditor/components/pageTabs/PageTabsBar'
 import type { TableRequest } from '@/dxEditor/components/TableDialog'
 import type { CustomSymbolDef } from '@/dxEditor/customSymbol/schema'
@@ -40,13 +41,13 @@ import type { ManagerTab } from '@/monitor/manager'
 import { usePanel } from './usePanel'
 import './App.scss'
 
-const DataManager = lazy(() => import('@/monitor/manager'))
-const Preview = lazy(() => import('@/monitor/preview'))
-const TableDialog = lazy(() => import('@/dxEditor/components/TableDialog'))
-const SymbolMakerModal = lazy(() => import('@/dxEditor/customSymbol/SymbolMakerModal'))
-const DslGeneratorModal = lazy(() => import('@/dxEditor/dsl/DslGeneratorModal'))
-const BayDialog = lazy(() => import('@/monitor/bays/BayDialog'))
-const CheckDialog = lazy(() => import('@/monitor/CheckDialog'))
+const DataManager = lazyRecoverable(() => import('@/monitor/manager'))
+const Preview = lazyRecoverable(() => import('@/monitor/preview'))
+const TableDialog = lazyRecoverable(() => import('@/dxEditor/components/TableDialog'))
+const SymbolMakerModal = lazyRecoverable(() => import('@/dxEditor/customSymbol/SymbolMakerModal'))
+const DslGeneratorModal = lazyRecoverable(() => import('@/dxEditor/dsl/DslGeneratorModal'))
+const BayDialog = lazyRecoverable(() => import('@/monitor/bays/BayDialog'))
+const CheckDialog = lazyRecoverable(() => import('@/monitor/CheckDialog'))
 
 type PanelRequest = { canvas: boolean; binding?: string; effect?: Binding['effect'] }
 type ManagerRequest = { tab: ManagerTab; entityId?: string; pointId?: string; sourceId?: string }
@@ -990,12 +991,12 @@ export default function App() {
       </div>
 
       {table && editor && (
-        <Suspense fallback={null}>
+        <LazyChunkBoundary onError={() => setTable(undefined)}>
           <TableDialog editor={editor} request={table} onClose={() => setTable(undefined)} />
-        </Suspense>
+        </LazyChunkBoundary>
       )}
       {symbolMaker && (
-        <Suspense fallback={null}>
+        <LazyChunkBoundary onError={() => setSymbolMaker(undefined)}>
           <SymbolMakerModal
             request={symbolMaker}
             onClose={() => setSymbolMaker(undefined)}
@@ -1006,18 +1007,18 @@ export default function App() {
               }
             }}
           />
-        </Suspense>
+        </LazyChunkBoundary>
       )}
       {dslModalOpen && editor && (
-        <Suspense fallback={null}>
+        <LazyChunkBoundary onError={() => setDslModalOpen(false)}>
           <DslGeneratorModal
             editor={editor}
             onClose={() => setDslModalOpen(false)}
           />
-        </Suspense>
+        </LazyChunkBoundary>
       )}
       {bayOpen && editor && (
-        <Suspense fallback={null}>
+        <LazyChunkBoundary onError={() => setBayOpen(false)}>
           <BayDialog
             project={editor.project}
             onCancel={() => setBayOpen(false)}
@@ -1027,10 +1028,10 @@ export default function App() {
               editor.tool.setActiveTool('placeBay', input)
             }}
           />
-        </Suspense>
+        </LazyChunkBoundary>
       )}
       {manager && editor && (
-        <Suspense fallback={null}>
+        <LazyChunkBoundary onError={() => setManager(undefined)}>
           <DataManager
             editor={editor}
             initialTab={manager.tab}
@@ -1041,10 +1042,10 @@ export default function App() {
             onLocate={(id, pointId) => locate(id, { pointId })}
             onInsert={id => widget('readout', id)}
           />
-        </Suspense>
+        </LazyChunkBoundary>
       )}
       {checking && inspection && (
-        <Suspense fallback={null}>
+        <LazyChunkBoundary onError={() => setChecking(false)}>
           <CheckDialog
             inspection={inspection}
             onClose={() => setChecking(false)}
@@ -1057,7 +1058,7 @@ export default function App() {
               } else if (item.tab) setManager({ tab: item.tab, entityId: item.entityId, sourceId: item.sourceId })
             }}
           />
-        </Suspense>
+        </LazyChunkBoundary>
       )}
       {nodemapOpen && NodeMapView && (
         <div className="dx-nodemap-overlay" role="dialog" aria-modal="true" aria-label="电网节点地图">
@@ -1065,9 +1066,9 @@ export default function App() {
         </div>
       )}
       {preview && (
-        <Suspense fallback={null}>
+        <LazyChunkBoundary onError={() => setPreview(undefined)}>
           <Preview drawing={preview.drawing} routing={preview.routing} onExit={() => setPreview(undefined)} />
-        </Suspense>
+        </LazyChunkBoundary>
       )}
     </EditorContext.Provider>
   )

@@ -1,10 +1,11 @@
-import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
+import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
 import type { Locate } from '@/dxEditor/layerAccess'
 import type { DeviceTagEntry } from '@/monitor/tagSearch'
 
-const TagSearchDialog = lazy(() => import('@/monitor/TagSearchDialog'))
+const TagSearchDialog = lazyRecoverable(() => import('@/monitor/TagSearchDialog'))
 
 const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
   const editor = useContext(EditorContext)
@@ -23,10 +24,12 @@ const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
       syncDocKey()
       const seq = ++buildSeqRef.current
       const doc = editor.getDocument()
-      void import('@/monitor/tagSearch').then(({ buildDrawingDeviceTagIndex }) => {
-        if (!active || seq !== buildSeqRef.current) return
-        setEntries(buildDrawingDeviceTagIndex(doc))
-      })
+      void import('@/monitor/tagSearch')
+        .then(({ buildDrawingDeviceTagIndex }) => {
+          if (!active || seq !== buildSeqRef.current) return
+          setEntries(buildDrawingDeviceTagIndex(doc))
+        })
+        .catch(() => {})
     }
     const show = () => {
       setOpen(true)
@@ -68,7 +71,7 @@ const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
   if (!open) return null
 
   return (
-    <Suspense fallback={null}>
+    <LazyChunkBoundary onError={() => setOpen(false)}>
       <TagSearchDialog
         open={open}
         onClose={() => setOpen(false)}
@@ -77,7 +80,7 @@ const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
         resetKey={docKey}
         onLocate={handleLocate}
       />
-    </Suspense>
+    </LazyChunkBoundary>
   )
 }
 
