@@ -14,17 +14,20 @@ import './index.scss'
 type Props = Pick<InputNumberProps<number>, 'value' | 'placeholder' | 'min' | 'max' | 'size' | 'step'
   | 'addonAfter' | 'className' | 'disabled' | 'aria-label'> & {
   onChange: (value: number) => void
+  resetKey?: string
 }
 
 const controls = { upIcon: <TriangleUp />, downIcon: <TriangleDown /> }
 const decimal = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
 
-export default function NumberInput({ value, min, max, onChange, ...props }: Props) {
+export default function NumberInput({ value, min, max, onChange, resetKey, ...props }: Props) {
   // InputNumber also formats its DOM value on blur. Only user input may change the drawing.
   const draft = useRef<string>()
   const prevValue = useRef(value)
-  if (prevValue.current !== value) {
+  const prevResetKey = useRef(resetKey)
+  if (prevValue.current !== value || prevResetKey.current !== resetKey) {
     prevValue.current = value
+    prevResetKey.current = resetKey
     draft.current = undefined
   }
   const commit = (next: number) => {

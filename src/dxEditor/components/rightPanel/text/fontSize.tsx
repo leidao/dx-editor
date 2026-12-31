@@ -13,9 +13,10 @@ const fontSizeList = [12, 13, 14, 16, 18, 20, 28, 36, 48, 72]
 
 interface Props {
   value?: number
+  resetKey?: string
   onChange: (value: number) => void
 }
-const FontSize: React.FC<Props> = ({ value, onChange }) => {
+const FontSize: React.FC<Props> = ({ value, resetKey, onChange }) => {
   const items = fontSizeList.map(size => ({
     label: (
       <div className="dx-fontsize-option">
@@ -37,6 +38,7 @@ const FontSize: React.FC<Props> = ({ value, onChange }) => {
 
   return <NumberInput
     aria-label="字体大小" min={1} max={MAX_DRAWING_NUMBER}
+    resetKey={resetKey}
     className="dx-prop-control"
     size='small'
     addonAfter={dropdown}

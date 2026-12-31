@@ -17,6 +17,7 @@ const patternOptions = [
 
 export default function LineSetting({ selectList }: { selectList: Line[] }) {
   const editor = useContext(EditorContext)
+  const selectionKey = selectList.map(line => line.uuid).join(',')
   const role = sharedValue(selectList, getLineRole)
   const label = role === 'drawing' ? sharedValue(selectList, kindOf) ?? '手绘线条'
     : role === 'busbar' ? '母线' : role === 'wire' ? '导线'
@@ -41,7 +42,7 @@ export default function LineSetting({ selectList }: { selectList: Line[] }) {
             onChangeComplete={next => change({ strokeStyle: next.toHexString() })} />
         </div>
         <div className="dx-prop-row">线宽
-          <NumberInput aria-label="线宽" className="dx-prop-control" value={width} min={0.5} max={MAX_DRAWING_NUMBER} placeholder="混合"
+          <NumberInput aria-label="线宽" resetKey={selectionKey} className="dx-prop-control" value={width} min={0.5} max={MAX_DRAWING_NUMBER} placeholder="混合"
             onChange={lineWidth => change({ lineWidth })} />
         </div>
         <div className="dx-prop-row">样式
@@ -51,6 +52,6 @@ export default function LineSetting({ selectList }: { selectList: Line[] }) {
         </div>
       </>
     }]} />
-    <LineVertices key={selectList.length === 1 ? selectList[0].uuid : 'multi'} selectList={selectList} />
+    <LineVertices key={selectionKey} selectList={selectList} />
   </>
 }

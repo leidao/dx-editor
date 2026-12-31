@@ -22,6 +22,7 @@ type SceneType = {
 }
 
 const VIEWPORT_CULL_MARGIN_PX = 64
+const MIN_WORLD_CULL_MARGIN = 36
 
 class Scene extends Group {
   private frame: number | null = null
@@ -155,8 +156,14 @@ class Scene extends Group {
       viewPort.viewportWidth + VIEWPORT_CULL_MARGIN_PX,
       viewPort.viewportHeight + VIEWPORT_CULL_MARGIN_PX
     )
-    cullBounds.min.set(Math.min(p0.x, p1.x), Math.min(p0.y, p1.y))
-    cullBounds.max.set(Math.max(p0.x, p1.x), Math.max(p0.y, p1.y))
+    cullBounds.min.set(
+      Math.min(p0.x, p1.x, bounds.min.x - MIN_WORLD_CULL_MARGIN),
+      Math.min(p0.y, p1.y, bounds.min.y - MIN_WORLD_CULL_MARGIN)
+    )
+    cullBounds.max.set(
+      Math.max(p0.x, p1.x, bounds.max.x + MIN_WORLD_CULL_MARGIN),
+      Math.max(p0.y, p1.y, bounds.max.y + MIN_WORLD_CULL_MARGIN)
+    )
   }
 
   // page坐标指canvas坐标

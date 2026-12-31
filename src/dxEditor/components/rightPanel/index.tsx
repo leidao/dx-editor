@@ -83,7 +83,7 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
           {colorRow('fillStyle', '填充')}
           {colorRow('strokeStyle', '描边')}
           <div className="dx-prop-row">线宽
-            <NumberInput aria-label="形状线宽" min={0.1} max={100} className="dx-prop-control"
+            <NumberInput aria-label="形状线宽" resetKey={shapes.map(s => s.uuid).join(',')} min={0.1} max={100} className="dx-prop-control"
               disabled={!stroked.length} value={width} placeholder={stroked.length ? '混合' : '无描边'}
               onChange={next => {
                 for (const shape of stroked) shape.style.lineWidth = next

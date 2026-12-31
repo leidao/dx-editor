@@ -42,6 +42,7 @@ export default function TextSetting({ texts, labels }: Props) {
   const background = labels && sharedValue(labels, box => box.style.fillStyle?.toString())
   const radius = labels && sharedValue(labels, box => box.cornerRadius)
 
+  const selectionKey = (labels ?? texts).map(item => item.uuid).join(',')
   const finish = () => {
     editor?.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: labels ?? texts }))
     editor?.render()
@@ -66,7 +67,7 @@ export default function TextSetting({ texts, labels }: Props) {
             }} />
         </div>
         <div className="dx-prop-row">圆角大小
-          <NumberInput aria-label="圆角大小" className="dx-prop-control" min={0} max={MAX_DRAWING_NUMBER}
+          <NumberInput aria-label="圆角大小" resetKey={selectionKey} className="dx-prop-control" min={0} max={MAX_DRAWING_NUMBER}
             value={radius} placeholder="混合" onChange={value => {
               for (const box of labels) box.cornerRadius = value
               finish()
@@ -82,7 +83,7 @@ export default function TextSetting({ texts, labels }: Props) {
           placeholder="混合" onChange={fontFamily => update({ fontFamily })} />
       </div>
       <div className="dx-prop-row">字体大小
-        <FontSize value={size} onChange={fontSize => update({ fontSize })} />
+        <FontSize resetKey={selectionKey} value={size} onChange={fontSize => update({ fontSize })} />
       </div>
       <div className="dx-prop-row">字体粗细
         <Select aria-label="字体粗细" className="dx-prop-control" size="small" value={weight} options={fontWeightOptions}

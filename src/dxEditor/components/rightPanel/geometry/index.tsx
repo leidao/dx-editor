@@ -20,7 +20,15 @@ const dimension = (item: Graphic, field: Field) => {
 const GeometrySetting = ({ selectList, title }: { selectList: Graphic[]; title: string }) => {
   const editor = useContext(EditorContext)
   const [, refresh] = useState(0)
-  const [lockRatio, setLockRatio] = useState(false)
+  const selectionKey = selectList.map(item => item.uuid).join(',')
+  const [lockState, setLockState] = useState<{ selKey: string; locked: boolean }>(() => ({
+    selKey: selectionKey,
+    locked: false
+  }))
+  const lockRatio = lockState.selKey === selectionKey ? lockState.locked : false
+  const setLockRatio = (locked: boolean) => {
+    setLockState({ selKey: selectionKey, locked })
+  }
   const hasJunction = selectList.some(item => item.userData.junction)
   const fields: Field[] = hasJunction ? ['x', 'y'] : ['x', 'y', 'width', 'height', 'rotation']
   const change = (field: Field, value: number) => {
@@ -77,7 +85,7 @@ const GeometrySetting = ({ selectList, title }: { selectList: Graphic[]; title: 
         const limit = field === 'rotation' ? radToDeg(MAX_DRAWING_NUMBER) : MAX_DRAWING_NUMBER
         return <div key={field} className="dx-geometry-row">
           <span className="dx-geometry-label">{label}</span>
-          <NumberInput aria-label={label} className="dx-prop-control" value={value} placeholder="混合"
+          <NumberInput aria-label={label} resetKey={selectionKey} className="dx-prop-control" value={value} placeholder="混合"
             min={field === 'width' || field === 'height' ? 1 : -limit} max={limit}
             onChange={next => change(field, next)} />
         </div>

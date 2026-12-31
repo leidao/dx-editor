@@ -1,4 +1,4 @@
-import { expect, load, openEditor, test, type Page } from './fixtures'
+import { download, expect, load, openEditor, test, type Page } from './fixtures'
 import { emptyProject } from '../src/monitor/model'
 
 test.use({
@@ -564,5 +564,118 @@ test('阶段 T2：1200 设备 / 3600 测点大型工程下轻量引用快照、P
 
   await manager.getByRole('button', { name: '关闭工程数据管理' }).click()
   await expect(manager).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('红队复审回归：RightPanel 保持打开跨图元换选自动复位「保持宽高比」，修改矩形 B 宽度绝不改写其高度（0 报错）', async ({
+  page
+}) => {
+  const errors = attachZeroErrorGuard(page)
+  await openEditor(page)
+
+  const project = emptyProject('宽高比隔离验证工程')
+  await load(page, {
+    schemaVersion: 2,
+    project,
+    children: [
+      {
+        tag: 'Rect',
+        uuid: 'rect-a',
+        name: '矩形A',
+        position: [8, 60],
+        width: 80,
+        height: 40,
+        style: { fillStyle: '#C9362B' }
+      },
+      {
+        tag: 'Rect',
+        uuid: 'rect-b',
+        name: '矩形B',
+        position: [8, 180],
+        width: 50,
+        height: 90,
+        style: { fillStyle: '#2C5E58' }
+      }
+    ]
+  })
+
+  // 先打开右侧属性面板并全程保持打开（触发窄屏自动避让居中，且全程不卸载 <RightPanel>）
+  await page.getByRole('button', { name: '属性面板', exact: true }).click()
+  const inspector = page.locator('.dx-property-side')
+  await expect(inspector).toBeVisible()
+
+  const getExposedRectCenter = (targetFill: 'red' | 'green') =>
+    page.locator('#dx_container canvas').nth(1).evaluate(async (canvas: HTMLCanvasElement, kind) => {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      const rect = canvas.getBoundingClientRect()
+      const sideLeft = document.querySelector('.dx-property-side')?.getBoundingClientRect().left ?? rect.right
+      const maxExposedCanvasX = Math.floor((sideLeft - rect.left - 4) * (canvas.width / Math.max(1, rect.width)))
+      const dpr = canvas.width / Math.max(1, rect.width)
+      const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+      let sumX = 0
+      let sumY = 0
+      let count = 0
+      const scanW = Math.min(canvas.width, Math.max(1, maxExposedCanvasX))
+      for (let y = 0; y < canvas.height; y += 2) {
+        for (let x = 0; x < scanW; x += 2) {
+          const i = (y * canvas.width + x) * 4
+          if (data[i + 3] < 200) continue
+          const r = data[i]
+          const g = data[i + 1]
+          const b = data[i + 2]
+          const match = kind === 'red' ? r > 165 && g < 85 && b < 75 : g > 70 && r < 70 && b > 60 && b < 120
+          if (match) {
+            sumX += x
+            sumY += y
+            count++
+          }
+        }
+      }
+      return {
+        count,
+        x: Math.round(rect.left + sumX / Math.max(1, count) / dpr),
+        y: Math.round(rect.top + sumY / Math.max(1, count) / dpr)
+      }
+    }, targetFill)
+
+  await expect.poll(async () => (await getExposedRectCenter('red')).count).toBeGreaterThan(20)
+  await expect.poll(async () => (await getExposedRectCenter('green')).count).toBeGreaterThan(20)
+  const clickAPt = await getExposedRectCenter('red')
+  const clickBPt = await getExposedRectCenter('green')
+  expect(
+    await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('#dx_container')), [clickAPt.x, clickAPt.y])
+  ).toBe(true)
+  expect(
+    await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('#dx_container')), [clickBPt.x, clickBPt.y])
+  ).toBe(true)
+
+  // 1. 选中矩形 A (80×40) 并勾选「保持宽高比」
+  await page.touchscreen.tap(clickAPt.x, clickAPt.y)
+  await expect(inspector.locator('.dx-inspector-hero-title')).toHaveText('矩形A')
+  const lockCheckbox = inspector.getByRole('checkbox', { name: '保持宽高比' })
+  await expect(lockCheckbox).not.toBeChecked()
+  await lockCheckbox.check()
+  await expect(lockCheckbox).toBeChecked()
+
+  // 2. 属性面板保持打开，直接点击左侧裸露画布改选矩形 B (50×90) -> 断言复选框已自动恢复未勾选
+  await page.touchscreen.tap(clickBPt.x, clickBPt.y)
+  await expect(inspector.locator('.dx-inspector-hero-title')).toHaveText('矩形B')
+  await expect(lockCheckbox).not.toBeChecked()
+
+  // 3. 将矩形 B 宽度改为 70 -> 断言高度仍为 90（绝不被按比例改写为 126）
+  const widthInput = inspector.getByRole('spinbutton', { name: '宽度' })
+  const heightInput = inspector.getByRole('spinbutton', { name: '高度' })
+  await expect(widthInput).toHaveValue('50')
+  await expect(heightInput).toHaveValue('90')
+
+  await widthInput.fill('70')
+  await widthInput.press('Enter')
+
+  await expect(widthInput).toHaveValue('70')
+  await expect(heightInput).toHaveValue('90')
+
+  const saved = await download(page)
+  const savedB = saved.children.find((item: { uuid?: string }) => item.uuid === 'rect-b')
+  expect(savedB).toMatchObject({ uuid: 'rect-b', width: 70, height: 90 })
   expect(errors).toEqual([])
 })

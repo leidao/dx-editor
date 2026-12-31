@@ -245,6 +245,84 @@ test('Scene 64px viewport culling: skips far offscreen nodes, preserves 32px edg
     assert.equal(detachedFar.isEnableCamera, false)
     detachedGroup.draw(makeMockCanvasContext())
     assert.equal(detachedDraws, 1, 'detached offscreen group must never cull children')
+
+    // --- 红队 Major-1 对抗反例：高倍缩放 (zoom = 4, 视口 [0..100, 0..75]) 粗描边、大阴影、32 世界单位告警波纹与负缩放 ---
+    scene.clear()
+    scene.camera.zoom = 4
+    scene.camera.position.set(0, 0)
+
+    const zoom4Counts = { thickStroke: 0, groupedHeavyShadow: 0, ripple28: 0, far500: 0 }
+
+    // 反例 1：矩形 position.x = 117.5, width = 6, lineWidth = 40（几何盒 [117.5, 123.5] 在 64px/4=16 即 x=116 外，但半线宽 20 伸入 x=97.5 视口内）
+    const thickStrokeRect = new Rect({
+      position: [117.5, 10],
+      width: 6,
+      height: 20,
+      style: { strokeStyle: '#ff0000', lineWidth: 40 }
+    })
+    thickStrokeRect.computeBoundsBox()
+    thickStrokeRect.drawShape = () => {
+      zoom4Counts.thickStroke++
+    }
+
+    // 反例 1b：包裹在空样式父 Group 内的超粗描边+阴影矩形（几何盒 x=152 > cullBounds.max.x=136，靠半线宽 40 + 阴影 30 = 70 伸入 x=82 视口内）
+    const heavyChild = new Rect({
+      position: [152, 10],
+      width: 10,
+      height: 20,
+      style: { strokeStyle: '#ff0000', lineWidth: 80, shadowBlur: 20, shadowOffsetX: -10 }
+    })
+    heavyChild.computeBoundsBox()
+    heavyChild.drawShape = () => {
+      zoom4Counts.groupedHeavyShadow++
+    }
+    const wrapperGroup = new Group()
+    wrapperGroup.add(heavyChild)
+    wrapperGroup.computeBoundsBox()
+
+    // 反例 2：zoom = 4 下节点位于视口外 28 世界单位（x=128，其 32 世界单位告警波纹进入 [96..100] 视口）
+    const rippleEdgeNode = new Rect({
+      position: [128, 20],
+      width: 6,
+      height: 6
+    })
+    rippleEdgeNode.computeBoundsBox()
+    rippleEdgeNode.drawShape = () => {
+      zoom4Counts.ripple28++
+    }
+
+    // 真正远处屏外图元 (x = 500)
+    const farZoom4Node = new Rect({
+      position: [500, 20],
+      width: 20,
+      height: 20
+    })
+    farZoom4Node.computeBoundsBox()
+    farZoom4Node.drawShape = () => {
+      zoom4Counts.far500++
+    }
+
+    scene.add(thickStrokeRect, wrapperGroup, rippleEdgeNode, farZoom4Node)
+    scene.drawFrame()
+
+    assert.deepEqual(
+      [scene.bounds.min.x, scene.bounds.min.y, scene.bounds.max.x, scene.bounds.max.y],
+      [0, 0, 100, 75]
+    )
+    assert.deepEqual(
+      [scene.cullBounds.min.x, scene.cullBounds.min.y, scene.cullBounds.max.x, scene.cullBounds.max.y],
+      [-36, -36, 136, 111]
+    )
+    assert.equal(zoom4Counts.thickStroke, 1, 'zoom=4 rect at x=117.5 with lineWidth=40 must NOT be culled')
+    assert.equal(zoom4Counts.groupedHeavyShadow, 1, 'grouped rect with heavy stroke+shadow reaching viewport must NOT be culled')
+    assert.equal(zoom4Counts.ripple28, 1, 'zoom=4 node 28 world units outside viewport (32-unit alarm ripple) must NOT be culled')
+    assert.equal(zoom4Counts.far500, 0, 'far offscreen node at x=500 must still be culled')
+
+    // 负缩放翻转保护：cullBounds 不反转
+    scene.camera.zoom = -4
+    scene.computeBoundsBox()
+    assert.ok(scene.cullBounds.min.x < scene.cullBounds.max.x)
+    assert.ok(scene.cullBounds.min.y < scene.cullBounds.max.y)
   } finally {
     scene.destroy()
   }
@@ -258,6 +336,34 @@ test('cloneJsonObject, Object2D.toJSON and Line.toJSON: strip undefined/function
   assert.deepEqual(directCloned, { a: 1, c: null })
   assert.equal('b' in directCloned, false)
   assert.equal('fn' in directCloned, false)
+
+  // --- 红队 Major-2 对抗反例：自有 "__proto__" 键绝不能改写克隆对象原型或污染 Object.prototype ---
+  const protoPayload = JSON.parse('{"__proto__": {"polluted": true, "fillStyle": "#ff0000"}, "ok": 1}')
+  const clonedProto = cloneJsonObject(protoPayload)
+  assert.equal(Object.getPrototypeOf(clonedProto), Object.prototype)
+  assert.equal(Object.hasOwn(clonedProto, '__proto__'), true)
+  assert.equal(clonedProto.fillStyle, undefined)
+  assert.equal(clonedProto.polluted, undefined)
+  assert.equal(Object.prototype.polluted, undefined)
+  assert.equal(({}).polluted, undefined)
+  assert.equal(clonedProto.ok, 1)
+
+  const protoRectJson = new Rect({
+    uuid: 'rect-proto-guard',
+    name: '原型防护矩形',
+    position: [0, 0],
+    width: 30,
+    height: 20,
+    userData: protoPayload,
+    style: protoPayload
+  }).toJSON()
+  assert.equal(Object.getPrototypeOf(protoRectJson.userData), Object.prototype)
+  assert.equal(protoRectJson.userData.fillStyle, undefined)
+  assert.equal(protoRectJson.userData.polluted, undefined)
+  assert.equal(protoRectJson.userData.ok, 1)
+  assert.equal(Object.getPrototypeOf(protoRectJson.style), Object.prototype)
+  assert.equal(protoRectJson.style.polluted, undefined)
+  assert.equal(Object.prototype.polluted, undefined)
 
   const dirtyPayload = {
     keepStr: '110kV澄江母线',

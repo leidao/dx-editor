@@ -6,7 +6,7 @@ import { Vector2 } from "../math/Vector2";
 import { Group } from "./Group";
 import { Bounds } from "../math";
 import { crtPath } from "./ObjectUtils";
-import { BasicStyle, BasicStyleType } from "../style";
+import { BasicStyle, BasicStyleType, StandStyleType } from "../style";
 
 
 export type Object2DType = {
@@ -61,9 +61,63 @@ export function cloneJsonObject<T extends Record<string, unknown>>(obj: T): T {
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i]
     const cloned = cloneJsonValue(obj[key])
-    if (cloned !== undefined) out[key] = cloned
+    if (cloned !== undefined) {
+      if (key === '__proto__') {
+        Object.defineProperty(out, '__proto__', {
+          value: cloned,
+          enumerable: true,
+          writable: true,
+          configurable: true
+        })
+      } else {
+        out[key] = cloned
+      }
+    }
   }
   return out as T
+}
+
+function computeSingleVisualOverflowPad(node: Object2D, shadowWorldScale: number): number {
+  const st = node.style as (BasicStyleType & StandStyleType) | undefined
+  const ov = (
+    node.state === 'hoverEnter'
+      ? node.hoverStyle
+      : node.state === 'select'
+        ? node.selectStyle
+        : undefined
+  ) as (BasicStyleType & StandStyleType) | undefined
+  const lw = Number(ov?.lineWidth ?? st?.lineWidth) || 0
+  const sb = Number(ov?.shadowBlur ?? st?.shadowBlur) || 0
+  const sox = Math.abs(Number(ov?.shadowOffsetX ?? st?.shadowOffsetX) || 0)
+  const soy = Math.abs(Number(ov?.shadowOffsetY ?? st?.shadowOffsetY) || 0)
+  if (lw <= 0 && sb <= 0 && sox <= 0 && soy <= 0) return 0
+
+  let sx = Math.abs(node.scale.x)
+  let sy = Math.abs(node.scale.y)
+  let p = node.parent
+  while (p && p.tag !== 'Scene') {
+    sx *= Math.abs(p.scale.x)
+    sy *= Math.abs(p.scale.y)
+    p = p.parent
+  }
+  const maxScale = sx > sy ? sx : sy
+  const strokePad = lw > 0 ? lw * 0.5 * maxScale : 0
+  const shadowPad = (sb > 0 || sox > 0 || soy > 0 ? sb + (sox > soy ? sox : soy) : 0) * shadowWorldScale
+  return strokePad + shadowPad
+}
+
+function computeVisualOverflowPad(node: Object2D, shadowWorldScale: number): number {
+  let maxPad = computeSingleVisualOverflowPad(node, shadowWorldScale)
+  const children = (node as unknown as { children?: Object2D[] }).children
+  if (Array.isArray(children)) {
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]
+      if (!child.visible) continue
+      const childPad = computeVisualOverflowPad(child, shadowWorldScale)
+      if (childPad > maxPad) maxPad = childPad
+    }
+  }
+  return maxPad
 }
 
 
@@ -249,9 +303,27 @@ abstract class Object2D extends EventDispatcher {
     if (this.isEnableCamera && this.isHitBounds) {
       const scene = this.getScene()
       if (!scene) return
-      // 判断是否在视口剔除盒内（外扩 64px 保护边缘粗线、阴影与告警波纹）
-      const cullBox = scene.cullBounds ?? scene.bounds
-      if (!cullBox.hit(this.bounds)) return
+      // 判断是否在视口剔除盒内（计入自身与子树描边半线宽、阴影偏移/模糊半径，0 堆内存分配）
+      const cull = scene.cullBounds ?? scene.bounds
+      const b = this.bounds
+      if (
+        b.max.x < cull.min.x ||
+        b.min.x > cull.max.x ||
+        b.max.y < cull.min.y ||
+        b.min.y > cull.max.y
+      ) {
+        const absZoom = Math.abs(scene.camera.zoom)
+        const shadowWorldScale = absZoom > 0 && absZoom < 1 ? 1 / absZoom : 1
+        const pad = computeVisualOverflowPad(this, shadowWorldScale)
+        if (
+          b.max.x + pad < cull.min.x ||
+          b.min.x - pad > cull.max.x ||
+          b.max.y + pad < cull.min.y ||
+          b.min.y - pad > cull.max.y
+        ) {
+          return
+        }
+      }
     }
     ctx.save()
     /*  矩阵变换 */
