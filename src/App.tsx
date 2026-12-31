@@ -11,17 +11,10 @@ import {
 import { OrbitEvent, Rect, Text, Group, type Object2D } from '@/dxCanvas'
 import CanvasContextMenu from '@/dxEditor/components/CanvasContextMenu'
 import PageTabsBar from '@/dxEditor/components/pageTabs/PageTabsBar'
-import TableDialog, { type TableRequest } from '@/dxEditor/components/TableDialog'
-import {
-  allocateUniqueSymbolName,
-  bakeSelectionToSvg,
-  formatSelectionStripNotice,
-  inspectSelectionForSymbol,
-  listCustomSymbols,
-  type CustomSymbolDef
-} from '@/dxEditor/customSymbol'
-import SymbolMakerModal, { type SymbolMakerRequest } from '@/dxEditor/customSymbol/SymbolMakerModal'
-import DslGeneratorModal from '@/dxEditor/dsl/DslGeneratorModal'
+import type { TableRequest } from '@/dxEditor/components/TableDialog'
+import type { CustomSymbolDef } from '@/dxEditor/customSymbol/schema'
+import { allocateUniqueSymbolName, listCustomSymbols } from '@/dxEditor/customSymbol/store'
+import type { SymbolMakerRequest } from '@/dxEditor/customSymbol/SymbolMakerModal'
 import { EditorView } from '@/dxEditor'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
@@ -44,13 +37,16 @@ import { GITHUB_REPO_URL, type Binding, type Drawing } from '@/monitor/model'
 import { findObjectPage } from '@/monitor/pages'
 import { insertWidget } from '@/monitor/widgets'
 import type { ManagerTab } from '@/monitor/manager'
-import BayDialog from '@/monitor/bays/BayDialog'
-import CheckDialog from '@/monitor/CheckDialog'
 import { usePanel } from './usePanel'
 import './App.scss'
 
 const DataManager = lazy(() => import('@/monitor/manager'))
 const Preview = lazy(() => import('@/monitor/preview'))
+const TableDialog = lazy(() => import('@/dxEditor/components/TableDialog'))
+const SymbolMakerModal = lazy(() => import('@/dxEditor/customSymbol/SymbolMakerModal'))
+const DslGeneratorModal = lazy(() => import('@/dxEditor/dsl/DslGeneratorModal'))
+const BayDialog = lazy(() => import('@/monitor/bays/BayDialog'))
+const CheckDialog = lazy(() => import('@/monitor/CheckDialog'))
 
 type PanelRequest = { canvas: boolean; binding?: string; effect?: Binding['effect'] }
 type ManagerRequest = { tab: ManagerTab; entityId?: string; pointId?: string; sourceId?: string }
@@ -584,7 +580,7 @@ export default function App() {
       }
 
       if (view.selector.editing) view.selector.closeInnerEditor()
-      const selectedNodes = view.selector.list
+      const selectedNodes = [...view.selector.list]
 
       // 显式打开「从模板新建」或快捷键在空选区下触发：1 秒直达模板制作器
       if (
@@ -598,23 +594,30 @@ export default function App() {
         return
       }
 
-      const inspected = inspectSelectionForSymbol(selectedNodes)
-      if (!inspected.ok) {
-        ui.current.message.warning(inspected.message)
-        return
-      }
-      const baked = bakeSelectionToSvg(selectedNodes)
-      if (!baked.ok) {
-        ui.current.message.warning(baked.message)
-        return
-      }
-      const defaultName = deriveSelectionSymbolName(inspected.drawableNodes, existingSymbols)
-      setSymbolMaker({
-        mode: 'selection',
-        svgSrc: baked.svgSrc,
-        baseSize: baked.baseSize,
-        defaultName,
-        stripNotice: formatSelectionStripNotice(baked)
+      void Promise.all([
+        import('@/dxEditor/customSymbol/bakeSvg'),
+        import('@/dxEditor/customSymbol/portOps')
+      ]).then(([{ inspectSelectionForSymbol, bakeSelectionToSvg }, { formatSelectionStripNotice }]) => {
+        const inspected = inspectSelectionForSymbol(selectedNodes)
+        if (!inspected.ok) {
+          ui.current.message.warning(inspected.message)
+          return
+        }
+        const baked = bakeSelectionToSvg(selectedNodes)
+        if (!baked.ok) {
+          ui.current.message.warning(baked.message)
+          return
+        }
+        const defaultName = deriveSelectionSymbolName(inspected.drawableNodes, existingSymbols)
+        setSymbolMaker({
+          mode: 'selection',
+          svgSrc: baked.svgSrc,
+          baseSize: baked.baseSize,
+          defaultName,
+          stripNotice: formatSelectionStripNotice(baked)
+        })
+      }).catch(error => {
+        ui.current.message.error('打开图元制作器失败，' + (error as Error).message)
       })
     })
     view.addEventListener(EditorEvent.OPEN_DSL, () => {
@@ -986,35 +989,45 @@ export default function App() {
         </main>
       </div>
 
-      {table && editor && <TableDialog editor={editor} request={table} onClose={() => setTable(undefined)} />}
+      {table && editor && (
+        <Suspense fallback={null}>
+          <TableDialog editor={editor} request={table} onClose={() => setTable(undefined)} />
+        </Suspense>
+      )}
       {symbolMaker && (
-        <SymbolMakerModal
-          request={symbolMaker}
-          onClose={() => setSymbolMaker(undefined)}
-          onSaved={() => {
-            if (symbolMaker.mode !== 'edit') {
-              setLeftTab('element')
-              setLeft(true)
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <SymbolMakerModal
+            request={symbolMaker}
+            onClose={() => setSymbolMaker(undefined)}
+            onSaved={() => {
+              if (symbolMaker.mode !== 'edit') {
+                setLeftTab('element')
+                setLeft(true)
+              }
+            }}
+          />
+        </Suspense>
       )}
       {dslModalOpen && editor && (
-        <DslGeneratorModal
-          editor={editor}
-          onClose={() => setDslModalOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <DslGeneratorModal
+            editor={editor}
+            onClose={() => setDslModalOpen(false)}
+          />
+        </Suspense>
       )}
       {bayOpen && editor && (
-        <BayDialog
-          project={editor.project}
-          onCancel={() => setBayOpen(false)}
-          onPlace={input => {
-            setBayOpen(false)
-            if (window.innerWidth < 880) setLeft(false)
-            editor.tool.setActiveTool('placeBay', input)
-          }}
-        />
+        <Suspense fallback={null}>
+          <BayDialog
+            project={editor.project}
+            onCancel={() => setBayOpen(false)}
+            onPlace={input => {
+              setBayOpen(false)
+              if (window.innerWidth < 880) setLeft(false)
+              editor.tool.setActiveTool('placeBay', input)
+            }}
+          />
+        </Suspense>
       )}
       {manager && editor && (
         <Suspense fallback={null}>
@@ -1031,18 +1044,20 @@ export default function App() {
         </Suspense>
       )}
       {checking && inspection && (
-        <CheckDialog
-          inspection={inspection}
-          onClose={() => setChecking(false)}
-          onResolve={item => {
-            setChecking(false)
-            if (item.uuid) {
-              if (item.endpoint) locate(item.uuid, { endpoint: item.endpoint })
-              else if (item.action === 'binding') locate(item.uuid, { pointId: item.pointId, effect: item.effect })
-              else locate(item.uuid)
-            } else if (item.tab) setManager({ tab: item.tab, entityId: item.entityId, sourceId: item.sourceId })
-          }}
-        />
+        <Suspense fallback={null}>
+          <CheckDialog
+            inspection={inspection}
+            onClose={() => setChecking(false)}
+            onResolve={item => {
+              setChecking(false)
+              if (item.uuid) {
+                if (item.endpoint) locate(item.uuid, { endpoint: item.endpoint })
+                else if (item.action === 'binding') locate(item.uuid, { pointId: item.pointId, effect: item.effect })
+                else locate(item.uuid)
+              } else if (item.tab) setManager({ tab: item.tab, entityId: item.entityId, sourceId: item.sourceId })
+            }}
+          />
+        </Suspense>
       )}
       {nodemapOpen && NodeMapView && (
         <div className="dx-nodemap-overlay" role="dialog" aria-modal="true" aria-label="电网节点地图">
