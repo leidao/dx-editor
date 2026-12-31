@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentType } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentType } from 'react'
 import { App as AntApp, Tooltip } from 'antd'
 import {
   CheckCircleOutlined,
@@ -43,12 +43,14 @@ import { normalizeDocument } from '@/monitor/document'
 import { GITHUB_REPO_URL, type Binding, type Drawing } from '@/monitor/model'
 import { findObjectPage } from '@/monitor/pages'
 import { insertWidget } from '@/monitor/widgets'
-import DataManager, { type ManagerTab } from '@/monitor/manager'
+import type { ManagerTab } from '@/monitor/manager'
 import BayDialog from '@/monitor/bays/BayDialog'
 import CheckDialog from '@/monitor/CheckDialog'
-import Preview from '@/monitor/preview'
 import { usePanel } from './usePanel'
 import './App.scss'
+
+const DataManager = lazy(() => import('@/monitor/manager'))
+const Preview = lazy(() => import('@/monitor/preview'))
 
 type PanelRequest = { canvas: boolean; binding?: string; effect?: Binding['effect'] }
 type ManagerRequest = { tab: ManagerTab; entityId?: string; pointId?: string; sourceId?: string }
@@ -1015,16 +1017,18 @@ export default function App() {
         />
       )}
       {manager && editor && (
-        <DataManager
-          editor={editor}
-          initialTab={manager.tab}
-          initialEntityId={manager.entityId}
-          initialPointId={manager.pointId}
-          initialSourceId={manager.sourceId}
-          onClose={() => setManager(undefined)}
-          onLocate={(id, pointId) => locate(id, { pointId })}
-          onInsert={id => widget('readout', id)}
-        />
+        <Suspense fallback={null}>
+          <DataManager
+            editor={editor}
+            initialTab={manager.tab}
+            initialEntityId={manager.entityId}
+            initialPointId={manager.pointId}
+            initialSourceId={manager.sourceId}
+            onClose={() => setManager(undefined)}
+            onLocate={(id, pointId) => locate(id, { pointId })}
+            onInsert={id => widget('readout', id)}
+          />
+        </Suspense>
       )}
       {checking && inspection && (
         <CheckDialog
@@ -1045,7 +1049,11 @@ export default function App() {
           <NodeMapView onExit={() => setNodemapOpen(false)} exitLabel="返回编辑" onSelectMode={handleSelectMode} />
         </div>
       )}
-      {preview && <Preview drawing={preview.drawing} routing={preview.routing} onExit={() => setPreview(undefined)} />}
+      {preview && (
+        <Suspense fallback={null}>
+          <Preview drawing={preview.drawing} routing={preview.routing} onExit={() => setPreview(undefined)} />
+        </Suspense>
+      )}
     </EditorContext.Provider>
   )
 }
