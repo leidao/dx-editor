@@ -98,6 +98,8 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回', onSelec
   const layerWrapRef = useRef<HTMLDivElement>(null)
   const moreWrapRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const zoomOutputRef = useRef<HTMLOutputElement>(null)
+  const zoomSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const composingRef = useRef(false)
   const lastPointerPosRef = useRef<{ x: number; y: number }>({ x: -1, y: -1 })
 
@@ -136,13 +138,29 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回', onSelec
         if (next) setBatchCount(0)
       },
       onHover: setHover,
-      onZoomChange: setZoom
+      onZoomChange: nextZoom => {
+        const pctText = `${Math.round(nextZoom * 100)}%`
+        if (zoomOutputRef.current && zoomOutputRef.current.textContent !== pctText) {
+          zoomOutputRef.current.textContent = pctText
+        }
+        if (zoomSyncTimerRef.current !== null) {
+          clearTimeout(zoomSyncTimerRef.current)
+        }
+        zoomSyncTimerRef.current = setTimeout(() => {
+          zoomSyncTimerRef.current = null
+          setZoom(prev => (Math.round(prev * 100) === Math.round(nextZoom * 100) ? prev : nextZoom))
+        }, 120)
+      }
     })
     board.setTheme(getWorkbenchTheme())
     boardRef.current = board
     // 暴露只读调试/测试句柄供 Playwright 零信任断言检查命中率与粒子状态
     ;(window as unknown as { __dxNodeMapBoard?: NodeMapBoard }).__dxNodeMapBoard = board
     return () => {
+      if (zoomSyncTimerRef.current !== null) {
+        clearTimeout(zoomSyncTimerRef.current)
+        zoomSyncTimerRef.current = null
+      }
       if ((window as unknown as { __dxNodeMapBoard?: NodeMapBoard }).__dxNodeMapBoard === board) {
         delete (window as unknown as { __dxNodeMapBoard?: NodeMapBoard }).__dxNodeMapBoard
       }
@@ -468,7 +486,7 @@ export default function NodeMapWorkspace({ onExit, exitLabel = '返回', onSelec
             <button type="button" title="缩小视图" aria-label="缩小" onClick={() => boardRef.current?.zoomBy(0.78)}>
               <MinusOutlined />
             </button>
-            <output aria-label="缩放比例">{Math.round(zoom * 100)}%</output>
+            <output ref={zoomOutputRef} aria-label="缩放比例">{Math.round(zoom * 100)}%</output>
             <button type="button" title="放大视图" aria-label="放大" onClick={() => boardRef.current?.zoomBy(1.28)}>
               <PlusOutlined />
             </button>

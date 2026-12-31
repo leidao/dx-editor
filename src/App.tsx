@@ -495,6 +495,18 @@ export default function App() {
   const [left, setLeft] = usePanel(880, 820)
   const [leftTab, setLeftTab] = useState<LeftTabKey>('element')
   const [right, setRight] = usePanel(1060, 990)
+  const [mountedLeft, setMountedLeft] = useState(
+    () => left || (typeof window !== 'undefined' && window.innerWidth >= 880)
+  )
+  const [mountedRight, setMountedRight] = useState(
+    () => right || (typeof window !== 'undefined' && window.innerWidth >= 880)
+  )
+  useLayoutEffect(() => {
+    if (left && !mountedLeft) setMountedLeft(true)
+  }, [left, mountedLeft])
+  useLayoutEffect(() => {
+    if (right && !mountedRight) setMountedRight(true)
+  }, [right, mountedRight])
   const panelsRef = useRef({ left, right })
   const panelActionsRef = useRef({ setLeft, setRight })
   panelActionsRef.current = { setLeft, setRight }
@@ -801,9 +813,17 @@ export default function App() {
         ? 'ledger'
         : 'edit'
 
+  const fullScreenOverlay = Boolean(preview || nodemapOpen)
+  const shouldRenderLeft = mountedLeft || left
+  const shouldRenderRight = mountedRight || right
+
   return (
     <EditorContext.Provider value={editor ?? null}>
-      <div className="dx-workbench" ref={workspace}>
+      <div
+        className="dx-workbench"
+        ref={workspace}
+        style={fullScreenOverlay ? { visibility: 'hidden' } : undefined}
+      >
         <WorkbenchTopbar
           editor={editor}
           inspection={inspection}
@@ -876,11 +896,12 @@ export default function App() {
             onPointerDownCapture={finishLabel}
             onFocusCapture={finishLabel}
           >
-            {editor && inspection && (
+            {shouldRenderLeft && editor && inspection && (
               <LeftPanel
                 editor={editor}
                 inspection={inspection}
                 activeTab={leftTab}
+                visible={left}
                 onCollapse={() => setLeft(false)}
                 layerFocus={layerFocus}
                 onClearFocus={() => setLayerFocus(undefined)}
@@ -945,14 +966,14 @@ export default function App() {
             onPointerDownCapture={finishLabel}
             onFocusCapture={finishLabel}
           >
-            {editor && inspection && (
+            {shouldRenderRight && editor && inspection && (
               <RightPanel
                 showCanvas={panel.canvas}
                 bindingFor={panel.binding}
                 initialEffect={panel.effect}
                 revision={revision}
                 suspended={blocked || !right}
-                key={panel.version + ':' + editor.selector.list.map(node => node.uuid).join(',')}
+                key={panel.version}
                 editor={editor}
                 inspection={inspection}
                 onManage={manage}

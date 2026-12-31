@@ -414,3 +414,155 @@ test('场景 C & D：编辑态窄屏打开侧栏后，双指落画布自动收�
 
   expect(errors).toEqual([])
 })
+
+test('阶段 T2：移动端三入口活跃 backdrop-filter 清零、首屏窄屏抽屉懒挂载、全屏预览隐藏底层画布及图元异步解码（0 报错）', async ({
+  page
+}) => {
+  const errors = attachZeroErrorGuard(page)
+
+  const countActiveBackdropFilters = () =>
+    page.evaluate(() => {
+      let count = 0
+      for (const el of document.querySelectorAll('*')) {
+        const cs = getComputedStyle(el)
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue
+        const bf = cs.backdropFilter || (cs as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter
+        if (bf && bf !== 'none') count++
+      }
+      return count
+    })
+
+  // 1. 编辑态入口 (/)：窄屏首屏未展开左右抽屉前懒挂载（0 内部面板树），且全页 0 backdrop-filter
+  await openEditor(page)
+  await expect(page.locator('#dx_container canvas').nth(1)).toBeVisible()
+  expect(await countActiveBackdropFilters()).toBe(0)
+
+  const lazyStateBeforeExpand = await page.evaluate(() => ({
+    leftChildren: document.querySelector('.dx-library-side')?.childElementCount ?? -1,
+    rightChildren: document.querySelector('.dx-property-side')?.childElementCount ?? -1,
+    domTotal: document.querySelectorAll('*').length
+  }))
+  expect(lazyStateBeforeExpand.leftChildren).toBe(0)
+  expect(lazyStateBeforeExpand.rightChildren).toBe(0)
+  expect(lazyStateBeforeExpand.domTotal).toBeLessThan(700)
+
+  // 展开图元库抽屉：立刻挂载且所有内置/自定义图元 <img> 均启用 decoding="async" + loading="lazy"
+  await page.getByRole('button', { name: '图元库', exact: true }).click()
+  await expect(page.locator('.dx-library-side')).toBeVisible()
+  const imgDecodingAudit = await page.evaluate(() => {
+    const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('.dx-library-side img'))
+    return {
+      total: imgs.length,
+      allAsyncLazy: imgs.every(
+        img => img.getAttribute('decoding') === 'async' && img.getAttribute('loading') === 'lazy'
+      )
+    }
+  })
+  expect(imgDecodingAudit.total).toBeGreaterThan(20)
+  expect(imgDecodingAudit.allAsyncLazy).toBe(true)
+
+  // 2. 打开全屏运行预览：底层 .dx-workbench 切换为 visibility: hidden（跳过底层 3 层 Canvas 合成），关闭后恢复 visible
+  await page.getByRole('button', { name: '运行预览', exact: true }).click()
+  const previewDialog = page.getByRole('dialog', { name: '运行预览' })
+  await expect(previewDialog).toBeVisible()
+  expect(
+    await page.locator('.dx-workbench').evaluate(el => getComputedStyle(el).visibility)
+  ).toBe('hidden')
+  expect(await countActiveBackdropFilters()).toBe(0)
+
+  await previewDialog.getByRole('button', { name: '返回编辑' }).click()
+  await expect(previewDialog).toBeHidden()
+  expect(
+    await page.locator('.dx-workbench').evaluate(el => getComputedStyle(el).visibility)
+  ).toBe('visible')
+
+  // 3. 独立监控态 Viewer (?mode=viewer#chengjiang) 活跃 backdrop-filter === 0
+  await page.goto('./?mode=viewer#chengjiang')
+  await expect(page.locator('.dx-run-canvas canvas')).toBeVisible()
+  expect(await countActiveBackdropFilters()).toBe(0)
+
+  // 4. 电网节点地图态 (?mode=nodemap) 活跃 backdrop-filter === 0
+  await page.goto('./?mode=nodemap')
+  await expect(page.locator('.dx-nm-source-tag')).toContainText(/脱敏合成网架/)
+  expect(await countActiveBackdropFilters()).toBe(0)
+
+  expect(errors).toEqual([])
+})
+
+test('阶段 T2：1200 设备 / 3600 测点大型工程下轻量引用快照、PointsPanel 50 行分页与按需 Popconfirm 删除全链路正常（0 报错）', async ({
+  page
+}) => {
+  const errors = attachZeroErrorGuard(page)
+  await openEditor(page)
+
+  const pad = (n: number) => String(n).padStart(4, '0')
+  const entities = Array.from({ length: 1200 }, (_, idx) => {
+    const i = idx + 1
+    return {
+      id: `ent-${pad(i)}`,
+      code: `DEV-${pad(i)}`,
+      name: `${i}# 馈线断路器`,
+      kind: '断路器',
+      voltage: '10kV',
+      location: `${Math.ceil(i / 50)}# 配电室`
+    }
+  })
+  const points = entities.flatMap((ent, idx) => {
+    const i = idx + 1
+    return (['amps', 'volt', 'closed'] as const).map((suffix, j) => ({
+      id: `pt-${pad(i)}-${suffix}`,
+      entityId: ent.id,
+      sourceId: 'sim-1',
+      name: `${ent.code} ${j === 0 ? 'A相电流' : j === 1 ? '母线电压' : '开关位置'}`,
+      key: `dev${pad(i)}.${suffix}`,
+      type: (j === 2 ? 'boolean' : 'number') as 'boolean' | 'number',
+      unit: j === 0 ? 'A' : j === 1 ? 'kV' : '',
+      precision: j === 2 ? 0 : 1,
+      trueText: '合闸',
+      falseText: '分闸',
+      simulation:
+        j === 2
+          ? { mode: 'toggle' as const, value: true, amplitude: 0, periodSec: 20 }
+          : { mode: 'sine' as const, value: 100, amplitude: 5, periodSec: 20 }
+    }))
+  })
+
+  await load(page, {
+    schemaVersion: 2,
+    project: {
+      name: '3600测点台账轻量化验证',
+      description: '',
+      background: '#F6F9FD',
+      sources: [{ id: 'sim-1', name: '本地模拟', kind: 'sim', url: '', intervalMs: 1000, staleMs: 5000 }],
+      entities,
+      points
+    },
+    children: []
+  })
+  await expect(page.locator('.dx-project-title')).toContainText('3600测点台账轻量化验证')
+
+  await page.getByRole('button', { name: /数据台账|数据管理/ }).first().click()
+  const manager = page.getByRole('dialog', { name: '工程数据管理' })
+  await expect(manager).toBeVisible()
+
+  await manager.getByRole('tab', { name: /测点点表/ }).click()
+  await expect(manager.getByRole('tab', { name: /测点点表/ })).toContainText('3600')
+  await expect(manager.locator('tbody tr')).toHaveCount(50)
+  const pointPager = manager.locator('.dx-data-manager__pagination')
+  await expect(pointPager).toBeVisible()
+  await expect(pointPager).toContainText('共 3600 条')
+
+  // 验证首屏未点击删除时页面 0 个常驻 .ant-popover DOM，点击单行删除按钮后按需弹出 Popconfirm 并成功删除
+  await expect(page.locator('.ant-popover')).toHaveCount(0)
+  const pointSearch = manager.getByPlaceholder('检索点名 / 路径 / 单位')
+  await pointSearch.fill('dev1198.closed')
+  await expect(manager.locator('tbody tr')).toHaveCount(1)
+  await manager.getByRole('button', { name: /删除测点 DEV-1198 开关位置/ }).click()
+  await page.locator('.ant-popover').getByRole('button', { name: '删除', exact: true }).click()
+  await expect(page.getByText('已删除测点「DEV-1198 开关位置」')).toBeVisible()
+  await expect(manager.getByRole('tab', { name: /测点点表/ })).toContainText('3599')
+
+  await manager.getByRole('button', { name: '关闭工程数据管理' }).click()
+  await expect(manager).toHaveCount(0)
+  expect(errors).toEqual([])
+})

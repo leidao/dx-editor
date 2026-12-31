@@ -1,6 +1,6 @@
 import { App as AntApp, Modal } from 'antd'
 import { CheckCircleOutlined, ExclamationCircleOutlined } from '@ant-design/icons'
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { IObject } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
 import { EditorEvent } from '@/dxEditor/event'
@@ -231,10 +231,22 @@ export default function DslGeneratorModal({
     isCurrentPageEmpty ? 'current' : atPageLimit ? 'replace' : 'newPage'
   )
   const [commitError, setCommitError] = useState<string | null>(null)
+  const [previewReady, setPreviewReady] = useState(false)
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const raf = requestAnimationFrame(() => {
+      timer = setTimeout(() => setPreviewReady(true), 0)
+    })
+    return () => {
+      cancelAnimationFrame(raf)
+      if (timer !== null) clearTimeout(timer)
+    }
+  }, [])
 
   const compiled = useMemo(
-    () => compileDslToDrawing(source, editor.project),
-    [source, editor.project]
+    () => (previewReady ? compileDslToDrawing(source, editor.project) : null),
+    [previewReady, source, editor.project]
   )
 
   const lineCount = useMemo(() => {
@@ -246,7 +258,7 @@ export default function DslGeneratorModal({
   }, [source])
 
   const errorLineSet = useMemo(() => {
-    if (compiled.ok) return new Set<number>()
+    if (!compiled || compiled.ok) return new Set<number>()
     return new Set(compiled.issues.map(iss => iss.line))
   }, [compiled])
 
@@ -408,7 +420,7 @@ export default function DslGeneratorModal({
   }
 
   const handleGenerateClick = () => {
-    if (!compiled.ok) return
+    if (compiled && !compiled.ok) return
     if (!isCurrentPageEmpty && targetMode === 'replace') {
       modal.confirm({
         title: '确认替换当前页图形？',
@@ -425,8 +437,8 @@ export default function DslGeneratorModal({
     executeCommit()
   }
 
-  const firstIssue = !compiled.ok ? compiled.issues[0] : null
-  const extraIssueCount = !compiled.ok ? Math.max(0, compiled.issues.length - 1) : 0
+  const firstIssue = compiled && !compiled.ok ? compiled.issues[0] : null
+  const extraIssueCount = compiled && !compiled.ok ? Math.max(0, compiled.issues.length - 1) : 0
   const effectiveErrorText =
     commitError ??
     (firstIssue
@@ -512,7 +524,7 @@ export default function DslGeneratorModal({
                 </div>
               </div>
             ) : (
-              compiled.ok && (
+              compiled?.ok && (
                 <div
                   className="dx-dsl-status-bar is-ok"
                   role="status"
@@ -534,17 +546,21 @@ export default function DslGeneratorModal({
             <div className="dx-dsl-preview-head">
               <div
                 className="dx-dsl-preview-title"
-                title={compiled.ok ? compiled.pageName : '实时拓扑结构预览'}
+                title={compiled?.ok ? compiled.pageName : '实时拓扑结构预览'}
               >
-                <strong>{compiled.ok ? compiled.pageName : '实时拓扑结构预览'}</strong>
+                <strong>{compiled?.ok ? compiled.pageName : '实时拓扑结构预览'}</strong>
               </div>
               <span className="dx-dsl-dir-tag">
-                {compiled.ok && compiled.direction === 'lr' ? '左右工艺流' : '上下主接线'}
+                {compiled?.ok && compiled.direction === 'lr' ? '左右工艺流' : '上下主接线'}
               </span>
             </div>
 
             <div className="dx-dsl-preview-stage">
-              {compiled.ok ? (
+              {!compiled ? (
+                <div className="dx-dsl-preview-empty" aria-busy="true">
+                  <span>正在渲染矢量预览…</span>
+                </div>
+              ) : compiled.ok ? (
                 <DslLiveSvgPreview compiled={compiled} theme={theme} />
               ) : (
                 <div className="dx-dsl-preview-empty" data-testid="dsl-preview-error-placeholder">
@@ -632,7 +648,7 @@ export default function DslGeneratorModal({
               type="button"
               className="dx-dsl-btn is-primary"
               data-testid="dsl-generate-submit"
-              disabled={!compiled.ok}
+              disabled={Boolean(compiled && !compiled.ok)}
               onClick={handleGenerateClick}
             >
               立即生成

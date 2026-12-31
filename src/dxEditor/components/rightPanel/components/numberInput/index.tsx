@@ -22,6 +22,11 @@ const decimal = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
 export default function NumberInput({ value, min, max, onChange, ...props }: Props) {
   // InputNumber also formats its DOM value on blur. Only user input may change the drawing.
   const draft = useRef<string>()
+  const prevValue = useRef(value)
+  if (prevValue.current !== value) {
+    prevValue.current = value
+    draft.current = undefined
+  }
   const commit = (next: number) => {
     draft.current = undefined
     if (!Number.isFinite(next) || next === value || (min != null && next < min) || (max != null && next > max)) return

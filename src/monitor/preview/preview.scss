@@ -1692,6 +1692,15 @@
   }
 }
 
+@media (max-width: 850px), (hover: none) and (pointer: coarse) {
+  .dx-grid-focus-pill,
+  .dx-map-controls,
+  .dx-map-location {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 @media (max-width: 849px) {
   .dx-live {
     position: absolute;

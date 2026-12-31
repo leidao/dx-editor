@@ -3,7 +3,7 @@
  * @Author: ldx
  * @Date: 2023-12-21 11:03:37
  */
-import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { App as AntApp, Empty, Input } from 'antd'
 import FileSaver from 'file-saver'
 import {
@@ -48,9 +48,28 @@ export type WidgetKind = 'readout' | 'lamp' | 'bar' | 'trend'
 
 type Props = {
   editor?: EditorView
+  visible?: boolean
   onWidget?: (kind: WidgetKind) => void
   onBay?: () => void
   className?: string
+}
+
+const MAX_THEMED_SYMBOL_URI_CACHE = 256
+const themedSymbolUriCache = new Map<string, string>()
+
+function getCachedThemedSymbolUri(
+  svgSrc: string,
+  profile: ReturnType<typeof resolveCanvasThemeProfile>
+): string {
+  const key = `${profile.enabled ? profile.cacheKey : 'raw'}|${svgSrc}`
+  const hit = themedSymbolUriCache.get(key)
+  if (hit !== undefined) return hit
+  const next = rewriteSvgDataUri(svgSrc, profile)
+  if (themedSymbolUriCache.size >= MAX_THEMED_SYMBOL_URI_CACHE) {
+    themedSymbolUriCache.clear()
+  }
+  themedSymbolUriCache.set(key, next)
+  return next
 }
 
 type EnrichedSymbolItem = {
@@ -125,10 +144,13 @@ function computeFittedThumbSize(baseSize: readonly [number, number]): [number, n
   return [Math.max(14, Math.round(bw * scale)), Math.max(14, Math.round(bh * scale))]
 }
 
-const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, className = '' }) => {
+const PicAssets: React.FC<Props> = ({ editor: editorProp, visible = true, onWidget, onBay, className = '' }) => {
   const { message, modal } = AntApp.useApp()
   const contextEditor = useContext(EditorContext)
   const editor = editorProp ?? contextEditor
+  const visibleRef = useRef(visible)
+  visibleRef.current = visible
+  const projectSymbolsDirtyRef = useRef(false)
   const theme = useSyncExternalStore(subscribeWorkbenchTheme, getWorkbenchTheme)
   const themeProfile = useMemo(() => resolveCanvasThemeProfile(undefined, theme, true), [theme])
   const builtinGroups = useMemo(() => getBuiltinSymbolGroups(), [])
@@ -164,10 +186,16 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
 
   useEffect(() => {
     if (!editor) {
+      projectSymbolsDirtyRef.current = false
       setProjectSymbols([])
       return
     }
     const syncProjectSymbols = () => {
+      if (!visibleRef.current) {
+        projectSymbolsDirtyRef.current = true
+        return
+      }
+      projectSymbolsDirtyRef.current = false
       setProjectSymbols(extractProjectCustomSymbols(editor.tree))
     }
     syncProjectSymbols()
@@ -182,6 +210,13 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
       editor.removeEventListener(EditorEvent.UPDATE, syncProjectSymbols)
     }
   }, [editor])
+
+  useEffect(() => {
+    if (visible && editor && projectSymbolsDirtyRef.current) {
+      projectSymbolsDirtyRef.current = false
+      setProjectSymbols(extractProjectCustomSymbols(editor.tree))
+    }
+  }, [visible, editor])
 
   useEffect(() => {
     if (!builtinCtxMenu) return
@@ -503,8 +538,10 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
               style={{ width: fitW, height: fitH }}
             >
               <img
-                src={rewriteSvgDataUri(sym.svgSrc, themeProfile)}
+                src={getCachedThemedSymbolUri(sym.svgSrc, themeProfile)}
                 alt={sym.name}
+                decoding="async"
+                loading="lazy"
                 draggable={false}
               />
               <span
@@ -949,8 +986,10 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, onWidget, onBay, class
                       >
                         <span className="dx-library-symbol-preview">
                           <img
-                            src={rewriteSvgDataUri(sym.svgSrc, themeProfile)}
+                            src={getCachedThemedSymbolUri(sym.svgSrc, themeProfile)}
                             alt={sym.name}
+                            decoding="async"
+                            loading="lazy"
                             draggable={false}
                             className="dx-library-symbol-icon is-pure-vector"
                           />

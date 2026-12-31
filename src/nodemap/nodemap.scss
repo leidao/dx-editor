@@ -1310,6 +1310,17 @@
   }
 }
 
+@media (max-width: 850px), (hover: none) and (pointer: coarse) {
+  .dx-nm-search-bar,
+  .dx-nm-search-panel,
+  .dx-nm-layer-popover,
+  .dx-nm-bottombar,
+  .dx-nm-drawer {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 @media (max-width: 640px) {
   .dx-nm-topbar {
     padding: 0 6px;

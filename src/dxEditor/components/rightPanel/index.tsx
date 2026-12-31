@@ -101,7 +101,7 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
   return <div className="dx-appearance">
     <section className="dx-property-section">
       {selected.length === 1 ? <label className="dx-prop-label">图形名称
-        <CommitInput label="图形名称" value={selected[0].name} commit={name => {
+        <CommitInput key={selected[0].uuid} label="图形名称" value={selected[0].name} commit={name => {
           selected[0].name = name
           changed()
         }} />
@@ -133,9 +133,35 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
           onClick={() => editor.selector.select(parent)}>选择上级组合</Button>
       </div>}
     </section>
-    {selected.length === 1 && <Connections editor={editor} item={selected[0]} revision={revision} />}
+    {selected.length === 1 && <Connections key={selected[0].uuid} editor={editor} item={selected[0]} revision={revision} />}
     {properties()}
   </div>
+}
+
+export function resolveRightPanelTab(params: {
+  selectedCount: number
+  singleUuid?: string
+  singleHasWidget?: boolean
+  bindingFor?: string
+  showCanvas: boolean
+  labelCount: number
+  storedSelKey: string | null
+  currentSelKey: string
+  storedTab: number
+}): number {
+  const defaultTab = Number(
+    params.selectedCount > 0
+      ? Boolean(
+          params.selectedCount === 1 &&
+            params.singleUuid &&
+            (params.singleHasWidget || params.singleUuid === params.bindingFor)
+        )
+      : params.showCanvas
+  )
+  const rawTab = params.storedSelKey === params.currentSelKey ? params.storedTab : defaultTab
+  if (rawTab < 0 || rawTab >= params.labelCount) return 0
+  if (params.selectedCount > 1 && rawTab === 1) return 0
+  return rawTab
 }
 
 export default function RightPanel(props: ProjectSettingsProps & {
@@ -145,10 +171,42 @@ export default function RightPanel(props: ProjectSettingsProps & {
   const { editor, inspection, onManage } = props
   const selected = editor.selector.list
   const single = selected.length === 1 ? selected[0] : undefined
-  const [tab, setTab] = useState(() => Number(selected.length
-    ? !!single && (!!single.userData.widget || single.uuid === props.bindingFor) : props.showCanvas))
-  const [motionFocus, setMotionFocus] = useState<BindingEditorProps['initialEffect']>()
   const labels = single ? ['外观', '数据绑定', '动效'] : selected.length ? ['外观', '数据绑定'] : ['工程', '画布']
+  const selectionKey = selected.map(node => node.uuid).join(',')
+  const [tabState, setTabState] = useState(() => ({
+    selKey: selectionKey,
+    tab: resolveRightPanelTab({
+      selectedCount: selected.length,
+      singleUuid: single?.uuid,
+      singleHasWidget: Boolean(single?.userData?.widget),
+      bindingFor: props.bindingFor,
+      showCanvas: props.showCanvas,
+      labelCount: labels.length,
+      storedSelKey: null,
+      currentSelKey: selectionKey,
+      storedTab: 0
+    })
+  }))
+  const safeTab = resolveRightPanelTab({
+    selectedCount: selected.length,
+    singleUuid: single?.uuid,
+    singleHasWidget: Boolean(single?.userData?.widget),
+    bindingFor: props.bindingFor,
+    showCanvas: props.showCanvas,
+    labelCount: labels.length,
+    storedSelKey: tabState.selKey,
+    currentSelKey: selectionKey,
+    storedTab: tabState.tab
+  })
+  const setTab = (nextTab: number) => {
+    setTabState({ selKey: selectionKey, tab: nextTab })
+  }
+  const [motionFocusState, setMotionFocusState] = useState<{
+    uuid?: string
+    effect?: BindingEditorProps['initialEffect']
+  }>({})
+  const motionFocus =
+    single && motionFocusState.uuid === single.uuid ? motionFocusState.effect : undefined
 
   const linkedEntity = single && typeof single.userData?.entityId === 'string'
     ? editor.project.entities.find(entity => entity.id === single.userData.entityId)
@@ -158,7 +216,7 @@ export default function RightPanel(props: ProjectSettingsProps & {
     ? singleKind
     : selected.length > 1
       ? '批量选区'
-      : tab === 1
+      : safeTab === 1
         ? '画布工作区'
         : '工程总览'
   const heroTitle = single
@@ -187,17 +245,17 @@ export default function RightPanel(props: ProjectSettingsProps & {
     </header>
     <nav className="dx-inspector-tabs" aria-label="属性面板">
       {labels.map((label, index) => <button key={label} aria-label={label} disabled={index === 1 && selected.length > 1}
-        aria-pressed={tab === index} onClick={() => setTab(index)}>{label}
+        aria-pressed={safeTab === index} onClick={() => setTab(index)}>{label}
         {single && index === 1 && !!single.userData.bindings?.length && <small>{single.userData.bindings.length}</small>}
       </button>)}
     </nav>
-    <div className="dx-inspector-scroll" key={tab}>
-      {!selected.length ? tab === 1 ? <CanvasSettings editor={editor} /> : <ProjectSettings {...props} />
-        : tab === 2 && single ? <MotionEditor key={single.uuid} editor={editor} target={single} onManage={onManage} initialEffect={motionFocus}
+    <div className="dx-inspector-scroll" key={safeTab}>
+      {!selected.length ? safeTab === 1 ? <CanvasSettings editor={editor} /> : <ProjectSettings {...props} />
+        : safeTab === 2 && single ? <MotionEditor key={single.uuid} editor={editor} target={single} onManage={onManage} initialEffect={motionFocus}
             revision={props.revision} suspended={props.suspended} />
-        : tab === 1 && single ? <BindingEditor key={single.uuid} editor={editor} target={single} onManage={onManage}
+        : safeTab === 1 && single ? <BindingEditor key={single.uuid} editor={editor} target={single} onManage={onManage}
             initialEffect={single.uuid === props.bindingFor ? props.initialEffect : undefined}
-            onMotion={effect => { setMotionFocus(effect); setTab(2) }} />
+            onMotion={effect => { setMotionFocusState({ uuid: single.uuid, effect }); setTab(2) }} />
           : <Appearance editor={editor} selected={selected} revision={props.revision} />}
     </div>
   </div>

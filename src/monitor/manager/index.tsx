@@ -41,6 +41,9 @@ function readEditorSnapshot(editor: EditorView): {
   pages: DrawingPage[]
   multiPage: boolean
 } {
+  if (typeof editor.getLightweightReferenceSnapshot === 'function') {
+    return editor.getLightweightReferenceSnapshot()
+  }
   const doc: Drawing = editor.getDocument()
   return {
     project: editor.project ?? doc.project,
@@ -131,8 +134,12 @@ const DataManager: React.FC<DataManagerProps> = ({
     setSnapshot(readEditorSnapshot(editor))
   }, [editor])
 
+  const initialEditorRef = useRef(editor)
   useEffect(() => {
-    syncFromEditor()
+    if (initialEditorRef.current !== editor) {
+      initialEditorRef.current = editor
+      syncFromEditor()
+    }
     const handleSync = () => syncFromEditor()
     editor.addEventListener(EditorEvent.HISTORY_CHANGE, handleSync)
     editor.addEventListener(EditorEvent.PAGE_CHANGE, handleSync)

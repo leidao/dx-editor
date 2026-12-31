@@ -104,23 +104,44 @@ function Clock() {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     let interval: number | undefined
-    const syncTimer = () => {
-      const hiddenOnMobile = typeof window !== 'undefined' && window.innerWidth < 850
-      if (hiddenOnMobile) {
-        if (interval !== undefined) {
-          window.clearInterval(interval)
-          interval = undefined
-        }
-      } else if (interval === undefined) {
+    const stopTimer = () => {
+      if (interval !== undefined) {
+        window.clearInterval(interval)
+        interval = undefined
+      }
+    }
+    const startTimer = () => {
+      if (interval === undefined) {
         setNow(Date.now())
         interval = window.setInterval(() => setNow(Date.now()), 1000)
       }
     }
-    syncTimer()
-    window.addEventListener('resize', syncTimer)
+    const mql = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 850px)')
+      : null
+    if (mql) {
+      const onMediaChange = (e: MediaQueryListEvent | MediaQueryList) => {
+        if (e.matches) startTimer()
+        else stopTimer()
+      }
+      onMediaChange(mql)
+      if (typeof mql.addEventListener === 'function') {
+        mql.addEventListener('change', onMediaChange)
+        return () => {
+          mql.removeEventListener('change', onMediaChange)
+          stopTimer()
+        }
+      }
+    }
+    const syncFallback = () => {
+      if (typeof window !== 'undefined' && window.innerWidth < 850) stopTimer()
+      else startTimer()
+    }
+    syncFallback()
+    window.addEventListener('resize', syncFallback)
     return () => {
-      window.removeEventListener('resize', syncTimer)
-      if (interval !== undefined) window.clearInterval(interval)
+      window.removeEventListener('resize', syncFallback)
+      stopTimer()
     }
   }, [])
   return <time>{new Date(now).toLocaleTimeString('zh-CN', { hour12: false })}</time>
@@ -264,6 +285,15 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const live = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
   const canvas = useRef<HTMLDivElement>(null)
   const board = useRef<MonitorBoard>()
+  const zoomOutputRef = useRef<HTMLOutputElement>(null)
+  const zoomSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => () => {
+    if (zoomSyncTimerRef.current !== null) {
+      clearTimeout(zoomSyncTimerRef.current)
+      zoomSyncTimerRef.current = null
+    }
+  }, [])
 
   const is25DPreview =
     (gridMap && gridDimension === '25d') ||
@@ -904,7 +934,17 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   }, [runtime])
 
   const handleZoomChanged = useCallback((nextZoom: number) => {
-    setZoom(prev => (Math.round(prev * 100) === Math.round(nextZoom * 100) ? prev : nextZoom))
+    const pctText = `${Math.round(nextZoom * 100)}%`
+    if (zoomOutputRef.current && zoomOutputRef.current.textContent !== pctText) {
+      zoomOutputRef.current.textContent = pctText
+    }
+    if (zoomSyncTimerRef.current !== null) {
+      clearTimeout(zoomSyncTimerRef.current)
+    }
+    zoomSyncTimerRef.current = setTimeout(() => {
+      zoomSyncTimerRef.current = null
+      setZoom(prev => (Math.round(prev * 100) === Math.round(nextZoom * 100) ? prev : nextZoom))
+    }, 120)
   }, [])
 
   const computeTooltipPos = (info: HoverPreviewInfo, tooltipW = 224) => {
@@ -1722,7 +1762,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           </nav>}
           <nav className="dx-map-controls" aria-label="运行视图">
             <button title="缩小" aria-label="缩小" onClick={() => board.current?.zoomBy(0.8)}><MinusOutlined /></button>
-            <output>{Math.round(zoom * 100)}%</output>
+            <output ref={zoomOutputRef}>{Math.round(zoom * 100)}%</output>
             <button title="放大" aria-label="放大" onClick={() => board.current?.zoomBy(1.25)}><PlusOutlined /></button>
             <button title="适合窗口" aria-label="适合窗口" onClick={() => {
               setBatchFocus(null)

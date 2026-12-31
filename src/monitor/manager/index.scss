@@ -534,6 +534,8 @@
 
     tbody tr {
       cursor: pointer;
+      content-visibility: auto;
+      contain-intrinsic-size: auto 56px;
       transition: background-color var(--dx-transition-fast);
 
       &:hover {
@@ -543,8 +545,8 @@
       &.is-selected {
         background: var(--dx-accent-soft);
 
-        td:first-child {
-          box-shadow: inset 3px 0 0 var(--dx-accent);
+        td {
+          border-bottom-color: var(--dx-accent-border);
         }
       }
 

@@ -126,6 +126,65 @@ function buildPageSlotCache(id: string, name: string, children: IObject[]) {
   }
 }
 
+function pickLightweightRefUserData(ud: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (!ud || typeof ud !== 'object') return {}
+  const out: Record<string, unknown> = {}
+  if (ud.entityId !== undefined) out.entityId = ud.entityId
+  if (Array.isArray(ud.bindings) && ud.bindings.length > 0) {
+    out.bindings = ud.bindings.map(b => (b && typeof b === 'object' ? { ...b } : b))
+  }
+  if (ud.junction !== undefined) out.junction = ud.junction
+  if (ud.table !== undefined) out.table = Boolean(ud.table)
+  if (ud.role !== undefined) out.role = ud.role
+  if (ud.pathKind !== undefined) out.pathKind = ud.pathKind
+  if (ud.widget !== undefined) out.widget = ud.widget
+  return out
+}
+
+function extractLightweightRefFromLive(objects: Object2D[], editingUuid?: string): IObject[] {
+  const out: IObject[] = []
+  for (let i = 0; i < objects.length; i++) {
+    const node = objects[i]
+    const item: IObject = {
+      uuid: node.uuid,
+      name: node.name,
+      tag: node.tag,
+      position: [node.position.x, node.position.y],
+      userData: pickLightweightRefUserData(node.userData)
+    }
+    if (!node.visible && !(editingUuid && node.uuid === editingUuid)) item.visible = false
+    if (node.locked) item.locked = true
+    if (!node.hittable) item.hittable = false
+    if (node instanceof Group && node.children.length > 0) {
+      item.children = extractLightweightRefFromLive(node.children, editingUuid)
+    }
+    out.push(item)
+  }
+  return out
+}
+
+function extractLightweightRefFromRaw(items: IObject[]): IObject[] {
+  const out: IObject[] = []
+  for (let i = 0; i < items.length; i++) {
+    const raw = items[i]
+    const item: IObject = {
+      uuid: raw.uuid,
+      name: raw.name,
+      tag: raw.tag,
+      position: Array.isArray(raw.position) ? [raw.position[0], raw.position[1]] : [0, 0],
+      userData: pickLightweightRefUserData(raw.userData as Record<string, unknown> | undefined)
+    }
+    if (raw.visible === false) item.visible = false
+    if (raw.locked) item.locked = true
+    if (raw.hittable === false) item.hittable = false
+    if (Array.isArray(raw.children) && raw.children.length > 0) {
+      item.children = extractLightweightRefFromRaw(raw.children)
+    }
+    out.push(item)
+  }
+  return out
+}
+
 function captureActiveTreeChildren(editor: EditorView): IObject[] {
   const active = editor.selector?.editing ? editor.selector.element : null
   const editing = active && 'uuid' in active ? active.children?.[0] ?? active : null
@@ -1098,6 +1157,53 @@ export class EditorView extends EventDispatcher {
     const fullJson = `{"schemaVersion":${SCHEMA_VERSION},"project":${projectJson},"children":${childrenJson},"pages":[${pagesJson}],"activePageId":${JSON.stringify(activeId)}}`
     assertFileSize(fullJson)
     return fullJson
+  }
+
+  /**
+   * 专为 DataManager 打开与引用索引构建提供的轻量只读快照：
+   * 仅提取 buildReferenceIndex / buildMultiPageReferenceIndex 所需的拓扑元数据，
+   * 彻底跳过 247+ 图元的内嵌 SVG data URI、全量样式与顶点数组的序列化深拷贝。
+   */
+  getLightweightReferenceSnapshot(): {
+    project: Project
+    children: IObject[]
+    pages: DrawingPage[]
+    multiPage: boolean
+  } {
+    const active = this.selector?.editing ? this.selector.element : null
+    const editing = active && 'uuid' in active ? active.children?.[0] ?? active : null
+    const activeLite = extractLightweightRefFromLive(designChildren(this), editing?.uuid)
+    const project = this.project ?? emptyProject()
+    if (
+      !Array.isArray(this.pages) ||
+      this.pages.length === 0 ||
+      (this.pages.length === 1 &&
+        this.pages[0].id === DEFAULT_MAIN_PAGE_ID &&
+        this.pages[0].name === DEFAULT_MAIN_PAGE_NAME)
+    ) {
+      return {
+        project,
+        children: activeLite,
+        pages: [{ id: DEFAULT_MAIN_PAGE_ID, name: DEFAULT_MAIN_PAGE_NAME, children: activeLite }],
+        multiPage: false
+      }
+    }
+    const slots = this.pages
+    const activeId =
+      this.activePageId && slots.some(slot => slot.id === this.activePageId)
+        ? this.activePageId
+        : slots[0].id
+    const pages: DrawingPage[] = slots.map(slot => ({
+      id: slot.id,
+      name: slot.name,
+      children: slot.id === activeId ? activeLite : extractLightweightRefFromRaw(slot.children)
+    }))
+    return {
+      project,
+      children: activeLite,
+      pages,
+      multiPage: true
+    }
   }
 
   getDocument(): Drawing {

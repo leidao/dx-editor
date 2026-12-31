@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Input, InputNumber, Pagination, Popconfirm, Segmented, Select, Switch, Tooltip, App as AntApp } from 'antd'
+import { Button, Input, InputNumber, Pagination, Popconfirm, Segmented, Select, Switch, App as AntApp } from 'antd'
 import type { InputRef } from 'antd'
 import {
   AimOutlined,
-  DeleteOutlined,
   ExclamationCircleOutlined,
   InfoCircleOutlined,
   LockOutlined,
@@ -167,6 +166,223 @@ function validateFieldPath(path: string): string | null {
   return null
 }
 
+function fmtPointLimit(val: number): string {
+  return String(Number(val.toPrecision(12)))
+}
+
+type PointTableRowProps = {
+  point: Point
+  entityCode?: string
+  entityName?: string
+  sourceKind?: SourceConfig['kind']
+  sourceLabel: string
+  sourceSummary: string
+  showCompactSource: boolean
+  boundRefs: ReferenceIndex['pointObjects'] extends Map<string, infer V> ? V : never
+  depReason: string | null
+  isSelected: boolean
+  isConfirmingDelete: boolean
+  onSelect: (point: Point) => void
+  onInsert: (pointId: string) => void
+  onLocate: (uuid: string, pointId: string) => void
+  onRequestDeleteConfirm: (pointId: string) => void
+  onCancelDeleteConfirm: () => void
+  onConfirmDelete: (point: Point) => void
+}
+
+const PointTableRow = React.memo<PointTableRowProps>(function PointTableRow({
+  point,
+  entityCode,
+  entityName,
+  sourceKind,
+  sourceLabel,
+  sourceSummary,
+  showCompactSource,
+  boundRefs,
+  depReason,
+  isSelected,
+  isConfirmingDelete,
+  onSelect,
+  onInsert,
+  onLocate,
+  onRequestDeleteConfirm,
+  onCancelDeleteConfirm,
+  onConfirmDelete,
+}) {
+  const rangeText =
+    point.type === 'number'
+      ? `${point.low !== undefined ? fmtPointLimit(point.low) : '−∞'} ~ ${
+          point.high !== undefined ? fmtPointLimit(point.high) : '+∞'
+        }${point.unit ? ` ${point.unit}` : ''}`
+      : point.type === 'boolean'
+        ? `${point.trueText} / ${point.falseText}`
+        : '文本信号'
+
+  const entityTitle = entityCode ? `${entityCode} · ${entityName ?? ''}` : '未知设备'
+
+  return (
+    <tr
+      className={isSelected ? 'is-selected' : undefined}
+      onClick={() => onSelect(point)}
+    >
+      <td>
+        <div className="dx-data-manager__point-name">
+          <span className="dx-data-manager__cell-primary" title={point.name}>
+            {point.name}
+          </span>
+          {boundRefs && boundRefs.length > 0 && (
+            <ReferencePicker
+              targets={boundRefs.map(obj => obj.ref)}
+              entityId={point.entityId}
+              label={`定位测点 ${point.name} 的关联图形`}
+              onLocate={uuid => onLocate(uuid, point.id)}
+              className="dx-data-manager__badge dx-data-manager__badge--blue dx-data-manager__mono"
+            >
+              <AimOutlined />
+              {boundRefs.length}图
+            </ReferencePicker>
+          )}
+        </div>
+        <div
+          className="dx-data-manager__cell-sub dx-data-manager__mono"
+          title={point.key || '本地模拟'}
+        >
+          {point.key || `模拟 · ${SIM_MODE_LABELS[point.simulation.mode]}`}
+        </div>
+        {showCompactSource && (
+          <div className="dx-data-manager__compact-source" title={sourceLabel}>
+            {sourceSummary}
+          </div>
+        )}
+      </td>
+      <td className="dx-data-manager__col-optional">
+        <div
+          className="dx-data-manager__cell-primary dx-data-manager__mono"
+          title={entityTitle}
+        >
+          {entityCode ?? '未知设备'}
+        </div>
+        {entityName && (
+          <div className="dx-data-manager__cell-sub" title={entityName}>
+            {entityName}
+          </div>
+        )}
+      </td>
+      <td className="dx-data-manager__col-optional">
+        <span
+          className={`dx-data-manager__badge dx-data-manager__source-label ${
+            sourceKind === 'sim'
+              ? 'dx-data-manager__badge--teal'
+              : 'dx-data-manager__badge--blue'
+          }`}
+          title={sourceLabel}
+        >
+          {sourceSummary}
+        </span>
+      </td>
+      <td className="dx-data-manager__col-optional">
+        <div className="dx-data-manager__badge-group">
+          <span className="dx-data-manager__badge" title={TYPE_LABELS[point.type]}>
+            {TYPE_LABELS[point.type]}
+          </span>
+          {point.type === 'number' && point.unit && (
+            <span className="dx-data-manager__mono dx-data-manager__unit-text" title={point.unit}>
+              {point.unit}
+            </span>
+          )}
+        </div>
+        <div className="dx-data-manager__cell-sub dx-data-manager__mono" title={rangeText}>
+          {rangeText}
+        </div>
+      </td>
+      <td className="dx-data-manager__col-actions">
+        <div className="dx-data-manager__row-actions">
+          <button
+            type="button"
+            className="dx-data-manager__icon-btn dx-data-manager__icon-btn--primary"
+            title="插入此测点到画布"
+            onClick={e => {
+              e.stopPropagation()
+              onInsert(point.id)
+            }}
+            aria-label={`将测点 ${point.name} 插入画布`}
+          >
+            <svg width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.25" />
+              <path d="M8 5.2v5.6M5.2 8h5.6" strokeLinecap="round" />
+            </svg>
+            <span>插入</span>
+          </button>
+          {depReason ? (
+            <button
+              type="button"
+              className="dx-data-manager__icon-btn dx-data-manager__icon-btn--danger"
+              disabled
+              title={depReason}
+              onClick={e => e.stopPropagation()}
+              aria-label={depReason}
+            >
+              <svg width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <rect x="3.5" y="7" width="9" height="6.5" rx="1.2" />
+                <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" strokeLinecap="round" />
+              </svg>
+            </button>
+          ) : isConfirmingDelete ? (
+            <Popconfirm
+              open
+              title={`确认删除测点「${point.name}」？`}
+              description="删除后可通过编辑器撤销恢复。"
+              okText="删除"
+              cancelText="取消"
+              okButtonProps={{ danger: true, size: 'small' }}
+              cancelButtonProps={{ size: 'small' }}
+              onOpenChange={open => {
+                if (!open) onCancelDeleteConfirm()
+              }}
+              onConfirm={e => {
+                e?.stopPropagation()
+                onCancelDeleteConfirm()
+                onConfirmDelete(point)
+              }}
+              onCancel={e => {
+                e?.stopPropagation()
+                onCancelDeleteConfirm()
+              }}
+            >
+              <button
+                type="button"
+                className="dx-data-manager__icon-btn dx-data-manager__icon-btn--danger"
+                onClick={e => e.stopPropagation()}
+                title="删除测点"
+                aria-label={`删除测点 ${point.name}`}
+              >
+                <svg width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" aria-hidden="true">
+                  <path d="M2.8 4.2h10.4M6.2 4.2V2.9c0-.4.3-.7.7-.7h2.2c.4 0 .7.3.7.7v1.3M4.3 4.2l.6 8.8c0 .6.5 1 1.1 1h4c.6 0 1.1-.4 1.1-1l.6-8.8M6.7 7v4.2M9.3 7v4.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            </Popconfirm>
+          ) : (
+            <button
+              type="button"
+              className="dx-data-manager__icon-btn dx-data-manager__icon-btn--danger"
+              onClick={e => {
+                e.stopPropagation()
+                onRequestDeleteConfirm(point.id)
+              }}
+              title="删除测点"
+              aria-label={`删除测点 ${point.name}`}
+            >
+              <svg width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" aria-hidden="true">
+                <path d="M2.8 4.2h10.4M6.2 4.2V2.9c0-.4.3-.7.7-.7h2.2c.4 0 .7.3.7.7v1.3M4.3 4.2l.6 8.8c0 .6.5 1 1.1 1h4c.6 0 1.1-.4 1.1-1l.6-8.8M6.7 7v4.2M9.3 7v4.2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
+        </div>
+      </td>
+    </tr>
+  )
+})
+
 const PointsPanel: React.FC<PointsPanelProps> = ({
   project,
   refs,
@@ -212,6 +428,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
   const mode = createBaseline ? 'create' : 'edit'
   const [error, setError] = useState<string | null>(null)
   const [listError, setListError] = useState<string | null>(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const nameInputRef = useRef<InputRef>(null)
   const tableWrapRef = useRef<HTMLDivElement>(null)
   const lastSyncedRef = useRef<{ id: string; draft: PointDraft } | null>(
@@ -448,12 +665,23 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
     })
   }
 
-  const selectPoint = (point: Point) => {
+  const selectPointRef = useRef<(point: Point) => void>(() => {})
+  selectPointRef.current = (point: Point) => {
     if (mode === 'edit' && selectedId === point.id) return
     runWithGuard(() => {
       applySelection(point)
     })
   }
+  const selectPoint = useCallback((point: Point) => {
+    selectPointRef.current(point)
+  }, [])
+  const handleDeleteRef = useRef<(point: Point) => void>(() => {})
+  const handleConfirmDeleteStable = useCallback((point: Point) => {
+    handleDeleteRef.current(point)
+  }, [])
+  const handleCancelDeleteConfirm = useCallback(() => {
+    setConfirmDeleteId(null)
+  }, [])
 
   const handleResetDraft = () => {
     if (mode === 'edit' && savedDraft && selectedPoint) {
@@ -663,6 +891,8 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
     }
   }
 
+  handleDeleteRef.current = handleDelete
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       if (mode === 'edit' && !selectedPoint) return
@@ -784,137 +1014,31 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
                   const src = sourceMap.get(point.sourceId)
                   const sourceLabel = labels.get(point.sourceId) ?? '未指定'
                   const summary = compactSourceLabel(sourceLabel)
-                  const boundObjs = refs.pointObjects.get(point.id) ?? []
+                  const boundObjs = refs.pointObjects.get(point.id)
                   const depReason = getDependencyReason(point.id)
                   const isSelected = mode === 'edit' && selectedId === point.id
 
-                  const fmtLimit = (val: number) => String(Number(val.toPrecision(12)))
-                  const rangeText =
-                    point.type === 'number'
-                      ? `${point.low !== undefined ? fmtLimit(point.low) : '−∞'} ~ ${
-                          point.high !== undefined ? fmtLimit(point.high) : '+∞'
-                        }${point.unit ? ` ${point.unit}` : ''}`
-                      : point.type === 'boolean'
-                      ? `${point.trueText} / ${point.falseText}`
-                      : '文本信号'
-
                   return (
-                    <tr
+                    <PointTableRow
                       key={point.id}
-                      className={isSelected ? 'is-selected' : undefined}
-                      onClick={() => selectPoint(point)}
-                    >
-                      <td>
-                        <div className="dx-data-manager__point-name">
-                          <span className="dx-data-manager__cell-primary" title={point.name}>{point.name}</span>
-                          {boundObjs.length > 0 && (
-                            <ReferencePicker targets={boundObjs.map(obj => obj.ref)} entityId={point.entityId}
-                              label={`定位测点 ${point.name} 的关联图形`} onLocate={uuid => onLocate(uuid, point.id)}
-                              className="dx-data-manager__badge dx-data-manager__badge--blue dx-data-manager__mono">
-                              <AimOutlined />{boundObjs.length}图
-                            </ReferencePicker>
-                          )}
-                        </div>
-                        <div className="dx-data-manager__cell-sub dx-data-manager__mono" title={point.key || '本地模拟'}>
-                          {point.key || `模拟 · ${SIM_MODE_LABELS[point.simulation.mode]}`}
-                        </div>
-                        {labels.size > 1 && <div className="dx-data-manager__compact-source" title={sourceLabel}>{summary}</div>}
-                      </td>
-                      <td className="dx-data-manager__col-optional">
-                        <div
-                          className="dx-data-manager__cell-primary dx-data-manager__mono"
-                          title={ent ? `${ent.code} · ${ent.name}` : '未知设备'}
-                        >
-                          {ent?.code ?? '未知设备'}
-                        </div>
-                        {ent?.name && (
-                          <div className="dx-data-manager__cell-sub" title={ent.name}>
-                            {ent.name}
-                          </div>
-                        )}
-                      </td>
-                      <td className="dx-data-manager__col-optional">
-                        <span
-                          className={`dx-data-manager__badge dx-data-manager__source-label ${
-                            src?.kind === 'sim'
-                              ? 'dx-data-manager__badge--teal'
-                              : 'dx-data-manager__badge--blue'
-                          }`}
-                          title={sourceLabel}
-                        >
-                          {summary}
-                        </span>
-                      </td>
-                      <td className="dx-data-manager__col-optional">
-                        <div className="dx-data-manager__badge-group">
-                          <span className="dx-data-manager__badge" title={TYPE_LABELS[point.type]}>
-                            {TYPE_LABELS[point.type]}
-                          </span>
-                          {point.type === 'number' && point.unit && (
-                            <span className="dx-data-manager__mono dx-data-manager__unit-text" title={point.unit}>
-                              {point.unit}
-                            </span>
-                          )}
-                        </div>
-                        <div className="dx-data-manager__cell-sub dx-data-manager__mono" title={rangeText}>
-                          {rangeText}
-                        </div>
-                      </td>
-                      <td className="dx-data-manager__col-actions">
-                        <div className="dx-data-manager__row-actions">
-                          <Tooltip title="插入此测点到画布">
-                            <button
-                              type="button"
-                              className="dx-data-manager__icon-btn dx-data-manager__icon-btn--primary"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onInsert(point.id)
-                              }}
-                              aria-label={`将测点 ${point.name} 插入画布`}
-                            >
-                              <PlusCircleOutlined />
-                              <span>插入</span>
-                            </button>
-                          </Tooltip>
-                          {depReason ? (
-                            <Tooltip title={depReason}>
-                              <button
-                                type="button"
-                                className="dx-data-manager__icon-btn dx-data-manager__icon-btn--danger"
-                                disabled
-                                onClick={(e) => e.stopPropagation()}
-                                aria-label={depReason}
-                              >
-                                <LockOutlined />
-                              </button>
-                            </Tooltip>
-                          ) : (
-                            <Popconfirm
-                              title={`确认删除测点「${point.name}」？`}
-                              description="删除后可通过编辑器撤销恢复。"
-                              okText="删除"
-                              cancelText="取消"
-                              okButtonProps={{ danger: true, size: 'small' }}
-                              cancelButtonProps={{ size: 'small' }}
-                              onConfirm={(e) => {
-                                e?.stopPropagation()
-                                handleDelete(point)
-                              }}
-                            >
-                              <button
-                                type="button"
-                                className="dx-data-manager__icon-btn dx-data-manager__icon-btn--danger"
-                                onClick={(e) => e.stopPropagation()}
-                                title="删除测点"
-                                aria-label={`删除测点 ${point.name}`}
-                              >
-                                <DeleteOutlined />
-                              </button>
-                            </Popconfirm>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                      point={point}
+                      entityCode={ent?.code}
+                      entityName={ent?.name}
+                      sourceKind={src?.kind}
+                      sourceLabel={sourceLabel}
+                      sourceSummary={summary}
+                      showCompactSource={labels.size > 1}
+                      boundRefs={boundObjs ?? []}
+                      depReason={depReason}
+                      isSelected={isSelected}
+                      isConfirmingDelete={confirmDeleteId === point.id}
+                      onSelect={selectPoint}
+                      onInsert={onInsert}
+                      onLocate={onLocate}
+                      onRequestDeleteConfirm={setConfirmDeleteId}
+                      onCancelDeleteConfirm={handleCancelDeleteConfirm}
+                      onConfirmDelete={handleConfirmDeleteStable}
+                    />
                   )
                 })}
               </tbody>

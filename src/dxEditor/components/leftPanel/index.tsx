@@ -16,6 +16,7 @@ export type LeftPanelProps = {
   editor: EditorView
   inspection: Inspection
   activeTab: LeftTabKey
+  visible?: boolean
   onCollapse: () => void
   onManage: () => void
   onLocate: Locate
@@ -29,6 +30,7 @@ const LeftPanel: React.FC<LeftPanelProps> = ({
   editor,
   inspection,
   activeTab,
+  visible = true,
   onCollapse,
   onManage,
   onLocate,
@@ -82,7 +84,7 @@ const LeftPanel: React.FC<LeftPanelProps> = ({
       </header>
 
       <div className="dx-library-slot" hidden={activeTab !== 'element'}>
-        <Assets editor={editor} onWidget={onWidget} onBay={onBay} />
+        <Assets editor={editor} visible={visible && activeTab === 'element'} onWidget={onWidget} onBay={onBay} />
       </div>
 
       {(visited.layer || activeTab === 'layer' || Boolean(layerFocus)) && (

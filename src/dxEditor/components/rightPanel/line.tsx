@@ -51,6 +51,6 @@ export default function LineSetting({ selectList }: { selectList: Line[] }) {
         </div>
       </>
     }]} />
-    <LineVertices selectList={selectList} />
+    <LineVertices key={selectList.length === 1 ? selectList[0].uuid : 'multi'} selectList={selectList} />
   </>
 }

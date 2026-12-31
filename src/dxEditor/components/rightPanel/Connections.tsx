@@ -14,7 +14,7 @@ export default function Connections({ editor, item, revision }: { editor: Editor
   const { tree } = editor
   const role = item instanceof Line ? getLineRole(item) : undefined
   if (role !== 'wire' && role !== 'busbar' && !(item instanceof Img && item.userData.ellipseData?.length)) return null
-  const trace = <CircuitTracePanel editor={editor} item={item} revision={revision}/>
+  const trace = <CircuitTracePanel key={item.uuid} editor={editor} item={item} revision={revision}/>
 
   const locate = (node: Object2D, label: string, detail: string) => {
     const block = blockedLayer(node, tree)
