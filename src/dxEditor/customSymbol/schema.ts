@@ -31,6 +31,8 @@ export const MAX_PORT_NAME_LENGTH = 32
 export const MAX_TEMPLATE_LABEL_LENGTH = 16
 
 export const HEX6_COLOR_RE = /^#[0-9a-fA-F]{6}$/
+export const DEFAULT_ENGINEERING_STROKE = '#254F82' as const
+export const DEFAULT_TEMPLATE_SURFACE_COLOR = '#FBF9F4' as const
 
 export const TEMPLATE_KINDS = [
   'rect',
@@ -128,9 +130,20 @@ export function round3(value: number): number {
   return Object.is(rounded, -0) ? 0 : rounded
 }
 
-function round6(value: number): number {
+export function round6(value: number): number {
+  if (!Number.isFinite(value)) return 0
   const rounded = Math.round(value * 1_000_000) / 1_000_000
   return Object.is(rounded, -0) ? 0 : rounded
+}
+
+export function formatSvgNumber(value: number): string {
+  if (!Number.isFinite(value)) return '0'
+  const rounded = Math.abs(value) < 1e-6 ? 0 : Math.round(value * 1000) / 1000
+  return Object.is(rounded, -0) ? '0' : String(rounded)
+}
+
+export function encodeSvgDataUri(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
 
 export function hasControlChars(text: string): boolean {

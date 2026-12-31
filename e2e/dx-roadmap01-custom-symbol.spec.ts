@@ -163,7 +163,7 @@ test('DX-ROADMAP-01 AC1~AC4 & AC7: 选区准入剥离、可视化打端口防重
   await expect(page.locator('.dx-status')).toContainText('4 个图形')
 
   // 全选 4 个对象（3 个矢量图形 + 1 条混入导线）
-  await page.locator('#dx_container').click({ position: { x: 40, y: 40 } })
+  await page.locator('#dx_container').click({ position: { x: 80, y: 120 } })
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+KeyA' : 'Control+KeyA')
   await expect(page.locator('.dx-status')).toContainText('已选择 4 个')
 

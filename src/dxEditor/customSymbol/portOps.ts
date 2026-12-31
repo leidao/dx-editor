@@ -4,9 +4,12 @@ import {
   MIN_PORT_DISTANCE_PX,
   isPortDir,
   round3,
+  round6,
   type CustomSymbolPort,
   type PortDir
 } from './schema'
+
+export { round6 }
 
 export type QuarterTurns = 0 | 1 | 2 | 3
 
@@ -47,12 +50,6 @@ export function clamp01(value: number): number {
 export function round4(value: number): number {
   if (!Number.isFinite(value)) return 0
   const rounded = Math.round(value * 10000) / 10000
-  return Object.is(rounded, -0) ? 0 : rounded
-}
-
-export function round6(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  const rounded = Math.round(value * 1_000_000) / 1_000_000
   return Object.is(rounded, -0) ? 0 : rounded
 }
 

@@ -21,25 +21,26 @@ import {
 import type { EditorView } from '@/dxEditor'
 import { resolveCanvasThemeProfile, rewriteSvgDataUri } from '@/dxEditor/canvasThemeAdapter'
 import EditorContext from '@/dxEditor/context'
+import { getBuiltinSymbolGroups } from '@/dxEditor/customSymbol/builtinSymbols'
 import {
-  buildStarterCustomSymbolPack,
-  clearCorruptSymbolBackup,
-  dismissCorruptRecoveryNotice,
   extractCategoryFromName,
   extractProjectCustomSymbols,
-  getBuiltinSymbolGroups,
+  type CustomSymbolDef
+} from '@/dxEditor/customSymbol/schema'
+import { inspectSelectionForSymbol } from '@/dxEditor/customSymbol/selectionInspect'
+import {
+  clearCorruptSymbolBackup,
+  dismissCorruptRecoveryNotice,
   hasPendingCorruptRecoveryNotice,
   importCustomSymbolPack,
-  inspectSelectionForSymbol,
   listCustomSymbols,
   loadCustomSymbolLibrary,
   readCorruptSymbolBackup,
   removeCustomSymbol,
   serializeCustomSymbolPack,
   subscribeCustomSymbols,
-  upsertCustomSymbol,
-  type CustomSymbolDef
-} from '@/dxEditor/customSymbol'
+  upsertCustomSymbol
+} from '@/dxEditor/customSymbol/store'
 import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
 const SymbolPackImportModal = lazyRecoverable(() => import('@/dxEditor/customSymbol/SymbolPackImportModal'))
 import { EditorEvent } from '@/dxEditor/event'
@@ -369,9 +370,10 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, visible = true, onWidg
     })
   }
 
-  const handleLoadStarterPack = () => {
+  const handleLoadStarterPack = async () => {
     editor?.finishTool()
     try {
+      const { buildStarterCustomSymbolPack } = await import('@/dxEditor/customSymbol/starterPack')
       const pack = buildStarterCustomSymbolPack()
       const payload = serializeCustomSymbolPack(pack.symbols)
       const res = importCustomSymbolPack(payload, 'skip')

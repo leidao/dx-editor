@@ -13,6 +13,7 @@ import {
   round6
 } from './portOps'
 import {
+  DEFAULT_TEMPLATE_SURFACE_COLOR,
   HEX6_COLOR_RE,
   MAX_SYMBOL_PORTS,
   MAX_TEMPLATE_LABEL_LENGTH,
@@ -24,7 +25,7 @@ import {
   type TemplateKind
 } from './schema'
 
-export const DEFAULT_TEMPLATE_SURFACE_COLOR = '#FBF9F4' as const
+export { DEFAULT_TEMPLATE_SURFACE_COLOR }
 export const MIN_TEMPLATE_SIZE = 24
 export const MAX_TEMPLATE_SIZE = 1024
 

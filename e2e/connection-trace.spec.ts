@@ -1,4 +1,4 @@
-import { test, expect, station, load, download, capture, type Page } from './fixtures'
+import { test, expect, station, load, download, capture, openEngineeringMenu, type Page } from './fixtures'
 
 const button = (page:Page,name:string) => page.getByRole('button',{name,exact:true})
 const result = (page: Page) => page.getByRole('region',{name:'接线追踪结果'})
@@ -11,7 +11,10 @@ const traceInk = (page:Page) => page.locator('#dx_container canvas').last().eval
 })
 
 async function layer(page:Page,name:string) {
-  await page.getByRole('tab',{name:'图层'}).click()
+  const layerBtn = button(page,'图层')
+  if ((await layerBtn.getAttribute('aria-pressed')) !== 'true') {
+    await layerBtn.click()
+  }
   await page.getByLabel('筛选图层').fill(name)
   await page.locator('.dx-library-layer-row',{hasText:name}).first().click()
   await button(page,'追踪接线').click({timeout:1800})
@@ -20,7 +23,7 @@ async function layer(page:Page,name:string) {
 test('trace the tee to all its terminal boundaries and switch sides without dirtying the drawing',async({page})=>{
   await page.setViewportSize({width:1366,height:768})
   await station(page)
-  await button(page,'文件').click()
+  await openEngineeringMenu(page,'文件')
   await page.getByRole('menuitem',{name:'打开示例'}).click()
   await page.getByRole('menuitem',{name:/10 kV 馈线/}).click()
   await expect(page.locator('.dx-project-title')).toContainText('馈线')

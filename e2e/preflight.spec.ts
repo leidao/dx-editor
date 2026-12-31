@@ -9,7 +9,7 @@ async function inspectionProject(page: Page) {
   const symbol = drawing.children.find(node => node.tag === 'Img')!
   drawing.children.push(
     ...Array.from({ length: 300 }, (_, i) => ({
-      tag: 'Line', uuid: 'open-' + i, name: '导线', position: [i + 1, 48], points: [[0, 0], [10, 0]]
+      tag: 'Line', uuid: 'open-' + i, name: '导线', position: [i + 1, 48], points: [[0, 0], [3, 0]]
     })),
     { tag: 'Group', uuid: 'outer', name: '开关室', visible: false, position: [400, 200], children: [
       { tag: 'Group', uuid: 'inner', name: '备用间隔', locked: true, children: [

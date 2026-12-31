@@ -414,7 +414,7 @@ test('DX-ROADMAP-01 v2 AC1~AC5: 顶置王牌入口(>=12px)、双主题对比度�
   })
 
   // 1) 仅选中导线：右侧检查器不显示制作按钮，右键菜单不显示制作按钮，按快捷键提示拒绝且不弹窗
-  await stage.click({ position: { x: 40, y: 40 } })
+  await stage.click({ position: { x: 80, y: 120 } })
   await page.keyboard.press(`${MOD_KEY}+KeyA`)
   await expect(page.locator('.dx-status')).toContainText('已选择 1 个')
   await expect(page.locator('.dx-property-side').getByRole('button', { name: '制作自定义图元' })).toHaveCount(0)
@@ -442,7 +442,7 @@ test('DX-ROADMAP-01 v2 AC1~AC5: 顶置王牌入口(>=12px)、双主题对比度�
       }
     ]
   })
-  await stage.click({ position: { x: 40, y: 40 } })
+  await stage.click({ position: { x: 80, y: 120 } })
   await page.keyboard.press(`${MOD_KEY}+KeyA`)
   await expect(page.locator('.dx-status')).toContainText('已选择 1 个')
   const inspectorMakeBtn = page.locator('.dx-property-side').getByRole('button', { name: '制作自定义图元' })

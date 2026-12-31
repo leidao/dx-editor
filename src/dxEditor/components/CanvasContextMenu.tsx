@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AppstoreAddOutlined, GroupOutlined, UngroupOutlined } from '@ant-design/icons'
 import type { EditorView } from '@/dxEditor'
-import { inspectSelectionForSymbol } from '@/dxEditor/customSymbol'
+import { inspectSelectionForSymbol } from '@/dxEditor/customSymbol/selectionInspect'
 import { EditorEvent, PointerEvent as MyPointerEvent } from '@/dxEditor/event'
 import { groupSelection, ungroupSelection } from '@/dxEditor/grouping'
 import { useShortcutHint } from './toolbar/useShortcuts'

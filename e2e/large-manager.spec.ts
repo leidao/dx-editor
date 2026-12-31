@@ -77,7 +77,7 @@ test('large project paginates entities and points, preserves unsaved edits acros
   const largeDoc = buildLargeDrawing(1200, 3)
   await load(page, largeDoc)
   await expect(page.locator('.dx-project-title')).toContainText('大型变电站压力测试')
-  await page.locator('.dx-library-tabs').getByRole('tab', { name: '实体' }).click()
+  await page.getByRole('button', { name: '实体', exact: true }).click()
   const entities = page.getByRole('list', { name: '实体列表' })
   await expect(entities.getByRole('listitem')).toHaveCount(50)
   await page.locator('.dx-library-entity-pages').getByRole('button', { name: '下一页' }).click()

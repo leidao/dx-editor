@@ -3,7 +3,11 @@ import {
   listBuiltinSymbols
 } from '@/dxEditor/customSymbol/builtinSymbols'
 import type { CustomSymbolDef, PortDir } from '@/dxEditor/customSymbol/schema'
-import { MAX_PAGE_NAME_LENGTH, type TopologyRoleConfig } from '@/monitor/model'
+import {
+  MAX_PAGE_NAME_LENGTH,
+  type TopologyRoleConfig,
+  type TopologyRoleKind
+} from '@/monitor/model'
 
 export const MAX_DSL_BYTES = 32 * 1024
 export const MAX_DSL_LINES = 300
@@ -94,6 +98,10 @@ export type ParsedDslAst = {
   declarations: DslDeclaration[]
   edges: DslEdgeDecl[]
   ties: DslTieDecl[]
+}
+
+export type ParseDslOptions = {
+  customSymbols?: readonly CustomSymbolDef[]
 }
 
 export type ParseDslResult =
@@ -316,16 +324,30 @@ function getSymbolLookupMap(): Map<string, CustomSymbolDef> {
 }
 
 /**
- * 解析图元类型名称或中英别名到内置纯矢量图元定义（0 正则回溯）。
+ * 解析图元类型名称或中英别名到内置纯矢量图元或可选自定义图元定义（0 正则回溯）。
  */
-export function resolveDslSymbolDef(typeToken: string): CustomSymbolDef | undefined {
+export function resolveDslSymbolDef(
+  typeToken: string,
+  customSymbols?: readonly CustomSymbolDef[]
+): CustomSymbolDef | undefined {
   if (typeof typeToken !== 'string') return undefined
   const trimmed = typeToken.trim()
   if (!trimmed) return undefined
   const direct = getBuiltinSymbolById(trimmed)
   if (direct) return direct
   const lookup = getSymbolLookupMap()
-  return lookup.get(trimmed.toLowerCase()) ?? lookup.get(normalizeSymbolLookupKey(trimmed))
+  const builtinHit = lookup.get(trimmed.toLowerCase()) ?? lookup.get(normalizeSymbolLookupKey(trimmed))
+  if (builtinHit) return builtinHit
+  if (Array.isArray(customSymbols) && customSymbols.length > 0) {
+    for (let i = 0; i < customSymbols.length; i++) {
+      const sym = customSymbols[i]
+      if (!sym || typeof sym !== 'object') continue
+      if (sym.id === trimmed || (typeof sym.name === 'string' && sym.name.trim() === trimmed)) {
+        return sym
+      }
+    }
+  }
+  return undefined
 }
 
 function isInlineSpace(code: number): boolean {
@@ -719,6 +741,54 @@ function parseSwitchStateWord(raw: string): DslSwitchState | undefined {
   return undefined
 }
 
+function parseRoleAttributeValue(raw: string): TopologyRoleKind | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const eqIdx =
+    trimmed.indexOf('=') >= 0
+      ? trimmed.indexOf('=')
+      : trimmed.indexOf('：') >= 0
+        ? trimmed.indexOf('：')
+        : trimmed.indexOf(':')
+  if (eqIdx <= 0) return null
+  const key = trimmed.slice(0, eqIdx).trim().toLowerCase()
+  if (key !== '角色' && key !== 'role') return null
+  const val = trimmed.slice(eqIdx + 1).trim().toLowerCase()
+  if (val === '电源' || val === 'source') return 'source'
+  if (val === '开关' || val === 'switch') return 'switch'
+  if (val === '隔离' || val === '接地' || val === 'isolate' || val === 'ground') return 'isolate'
+  if (val === '负荷' || val === '直通' || val === '导通' || val === 'passthrough' || val === 'load') {
+    return 'passthrough'
+  }
+  return null
+}
+
+function parseDeviceBracketAttr(
+  rawBracket: string
+): { ok: true; switchState?: DslSwitchState; explicitRole?: TopologyRoleKind } | { ok: false } {
+  const parts = rawBracket
+    .split(/[,，;；]+/)
+    .map(s => s.trim())
+    .filter(Boolean)
+  if (parts.length === 0) return { ok: false }
+  let switchState: DslSwitchState | undefined
+  let explicitRole: TopologyRoleKind | undefined
+  for (const part of parts) {
+    const st = parseSwitchStateWord(part)
+    if (st) {
+      switchState = st
+      continue
+    }
+    const role = parseRoleAttributeValue(part)
+    if (role) {
+      explicitRole = role
+      continue
+    }
+    return { ok: false }
+  }
+  return { ok: true, switchState, explicitRole }
+}
+
 function isTieKeywordInLabel(text: string): boolean {
   return text.includes('分段') || text.includes('母联') || text.includes('联络')
 }
@@ -878,7 +948,16 @@ function parseVoltageKeyValue(raw: string): string | undefined {
 /**
  * 声明式文本 DSL 编译器前端（零外部依赖、0 回溯正则、永不抛未捕获异常）。
  */
-export function parseDsl(source: string): ParseDslResult {
+export function parseDsl(source: string, options?: ParseDslOptions): ParseDslResult {
+  const customSymbols = options?.customSymbols
+  const customById = new Map<string, CustomSymbolDef>()
+  if (Array.isArray(customSymbols)) {
+    for (const sym of customSymbols) {
+      if (sym && typeof sym.id === 'string' && sym.id) {
+        customById.set(sym.id, sym)
+      }
+    }
+  }
   if (typeof source !== 'string') {
     return {
       ok: false,
@@ -1174,44 +1253,44 @@ export function parseDsl(source: string): ParseDslResult {
         continue
       }
       nodeId = tokens[1].value.trim()
-      // 兼容双词内置图元 `PLC 控制器`
+      // 兼容双词图元（如 `PLC 控制器`）或带引号自定义图元名
       if (
         tokens.length >= 4 &&
         tokens[2].kind === 'word' &&
         tokens[3].kind === 'word' &&
-        resolveDslSymbolDef(`${tokens[2].value} ${tokens[3].value}`)
+        resolveDslSymbolDef(`${tokens[2].value} ${tokens[3].value}`, customSymbols)
       ) {
         rawSymbolType = `${tokens[2].value} ${tokens[3].value}`
-        symbolDef = resolveDslSymbolDef(rawSymbolType)
+        symbolDef = resolveDslSymbolDef(rawSymbolType, customSymbols)
         restStartIdx = 4
       } else {
         rawSymbolType = tokens[2].value.trim()
-        symbolDef = resolveDslSymbolDef(rawSymbolType)
+        symbolDef = resolveDslSymbolDef(rawSymbolType, customSymbols)
         restStartIdx = 3
       }
     } else {
-      // 极简省略关键字形式
+      // 极简省略关键字形式（支持双引号包裹含空格的自定义图元名，如 `"双电源ATS" ATS1 "备用切换"`）
       if (
         tokens.length >= 3 &&
         tokens[0].kind === 'word' &&
         tokens[1].kind === 'word' &&
-        resolveDslSymbolDef(`${tokens[0].value} ${tokens[1].value}`)
+        resolveDslSymbolDef(`${tokens[0].value} ${tokens[1].value}`, customSymbols)
       ) {
         rawSymbolType = `${tokens[0].value} ${tokens[1].value}`
-        symbolDef = resolveDslSymbolDef(rawSymbolType)
+        symbolDef = resolveDslSymbolDef(rawSymbolType, customSymbols)
         nodeId = tokens[2].value.trim()
         restStartIdx = 3
       } else {
         rawSymbolType = tokens[0].value.trim()
-        symbolDef = resolveDslSymbolDef(rawSymbolType)
+        symbolDef = resolveDslSymbolDef(rawSymbolType, customSymbols)
         if (!symbolDef) {
-          if (tokens.length === 1) {
+          if (tokens.length === 1 && tokens[0].kind === 'word') {
             pushIssue(lineNo, 'SYNTAX_ERROR', `第 ${lineNo} 行：无法解析的语句「${content}」`)
           } else {
             pushIssue(
               lineNo,
               'UNKNOWN_SYMBOL',
-              `第 ${lineNo} 行：未知图元类型「${rawSymbolType}」，请使用内置 62 种图元名称或标准别名`
+              `第 ${lineNo} 行：未知图元类型「${rawSymbolType}」，请使用内置 62 种图元名称、标准别名或已注册的自定义图元`
             )
           }
           continue
@@ -1233,7 +1312,7 @@ export function parseDsl(source: string): ParseDslResult {
       pushIssue(
         lineNo,
         'UNKNOWN_SYMBOL',
-        `第 ${lineNo} 行：未知图元类型「${rawSymbolType}」，请使用内置 62 种图元名称或标准别名`
+        `第 ${lineNo} 行：未知图元类型「${rawSymbolType}」，请使用内置 62 种图元名称、标准别名或已注册的自定义图元`
       )
       continue
     }
@@ -1257,19 +1336,21 @@ export function parseDsl(source: string): ParseDslResult {
 
     let label: string | undefined
     let switchState: DslSwitchState | undefined
+    let explicitRole: TopologyRoleKind | undefined
     let tailOk = true
 
     for (let t = restStartIdx; t < tokens.length; t++) {
       const tok = tokens[t]
       if (tok.kind === 'bracket') {
-        const parsedState = parseSwitchStateWord(tok.value)
-        if (parsedState) {
-          switchState = parsedState
+        const parsedAttr = parseDeviceBracketAttr(tok.value)
+        if (parsedAttr.ok) {
+          if (parsedAttr.switchState) switchState = parsedAttr.switchState
+          if (parsedAttr.explicitRole) explicitRole = parsedAttr.explicitRole
         } else {
           pushIssue(
             lineNo,
             'SYNTAX_ERROR',
-            `第 ${lineNo} 行：不支持的状态标记「[${tok.value}]」，仅支持 [合闸]/[分闸]/[open]/[closed]`
+            `第 ${lineNo} 行：不支持的属性标记「[${tok.value}]」，支持 [合闸]/[分闸] 或 [角色=电源|开关|隔离|负荷|接地]`
           )
           tailOk = false
           break
@@ -1288,8 +1369,11 @@ export function parseDsl(source: string): ParseDslResult {
       }
       // word token
       const parsedState = parseSwitchStateWord(tok.value)
+      const parsedRole = parseRoleAttributeValue(tok.value)
       if (parsedState) {
         switchState = parsedState
+      } else if (parsedRole) {
+        explicitRole = parsedRole
       } else if (label === undefined) {
         label = sanitizeDslLabel(tok.value) || nodeId
       } else {
@@ -1306,7 +1390,24 @@ export function parseDsl(source: string): ParseDslResult {
 
     const finalLabel = label ?? (sanitizeDslLabel(nodeId) || nodeId)
     let topologyRole: TopologyRoleConfig | undefined
-    if (switchState === 'open') {
+    if (explicitRole) {
+      if (explicitRole === 'switch') {
+        const defaultClosed =
+          switchState === 'open'
+            ? false
+            : switchState === 'closed'
+              ? true
+              : isTieKeywordInLabel(finalLabel) || isTieKeywordInLabel(nodeId)
+                ? false
+                : undefined
+        topologyRole =
+          defaultClosed !== undefined
+            ? { role: 'switch', defaultClosed }
+            : { role: 'switch' }
+      } else {
+        topologyRole = { role: explicitRole }
+      }
+    } else if (switchState === 'open') {
       topologyRole = { role: 'switch', defaultClosed: false }
     } else if (switchState === 'closed') {
       topologyRole = { role: 'switch', defaultClosed: true }
@@ -1351,7 +1452,7 @@ export function parseDsl(source: string): ParseDslResult {
         )
         return false
       }
-      const def = getBuiltinSymbolById(decl.symbolId)
+      const def = getBuiltinSymbolById(decl.symbolId) ?? customById.get(decl.symbolId)
       const portCount = def ? def.ports.length : 0
       if (ep.portNumber < 1 || ep.portNumber > portCount) {
         pushIssue(

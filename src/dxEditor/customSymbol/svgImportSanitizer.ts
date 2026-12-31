@@ -18,6 +18,7 @@ import {
   round6
 } from './portOps'
 import {
+  DEFAULT_ENGINEERING_STROKE,
   HEX6_COLOR_RE,
   MAX_SYMBOL_PORTS,
   MAX_SYMBOL_SVG_BYTES,
@@ -30,10 +31,10 @@ import {
   normalizeTemplateLabel
 } from './templateSvg'
 
+export { DEFAULT_ENGINEERING_STROKE }
 export const MAX_EXTERNAL_SVG_RAW_BYTES = 256 * 1024
 export const MAX_EXTERNAL_SVG_ELEMENTS = 500
 export const MAX_EXTERNAL_SVG_DEPTH = 16
-export const DEFAULT_ENGINEERING_STROKE = '#254F82' as const
 
 export type SanitizeExternalSvgOptions = {
   /** 默认 true：将无色/纯黑图标归一为工程深蓝 #254F82 并为大面积浅色壳体自动打标 surface */
@@ -1801,6 +1802,8 @@ export function sanitizeExternalSvg(
     elementCount: keptElementCount
   }
 }
+
+export const sanitizeImportedSvg = sanitizeExternalSvg
 
 function computeBadgeFontSize(safeLabel: string, availableWidth: number, maxFont: number): number {
   const glyphs = Array.from(safeLabel)

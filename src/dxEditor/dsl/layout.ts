@@ -24,8 +24,11 @@ import {
   type DslEdgeDecl,
   type DslEndpointRef,
   type DslIssue,
+  type ParseDslOptions,
   type ParsedDslAst
 } from './parser'
+
+export type CompileDslOptions = ParseDslOptions
 
 export type AabbBox = {
   uuid: string
@@ -592,7 +595,19 @@ type LayoutItem = {
 /**
  * 将已通过语法/语义校验的 ParsedDslAst 排版编译为经过 normalizeDocument 预检的 Drawing。
  */
-export function layoutDslAst(ast: ParsedDslAst, project?: Project): CompileDslSuccess {
+export function layoutDslAst(
+  ast: ParsedDslAst,
+  project?: Project,
+  options?: CompileDslOptions
+): CompileDslSuccess {
+  const customMap = new Map<string, CustomSymbolDef>()
+  if (Array.isArray(options?.customSymbols)) {
+    for (const sym of options.customSymbols) {
+      if (sym && typeof sym.id === 'string' && sym.id) {
+        customMap.set(sym.id, sym)
+      }
+    }
+  }
   const dir = ast.direction
   const tieGroups = buildTieChainGroups(ast)
   const couplerIds = new Set<string>(ast.ties.map(t => t.couplerId))
@@ -663,7 +678,10 @@ export function layoutDslAst(ast: ParsedDslAst, project?: Project): CompileDslSu
   const defByDeviceId = new Map<string, CustomSymbolDef>()
 
   for (const dev of ast.devices) {
-    const def = getBuiltinSymbolById(dev.symbolId)!
+    const def = getBuiltinSymbolById(dev.symbolId) ?? customMap.get(dev.symbolId)
+    if (!def) {
+      throw new Error(`未找到图元定义「${dev.symbolId}」`)
+    }
     const isCoupler = couplerIds.has(dev.id)
     const turns = decideSymbolQuarterTurns(def, dir, isCoupler)
     turnsByDeviceId.set(dev.id, turns)
@@ -2050,8 +2068,12 @@ export function layoutDslAst(ast: ParsedDslAst, project?: Project): CompileDslSu
 /**
  * 编译声明式文本 DSL 为经过 normalizeDocument() 沙箱预检的标准 Drawing（永不抛未捕获异常）。
  */
-export function compileDslToDrawing(source: string, project?: Project): CompileDslResult {
-  const parsed = parseDsl(source)
+export function compileDslToDrawing(
+  source: string,
+  project?: Project,
+  options?: CompileDslOptions
+): CompileDslResult {
+  const parsed = parseDsl(source, options)
   if (!parsed.ok) {
     return {
       ok: false,
@@ -2060,7 +2082,7 @@ export function compileDslToDrawing(source: string, project?: Project): CompileD
   }
 
   try {
-    return layoutDslAst(parsed.ast, project)
+    return layoutDslAst(parsed.ast, project, options)
   } catch (error) {
     if (error instanceof ImportDiagnosticError && error.issues.length > 0) {
       return {

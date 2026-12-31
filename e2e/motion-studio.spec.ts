@@ -11,7 +11,10 @@ async function studio(page:Page,doc:unknown) {
   await load(page,doc)
   await expect(page.locator('.dx-status')).toContainText('1 个图形')
   await page.keyboard.press('Control+a')
-  await btn(page,'动效').click({timeout:2000})
+  if ((await btn(page,'属性面板').getAttribute('aria-pressed')) !== 'true') {
+    await btn(page,'属性面板').click()
+  }
+  await page.locator('.dx-inspector-tabs').getByRole('button',{name:'动效',exact:true}).click({timeout:2000})
   await expect(display(page)).toBeVisible()
 }
 const frame = (page:Page) => display(page).evaluate((n:HTMLCanvasElement)=>n.toDataURL())
@@ -88,7 +91,7 @@ test('changing a preset replaces one rule, keeps the color binding and local his
   await btn(page,'移除此动效').click()
   expect((await download(page)).children[0].userData.bindings).toEqual([color])
   await btn(page,'撤销').click()
-  await btn(page,'数据绑定').click()
+  await page.locator('.dx-inspector-tabs').getByRole('button',{name:'数据绑定',exact:true}).click()
   await page.locator('.dx-binding-editor__card-head').filter({hasText:'线路流动'}).click()
   await btn(page,'试播流动粒子').click()
   await expect(btn(page,'流动粒子')).toHaveAttribute('aria-pressed','true')
@@ -106,7 +109,10 @@ test('graphic effects offer safe reduced-motion trial, play without a gateway, a
   await btn(page,'呼吸光晕').click()
   await btn(page,'开始试播').click()
   await page.setViewportSize({width:390,height:780})
-  if(!await display(page).isVisible()) await btn(page,'属性面板').click()
+  if ((await btn(page,'属性面板').getAttribute('aria-pressed')) !== 'true') {
+    await btn(page,'属性面板').click()
+  }
+  await expect(display(page)).toBeVisible()
   await capture(page,'motion-390')
   const panel=page.locator('.dx-inspector-scroll')
   expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1)

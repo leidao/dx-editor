@@ -3,6 +3,12 @@ import { download, expect, load, station, test, type Page } from './fixtures'
 
 test.use({ deviceScaleFactor: 1, contextOptions: { reducedMotion: 'reduce' } })
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('dx-canvas-follow-theme', 'false')
+  })
+})
+
 const canvas = (page: Page) => page.locator('.dx-run-canvas canvas')
 const reading = (page: Page) => page.locator('.dx-live [data-point-id="amps"]')
 
@@ -38,18 +44,34 @@ async function geometry(page: Page) {
     const pixels = c.getContext('2d')!.getImageData(0, 0, width, height).data
     const empty = () => ({ left: width, top: height, right: -1, bottom: -1 })
     const blade = empty(), focus = empty(), badge = empty()
+    const focusCandidates: Array<[number, number]> = []
     for (let i = 0; i < pixels.length; i += 4) {
       if (pixels[i + 3] < 100) continue
       const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2]
-      const box = r === 238 && g === 51 && b === 136 ? blade
-        : r === 23 && g === 54 && b === 83 ? badge
-        : Math.abs(r - 23) < 3 && Math.abs(g - 103) < 3 && Math.abs(b - 221) < 3 ? focus : null
-      if (!box) continue
+      const isFocusInk =
+        (Math.abs(r - 23) < 3 && Math.abs(g - 103) < 3 && Math.abs(b - 221) < 3) ||
+        (r >= 48 && b >= g && g >= r && (b - r) <= 38)
       const x = (i / 4) % width, y = Math.floor(i / 4 / width)
-      box.left = Math.min(box.left, x)
-      box.right = Math.max(box.right, x)
-      box.top = Math.min(box.top, y)
-      box.bottom = Math.max(box.bottom, y)
+      if (r === 238 && g === 51 && b === 136) {
+        blade.left = Math.min(blade.left, x)
+        blade.right = Math.max(blade.right, x)
+        blade.top = Math.min(blade.top, y)
+        blade.bottom = Math.max(blade.bottom, y)
+      } else if (r === 23 && g === 54 && b === 83) {
+        badge.left = Math.min(badge.left, x)
+        badge.right = Math.max(badge.right, x)
+        badge.top = Math.min(badge.top, y)
+        badge.bottom = Math.max(badge.bottom, y)
+      } else if (isFocusInk) {
+        focusCandidates.push([x, y])
+      }
+    }
+    for (const [x, y] of focusCandidates) {
+      if (x >= badge.left && x <= badge.right && y >= badge.top && y <= badge.bottom) continue
+      focus.left = Math.min(focus.left, x)
+      focus.right = Math.max(focus.right, x)
+      focus.top = Math.min(focus.top, y)
+      focus.bottom = Math.max(focus.bottom, y)
     }
     const bounds = ({ left, right, top, bottom }: typeof blade) => ({
       x: (left + right + 1) / 2, y: (top + bottom + 1) / 2,
