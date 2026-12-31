@@ -3,7 +3,7 @@
  * @Author: ldx
  * @Date: 2023-12-21 11:03:37
  */
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { App as AntApp, Empty, Input } from 'antd'
 import FileSaver from 'file-saver'
 import {
@@ -40,7 +40,7 @@ import {
   upsertCustomSymbol,
   type CustomSymbolDef
 } from '@/dxEditor/customSymbol'
-import SymbolPackImportModal from '@/dxEditor/customSymbol/SymbolPackImportModal'
+const SymbolPackImportModal = lazy(() => import('@/dxEditor/customSymbol/SymbolPackImportModal'))
 import { EditorEvent } from '@/dxEditor/event'
 import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/dxEditor/theme'
 
@@ -1057,10 +1057,14 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, visible = true, onWidg
         </div>
       )}
 
-      <SymbolPackImportModal
-        open={packImportOpen}
-        onClose={() => setPackImportOpen(false)}
-      />
+      {packImportOpen && (
+        <Suspense fallback={null}>
+          <SymbolPackImportModal
+            open={packImportOpen}
+            onClose={() => setPackImportOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }

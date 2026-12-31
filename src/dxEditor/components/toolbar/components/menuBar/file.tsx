@@ -1,11 +1,11 @@
 import { Popover, App as AntApp, Spin, Divider } from 'antd'
 import { CodeOutlined, RightOutlined, DownOutlined } from '@ant-design/icons'
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import FileSaver from 'file-saver'
 import EditorContext from '@/dxEditor/context'
 import { useCommandMenu, useShortcutHint } from '../../useShortcuts'
 import { EditorEvent } from '@/dxEditor/event'
-import RecoveryDialog from './RecoveryDialog'
+const RecoveryDialog = lazy(() => import('./RecoveryDialog'))
 import { emptyProject } from '@/monitor/model'
 import { extractImportDiagnostics, type ImportProblemDetail } from '@/monitor/openFile'
 import { EditorImportErrorCard } from '@/monitor/ImportErrorPanel'
@@ -296,7 +296,9 @@ export function useFileController() {
       />
       <Spin spinning={spinning} fullscreen />
       {editor && recoveryOpen && (
-        <RecoveryDialog session={editor.documentSession} onClose={() => setRecoveryOpen(false)} />
+        <Suspense fallback={null}>
+          <RecoveryDialog session={editor.documentSession} onClose={() => setRecoveryOpen(false)} />
+        </Suspense>
       )}
       {importError && (
         <EditorImportErrorCard
