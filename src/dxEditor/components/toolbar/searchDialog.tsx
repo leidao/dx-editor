@@ -1,31 +1,40 @@
-import { useContext, useEffect, useState } from 'react'
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
 import type { Locate } from '@/dxEditor/layerAccess'
-import TagSearchDialog from '@/monitor/TagSearchDialog'
-import { buildDrawingDeviceTagIndex, type DeviceTagEntry } from '@/monitor/tagSearch'
+import type { DeviceTagEntry } from '@/monitor/tagSearch'
+
+const TagSearchDialog = lazy(() => import('@/monitor/TagSearchDialog'))
 
 const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
   const editor = useContext(EditorContext)
   const [open, setOpen] = useState(false)
   const [entries, setEntries] = useState<DeviceTagEntry[]>([])
   const [docKey, setDocKey] = useState(0)
+  const buildSeqRef = useRef(0)
+  const openRef = useRef(open)
+  openRef.current = open
 
   useEffect(() => {
     if (!editor) return
+    let active = true
     const syncDocKey = () => setDocKey(editor.documentGeneration)
     const rebuild = () => {
       syncDocKey()
+      const seq = ++buildSeqRef.current
       const doc = editor.getDocument()
-      setEntries(buildDrawingDeviceTagIndex(doc))
+      void import('@/monitor/tagSearch').then(({ buildDrawingDeviceTagIndex }) => {
+        if (!active || seq !== buildSeqRef.current) return
+        setEntries(buildDrawingDeviceTagIndex(doc))
+      })
     }
     const show = () => {
-      rebuild()
       setOpen(true)
+      rebuild()
     }
     const update = () => {
       syncDocKey()
-      if (open) rebuild()
+      if (openRef.current) rebuild()
     }
     editor.addEventListener(EditorEvent.FIND, show)
     editor.addEventListener(EditorEvent.HISTORY_CHANGE, update)
@@ -34,6 +43,7 @@ const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
     editor.addEventListener(EditorEvent.ADD, update)
     editor.addEventListener(EditorEvent.REMOVE, update)
     return () => {
+      active = false
       editor.removeEventListener(EditorEvent.FIND, show)
       editor.removeEventListener(EditorEvent.HISTORY_CHANGE, update)
       editor.removeEventListener(EditorEvent.PAGE_CHANGE, update)
@@ -41,7 +51,7 @@ const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
       editor.removeEventListener(EditorEvent.ADD, update)
       editor.removeEventListener(EditorEvent.REMOVE, update)
     }
-  }, [editor, open])
+  }, [editor])
 
   const handleLocate = (entry: DeviceTagEntry) => {
     if (!editor) return
@@ -55,15 +65,19 @@ const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
     if (target) editor.focusObject(target)
   }
 
+  if (!open) return null
+
   return (
-    <TagSearchDialog
-      open={open}
-      onClose={() => setOpen(false)}
-      entries={entries}
-      mode="editor"
-      resetKey={docKey}
-      onLocate={handleLocate}
-    />
+    <Suspense fallback={null}>
+      <TagSearchDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        entries={entries}
+        mode="editor"
+        resetKey={docKey}
+        onLocate={handleLocate}
+      />
+    </Suspense>
   )
 }
 
