@@ -95,12 +95,106 @@
   gap: 8px;
 }
 
-.dx-dsl-presets-row {
+.dx-dsl-top-toolbar {
   flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px var(--dx-space-4);
+  background: var(--dx-bg-surface);
+  border-bottom: 1px solid var(--dx-border);
+}
+
+.dx-dsl-presets-row {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.dx-dsl-toolbar-sep {
+  width: 1px;
+  height: 15px;
+  background: var(--dx-border-strong);
+  margin: 0 2px;
+}
+
+.dx-dsl-extract-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: var(--dx-radius-md);
+  border: 1px solid var(--dx-accent-border);
+  background: var(--dx-accent-soft);
+  color: var(--dx-accent-text);
+  font-family: var(--dx-font-sans);
+  font-size: var(--dx-font-sm);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dx-transition-fast),
+    border-color var(--dx-transition-fast),
+    color var(--dx-transition-fast);
+
+  &:hover {
+    background: var(--dx-hover-bg);
+    border-color: var(--dx-accent);
+  }
+}
+
+.dx-dsl-ai-link {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--dx-radius-sm);
+  background: transparent;
+  color: var(--dx-accent-text);
+  font-family: var(--dx-font-sans);
+  font-size: var(--dx-font-sm);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dx-transition-fast),
+    color var(--dx-transition-fast);
+
+  &:hover {
+    background: var(--dx-accent-soft);
+    color: var(--dx-accent-hover);
+  }
+}
+
+.dx-dsl-extract-notice {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: var(--dx-radius-md);
+  border: 1px solid var(--dx-accent-border);
+  background: var(--dx-accent-soft);
+  color: var(--dx-accent-text);
+  font-size: var(--dx-font-sm);
+  line-height: 1.45;
+
+  .anticon {
+    margin-top: 2px;
+    flex-shrink: 0;
+  }
+
+  span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 }
 
 .dx-dsl-presets-label {
@@ -538,7 +632,14 @@
     gap: 10px;
   }
 
-  .dx-dsl-preset-pill {
+  .dx-dsl-top-toolbar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .dx-dsl-extract-btn,
+  .dx-dsl-preset-pill,
+  .dx-dsl-ai-link {
     height: 30px;
     padding: 0 9px;
   }

@@ -1098,6 +1098,8 @@ export type DirectAiChatCallback = (
   meta: { attempt: number; isRepair: boolean; signal?: AbortSignal }
 ) => Promise<AiChatResult | string>
 
+export type DirectAiStatusPhase = 'generating' | 'repairing'
+
 export type RunDirectAiGenerationOptions = {
   userAsk: string
   project?: Project
@@ -1106,6 +1108,11 @@ export type RunDirectAiGenerationOptions = {
   pageName?: string
   requireDsl?: boolean
   signal?: AbortSignal
+  /** 状态阶段变化回调（首轮请求 generating / 自动纠错重试 repairing） */
+  onStatusChange?: (
+    phase: DirectAiStatusPhase,
+    detail: { attempt: number; errors?: readonly AiStageError[] }
+  ) => void
   /** 直连 OpenAI 兼容端点参数（未传 callChat Mock 时使用） */
   clientConfig?: Omit<AiChatRequestOptions, 'messages' | 'signal'>
   /** 可选自定义/测试注入的模型调用回调 */
@@ -1171,6 +1178,7 @@ export async function runDirectAiGeneration(
   const requireDsl = options.requireDsl ?? true
 
   // 第 1 次请求
+  options.onStatusChange?.('generating', { attempt: 1 })
   const firstChat = await invokeChatStep(
     messages,
     { attempt: 1, isRepair: false, signal: options.signal },
@@ -1210,6 +1218,10 @@ export async function runDirectAiGeneration(
   for (let repairRound = 1; repairRound <= MAX_AUTO_REPAIR; repairRound++) {
     if (options.signal?.aborted) break
 
+    options.onStatusChange?.('repairing', {
+      attempt: 1 + repairRound,
+      errors: lastStage.errors
+    })
     const repairPrompt =
       lastStage.repairPrompt || buildRepairPrompt(lastRaw, lastStage.errors)
     messages.push(

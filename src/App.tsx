@@ -46,6 +46,7 @@ const Preview = lazyRecoverable(() => import('@/monitor/preview'))
 const TableDialog = lazyRecoverable(() => import('@/dxEditor/components/TableDialog'))
 const SymbolMakerModal = lazyRecoverable(() => import('@/dxEditor/customSymbol/SymbolMakerModal'))
 const DslGeneratorModal = lazyRecoverable(() => import('@/dxEditor/dsl/DslGeneratorModal'))
+const AiAssistantDrawer = lazyRecoverable(() => import('@/dxEditor/ai/AiAssistantDrawer'))
 const BayDialog = lazyRecoverable(() => import('@/monitor/bays/BayDialog'))
 const CheckDialog = lazyRecoverable(() => import('@/monitor/CheckDialog'))
 
@@ -490,6 +491,10 @@ export default function App() {
   const [table, setTable] = useState<TableRequest>()
   const [symbolMaker, setSymbolMaker] = useState<SymbolMakerRequest>()
   const [dslModalOpen, setDslModalOpen] = useState(false)
+  const [dslInitialSource, setDslInitialSource] = useState<string>()
+  const [aiOpen, setAiOpen] = useState(false)
+  const [mountedAi, setMountedAi] = useState(false)
+  const savedRightBeforeAiRef = useRef<boolean | null>(null)
   const [layerFocus, setLayerFocus] = useState<LayerFocus>()
   const [left, setLeft] = usePanel(880, 820)
   const [leftTab, setLeftTab] = useState<LeftTabKey>('element')
@@ -506,7 +511,10 @@ export default function App() {
   useLayoutEffect(() => {
     if (right && !mountedRight) setMountedRight(true)
   }, [right, mountedRight])
-  const panelsRef = useRef({ left, right })
+  useLayoutEffect(() => {
+    if (aiOpen && !mountedAi) setMountedAi(true)
+  }, [aiOpen, mountedAi])
+  const panelsRef = useRef({ left, right, aiOpen })
   const panelActionsRef = useRef({ setLeft, setRight })
   panelActionsRef.current = { setLeft, setRight }
   const [panel, resetPanel] = useReducer(
@@ -624,6 +632,7 @@ export default function App() {
     view.addEventListener(EditorEvent.OPEN_DSL, () => {
       if (view.selector.editing) view.selector.closeInnerEditor()
       view.finishTool()
+      setDslInitialSource(undefined)
       setDslModalOpen(true)
     })
     void view.documentSession.restoreDraft(async name => await ui.current.modal.confirm({
@@ -652,12 +661,90 @@ export default function App() {
     if (workspace.current) workspace.current.inert = !!(preview || nodemapOpen)
   }, [editor, blocked, preview, nodemapOpen])
   useLayoutEffect(() => {
-    const changed = panelsRef.current.left !== left || panelsRef.current.right !== right
-    panelsRef.current = { left, right }
+    const changed =
+      panelsRef.current.left !== left ||
+      panelsRef.current.right !== right ||
+      panelsRef.current.aiOpen !== aiOpen
+    panelsRef.current = { left, right, aiOpen }
     if (changed && editor?.fitToWindow && editor.tree.children.length) {
       editor.keybord.hotkeys.showAll()
     }
-  }, [editor, left, right])
+  }, [editor, left, right, aiOpen])
+
+  const openAiDrawer = () => {
+    if (aiOpen) return
+    if (editor?.selector.editing) editor.selector.closeInnerEditor()
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+      savedRightBeforeAiRef.current = right
+      if (right) setRight(false)
+    } else {
+      setLeft(false)
+      setRight(false)
+    }
+    setMountedAi(true)
+    setAiOpen(true)
+  }
+
+  const closeAiDrawer = () => {
+    if (!aiOpen) return
+    setAiOpen(false)
+    if (
+      typeof window !== 'undefined' &&
+      window.innerWidth >= 768 &&
+      savedRightBeforeAiRef.current !== null
+    ) {
+      const restoreRight = savedRightBeforeAiRef.current
+      savedRightBeforeAiRef.current = null
+      setRight(restoreRight)
+    } else {
+      savedRightBeforeAiRef.current = null
+    }
+  }
+
+  const toggleAiDrawer = () => {
+    if (aiOpen) closeAiDrawer()
+    else openAiDrawer()
+  }
+
+  const toggleAiRef = useRef(toggleAiDrawer)
+  toggleAiRef.current = toggleAiDrawer
+  const blockedRef = useRef(blocked)
+  blockedRef.current = blocked
+
+  useEffect(() => {
+    if (!editor) return
+    editor.keybord.register({
+      name: 'AI 助手',
+      keyboard: 'ctrl+j',
+      action: () => {
+        if (!blockedRef.current) toggleAiRef.current()
+      }
+    })
+    const onWindowKeyDown = (event: KeyboardEvent) => {
+      if (blockedRef.current || event.isComposing || event.defaultPrevented) return
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        (event.key.toLowerCase() === 'j' || event.code === 'KeyJ')
+      ) {
+        const target = event.target as HTMLElement | null
+        const inField =
+          Boolean(target?.isContentEditable) ||
+          Boolean(target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+        if (inField || editor.selector.editing) {
+          event.preventDefault()
+          event.stopPropagation()
+          toggleAiRef.current()
+        }
+      }
+    }
+    window.addEventListener('keydown', onWindowKeyDown)
+    return () => {
+      editor.keybord.unRegister('AI 助手')
+      window.removeEventListener('keydown', onWindowKeyDown)
+    }
+  }, [editor])
   useEffect(() => {
     if (editor) document.title = editor.project.name + ' · DX 电力组态'
   }, [editor, revision])
@@ -782,6 +869,10 @@ export default function App() {
   const openPanel = (canvas: boolean) => {
     editor?.finishTool()
     editor?.selector.cancel()
+    if (aiOpen && typeof window !== 'undefined' && window.innerWidth >= 768) {
+      savedRightBeforeAiRef.current = null
+      setAiOpen(false)
+    }
     resetPanel({ canvas })
     setRight(true)
     if (window.innerWidth < 880) setLeft(false)
@@ -799,8 +890,15 @@ export default function App() {
   }
 
   const toggleRight = () => {
-    if (!right && window.innerWidth < 880) setLeft(false)
-    setRight(!right)
+    const nextRight = !right
+    if (nextRight) {
+      if (window.innerWidth < 880) setLeft(false)
+      if (aiOpen) {
+        savedRightBeforeAiRef.current = null
+        setAiOpen(false)
+      }
+    }
+    setRight(nextRight)
   }
 
   const project = editor?.project
@@ -843,7 +941,13 @@ export default function App() {
           onSelectMode={handleSelectMode}
         />
 
-        <main className={'dx-work-area' + (right ? ' is-right-open' : '')}>
+        <main
+          className={
+            'dx-work-area' +
+            (right ? ' is-right-open' : '') +
+            (aiOpen ? ' is-ai-open' : '')
+          }
+        >
           <nav className="dx-rail" aria-label="资源导航栏" onPointerDownCapture={finishLabel}>
             <Tooltip placement="right" title={left && leftTab === 'element' ? '收起图元库' : '图元库'} arrow={false}>
               <button
@@ -890,6 +994,25 @@ export default function App() {
                   <ellipse cx="12" cy="5.5" rx="8" ry="3" />
                   <path d="M4 5.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
                   <path d="M4 11.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
+                </svg>
+              </button>
+            </Tooltip>
+
+            <span className="dx-rail-spacer" aria-hidden="true" />
+            <span className="dx-rail-divider" aria-hidden="true" />
+
+            <Tooltip placement="right" title={aiOpen ? '收起 AI 助手 (Ctrl/⌘+J)' : 'AI 助手 (Ctrl/⌘+J)'} arrow={false}>
+              <button
+                type="button"
+                className="dx-rail-btn dx-rail-ai-btn"
+                aria-label="AI 助手"
+                data-testid="rail-ai-assistant-btn"
+                aria-pressed={aiOpen}
+                onClick={toggleAiDrawer}
+              >
+                <svg className="dx-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3l2.2 5.3L19.5 10.5l-5.3 2.2L12 18l-2.2-5.3L4.5 10.5l5.3-2.2L12 3z" />
+                  <path d="M18.5 16.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1z" />
                 </svg>
               </button>
             </Tooltip>
@@ -946,6 +1069,7 @@ export default function App() {
                     onPointerDown={event => event.stopPropagation()}
                     onClick={() => {
                       editor.finishTool()
+                      setDslInitialSource(undefined)
                       setDslModalOpen(true)
                     }}
                   >
@@ -987,6 +1111,45 @@ export default function App() {
               />
             )}
           </aside>
+
+          {(mountedAi || aiOpen) && editor && (
+            <LazyChunkBoundary onError={() => closeAiDrawer()}>
+              <AiAssistantDrawer
+                editor={editor}
+                open={aiOpen}
+                revision={revision}
+                onClose={closeAiDrawer}
+                onOpenDslModal={dslText => {
+                  editor.finishTool()
+                  setDslInitialSource(dslText)
+                  setDslModalOpen(true)
+                }}
+                onOpenSymbolMaker={stagedSym => {
+                  const existingLib = listCustomSymbols()
+                  const savedMatch = existingLib.find(item => item.id === stagedSym.id)
+                  if (savedMatch) {
+                    setSymbolMaker({ mode: 'edit', symbol: savedMatch })
+                    return
+                  }
+                  const cloned: CustomSymbolDef = {
+                    ...stagedSym,
+                    keywords: [...stagedSym.keywords],
+                    baseSize: [stagedSym.baseSize[0], stagedSym.baseSize[1]],
+                    ports: stagedSym.ports.map(p => ({ ...p })),
+                    ...(stagedSym.template ? { template: { ...stagedSym.template } } : {})
+                  }
+                  setSymbolMaker({
+                    mode: 'fork',
+                    sourceSymbol: cloned,
+                    defaultName: allocateUniqueSymbolName(
+                      cloned.name,
+                      existingLib.map(s => s.name)
+                    )
+                  })
+                }}
+              />
+            </LazyChunkBoundary>
+          )}
         </main>
       </div>
 
@@ -1010,10 +1173,20 @@ export default function App() {
         </LazyChunkBoundary>
       )}
       {dslModalOpen && editor && (
-        <LazyChunkBoundary onError={() => setDslModalOpen(false)}>
+        <LazyChunkBoundary
+          onError={() => {
+            setDslModalOpen(false)
+            setDslInitialSource(undefined)
+          }}
+        >
           <DslGeneratorModal
             editor={editor}
-            onClose={() => setDslModalOpen(false)}
+            initialSource={dslInitialSource}
+            onClose={() => {
+              setDslModalOpen(false)
+              setDslInitialSource(undefined)
+            }}
+            onOpenAi={openAiDrawer}
           />
         </LazyChunkBoundary>
       )}

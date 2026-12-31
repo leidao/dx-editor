@@ -1,34 +1,31 @@
 import { App as AntApp, Modal } from 'antd'
-import { CheckCircleOutlined, ExclamationCircleOutlined } from '@ant-design/icons'
+import {
+  CheckCircleOutlined,
+  ExclamationCircleOutlined,
+  InfoCircleOutlined
+} from '@ant-design/icons'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { IObject } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
-import { EditorEvent } from '@/dxEditor/event'
+import { BUILTIN_SYMBOL_IDS_SET } from '@/dxEditor/customSymbol/schema'
+import { listCustomSymbols, subscribeCustomSymbols } from '@/dxEditor/customSymbol/store'
 import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/dxEditor/theme'
-import { assertFileSize, assertObjectCount, normalizeDocument } from '@/monitor/document'
+import { MAX_PAGES } from '@/monitor/model'
 import {
-  MAX_PAGE_NAME_LENGTH,
-  MAX_PAGES,
-  SCHEMA_VERSION,
-  type Drawing,
-  type DrawingPage
-} from '@/monitor/model'
-import {
-  clonePageWithFreshUuids,
-  DEFAULT_MAIN_PAGE_ID,
-  DEFAULT_MAIN_PAGE_NAME,
-  normalizePageName
-} from '@/monitor/pages'
-import { visitObjects } from '@/monitor/validation'
+  collectMergedCustomSymbols,
+  commitCompiledDrawingToEditor,
+  type DslTargetMode
+} from './commitDrawing'
 import {
   compileDslToDrawing,
   computeObjectAabb,
   DSL_PRESETS,
+  serializeDrawingToDsl,
   type CompileDslSuccess
 } from './index'
 import './dslModal.scss'
 
-export type DslTargetMode = 'current' | 'newPage' | 'replace'
+export type { DslTargetMode }
 
 const PRESET_CAPSULE_LABELS: Record<string, string> = {
   'dual-bus-10kv': '10kV 双母线配电室',
@@ -36,25 +33,7 @@ const PRESET_CAPSULE_LABELS: Record<string, string> = {
   'water-dual-pump-hx': '水务双泵换热站'
 }
 
-function allocateUniqueDslPageName(
-  desiredRaw: string,
-  existingNames: readonly string[]
-): string {
-  const base = normalizePageName(desiredRaw) ?? 'DSL 接线图'
-  const taken = new Set(existingNames.map(n => n.trim()))
-  if (!taken.has(base)) return base
-
-  let idx = 2
-  while (true) {
-    const suffix = ` ${idx}`
-    const maxStem = Math.max(1, MAX_PAGE_NAME_LENGTH - suffix.length)
-    const candidate = `${base.slice(0, maxStem).trimEnd()}${suffix}`
-    if (!taken.has(candidate)) return candidate
-    idx++
-  }
-}
-
-function DslLiveSvgPreview({
+export function DslLiveSvgPreview({
   compiled,
   theme
 }: {
@@ -166,8 +145,14 @@ function DslLiveSvgPreview({
           Math.abs(rotDeg) > 1e-4
             ? `translate(${px} ${py}) rotate(${rotDeg})`
             : `translate(${px} ${py})`
+        const symId = typeof img.userData?.symbolId === 'string' ? img.userData.symbolId : ''
+        const isBuiltinLineIcon = !symId || BUILTIN_SYMBOL_IDS_SET.has(symId)
         return (
-          <g key={img.uuid} transform={transform} className="dx-dsl-svg-img">
+          <g
+            key={img.uuid}
+            transform={transform}
+            className={isBuiltinLineIcon ? 'dx-dsl-svg-img' : 'dx-dsl-svg-custom-img'}
+          >
             <image href={img.src} x={0} y={0} width={w} height={h} />
           </g>
         )
@@ -207,15 +192,30 @@ function DslLiveSvgPreview({
 
 export default function DslGeneratorModal({
   editor,
-  onClose
+  initialSource,
+  onClose,
+  onOpenAi
 }: {
   editor: EditorView
+  initialSource?: string
   onClose: () => void
+  onOpenAi?: () => void
 }) {
   const { message, modal } = AntApp.useApp()
   const theme = useSyncExternalStore(subscribeWorkbenchTheme, getWorkbenchTheme)
+  const [libraryTick, setLibraryTick] = useState(0)
   const gutterRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    return subscribeCustomSymbols(() => setLibraryTick(t => t + 1))
+  }, [])
+
+  const customSymbols = useMemo(
+    () => collectMergedCustomSymbols(editor, listCustomSymbols()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editor, libraryTick]
+  )
 
   const pageSummaries = useMemo(() => editor.getPageSummaries(), [editor])
   const activePageId = editor.getActivePageId()
@@ -225,12 +225,18 @@ export default function DslGeneratorModal({
   const isCurrentPageEmpty = activeObjectCount === 0
   const atPageLimit = pageSummaries.length >= MAX_PAGES
 
-  const [activePresetId, setActivePresetId] = useState<string>(DSL_PRESETS[0].id)
-  const [source, setSource] = useState<string>(DSL_PRESETS[0].source)
+  const hasCustomInitial = typeof initialSource === 'string' && initialSource.trim().length > 0
+  const [activePresetId, setActivePresetId] = useState<string>(
+    hasCustomInitial ? '' : DSL_PRESETS[0].id
+  )
+  const [source, setSource] = useState<string>(
+    hasCustomInitial ? initialSource! : DSL_PRESETS[0].source
+  )
   const [targetMode, setTargetMode] = useState<DslTargetMode>(() =>
     isCurrentPageEmpty ? 'current' : atPageLimit ? 'replace' : 'newPage'
   )
   const [commitError, setCommitError] = useState<string | null>(null)
+  const [extractNotice, setExtractNotice] = useState<string | null>(null)
   const [previewReady, setPreviewReady] = useState(false)
 
   useEffect(() => {
@@ -245,8 +251,11 @@ export default function DslGeneratorModal({
   }, [])
 
   const compiled = useMemo(
-    () => (previewReady ? compileDslToDrawing(source, editor.project) : null),
-    [previewReady, source, editor.project]
+    () =>
+      previewReady
+        ? compileDslToDrawing(source, editor.project, { customSymbols })
+        : null,
+    [previewReady, source, editor.project, customSymbols]
   )
 
   const lineCount = useMemo(() => {
@@ -274,149 +283,72 @@ export default function DslGeneratorModal({
     setActivePresetId(preset.id)
     setSource(preset.source)
     setCommitError(null)
+    setExtractNotice(null)
+  }
+
+  const handleExtractFromCanvas = () => {
+    const activeSnap = editor.getActivePageSnapshot()
+    if (!activeSnap.children || activeSnap.children.length === 0) {
+      message.info('当前画布为空，暂无可提取的设备与连线')
+      return
+    }
+
+    const extracted = serializeDrawingToDsl(activeSnap.children, editor.project, {
+      pageName: activeSummary?.name || editor.project.name || '组态接线图',
+      customSymbols
+    })
+
+    if (extracted.nodeCount === 0 && extracted.edgeCount === 0) {
+      message.info('当前画布为空，暂无可提取的设备与连线')
+      return
+    }
+
+    setActivePresetId('')
+    setSource(extracted.dsl)
+    setCommitError(null)
+
+    if (extracted.skippedDecorativeCount > 0) {
+      setExtractNotice(
+        `已提取 ${extracted.nodeCount} 个设备与 ${extracted.edgeCount} 条连接；已自动跳过 ${extracted.skippedDecorativeCount} 个纯标注/装饰元素（文字备注、图表等），仅提取拓扑骨架，不会修改原画布。`
+      )
+    } else {
+      setExtractNotice(null)
+      message.success(
+        `已从当前画布提取 ${extracted.nodeCount} 个设备与 ${extracted.edgeCount} 条连接`
+      )
+    }
   }
 
   const executeCommit = () => {
     setCommitError(null)
-    const latestCompiled = compileDslToDrawing(source, editor.project)
+    const latestCompiled = compileDslToDrawing(source, editor.project, { customSymbols })
     if (!latestCompiled.ok) {
       setCommitError(latestCompiled.issues[0]?.message ?? 'DSL 校验未通过')
       return
     }
 
-    try {
-      const allPages = editor.getPages()
-      const currentActiveId = editor.getActivePageId()
+    const result = commitCompiledDrawingToEditor(editor, {
+      children: latestCompiled.children,
+      pageName: latestCompiled.pageName,
+      targetMode,
+      sourceTag: 'DSL'
+    })
 
-      if (targetMode === 'newPage') {
-        if (allPages.length >= MAX_PAGES) {
-          setCommitError(`工程页面数量已达 ${MAX_PAGES} 页上限，请改选「替换当前页」或先删除旧页`)
-          return
-        }
-
-        const existingUuids = new Set<string>()
-        let existingTotalObjects = 0
-        for (const page of allPages) {
-          visitObjects(page.children, item => {
-            existingTotalObjects++
-            if (typeof item.uuid === 'string' && item.uuid) existingUuids.add(item.uuid)
-          })
-        }
-
-        const nextPageName = allocateUniqueDslPageName(
-          latestCompiled.pageName,
-          allPages.map(p => p.name)
-        )
-        const freshPage = clonePageWithFreshUuids(
-          { id: 'dsl-temp', name: nextPageName, children: latestCompiled.children },
-          existingUuids,
-          'page-dsl-preflight',
-          nextPageName
-        )
-
-        // 离屏沙箱预检：对象总数 + 16MB 体积 + normalizeDocument 完整多页 schema 校验
-        assertObjectCount(freshPage.children, existingTotalObjects)
-        const preflightPages: DrawingPage[] = [
-          ...allPages,
-          { id: 'page-dsl-preflight', name: nextPageName, children: freshPage.children }
-        ]
-        const preflightDoc: Drawing = {
-          schemaVersion: SCHEMA_VERSION,
-          project: editor.project,
-          children: freshPage.children,
-          pages: preflightPages,
-          activePageId: 'page-dsl-preflight'
-        }
-        const snapshotJson = JSON.stringify(preflightDoc)
-        assertFileSize(snapshotJson)
-        normalizeDocument(preflightDoc)
-
-        // 预检全部通过后原子落盘并自动居中视口
-        editor.finishTool()
-        editor.addPage(nextPageName)
-        editor.exportJson(freshPage.children)
-        editor.history.change(
-          new EditorEvent('add', { historyLabel: `DSL 生成 · ${nextPageName}` })
-        )
-        editor.keybord.hotkeys.showAll()
-        editor.render()
-        message.success(`已新建子页「${nextPageName}」并生成接线图`)
-        onClose()
-        return
-      }
-
-      // targetMode === 'current'（空页直生）或 'replace'（替换当前页）
-      const otherPageUuids = new Set<string>()
-      let inactiveObjectCount = 0
-      for (const page of allPages) {
-        if (page.id === currentActiveId) continue
-        visitObjects(page.children, item => {
-          inactiveObjectCount++
-          if (typeof item.uuid === 'string' && item.uuid) otherPageUuids.add(item.uuid)
-        })
-      }
-
-      const freshPage = clonePageWithFreshUuids(
-        {
-          id: currentActiveId,
-          name: latestCompiled.pageName,
-          children: latestCompiled.children
-        },
-        otherPageUuids,
-        currentActiveId,
-        latestCompiled.pageName
-      )
-
-      // 离屏沙箱预检（空单页严格保持三键纯净单页格式）
-      assertObjectCount(freshPage.children, inactiveObjectCount)
-      const isDefaultSinglePage =
-        allPages.length === 1 &&
-        allPages[0].id === DEFAULT_MAIN_PAGE_ID &&
-        allPages[0].name === DEFAULT_MAIN_PAGE_NAME
-
-      const preflightDoc: Drawing = isDefaultSinglePage
-        ? {
-            schemaVersion: SCHEMA_VERSION,
-            project: editor.project,
-            children: freshPage.children
-          }
-        : {
-            schemaVersion: SCHEMA_VERSION,
-            project: editor.project,
-            children: freshPage.children,
-            pages: allPages.map(p =>
-              p.id === currentActiveId ? { ...p, children: freshPage.children } : p
-            ),
-            activePageId: currentActiveId
-          }
-
-      const snapshotJson = JSON.stringify(preflightDoc)
-      assertFileSize(snapshotJson)
-      normalizeDocument(preflightDoc)
-
-      // 打包为 1 步 HistoryManager 撤销记录，Ctrl/Cmd+Z 一次完整恢复原页全部图元与连线
-      editor.finishTool()
-      editor.selector.cancel()
-      editor.exportJson(freshPage.children)
-      editor.history.change(
-        new EditorEvent('add', {
-          historyLabel:
-            targetMode === 'replace'
-              ? `DSL 替换当前页 · ${latestCompiled.pageName}`
-              : `DSL 生成 · ${latestCompiled.pageName}`
-        })
-      )
-      editor.keybord.hotkeys.showAll()
-      editor.render()
-      message.success(
-        targetMode === 'replace'
-          ? `已替换当前页并生成「${latestCompiled.pageName}」（可按 Ctrl/⌘+Z 一步撤回）`
-          : `已在当前页生成「${latestCompiled.pageName}」`
-      )
-      onClose()
-    } catch (error) {
-      setCommitError(error instanceof Error ? error.message : '生成预检未通过，当前画布未受影响')
+    if (!result.ok) {
+      setCommitError(result.message)
+      return
     }
+
+    if (result.targetMode === 'newPage') {
+      message.success(`已新建子页「${result.appliedPageName}」并生成接线图`)
+    } else if (result.targetMode === 'replace') {
+      message.success(
+        `已替换当前页并生成「${result.appliedPageName}」（可按 Ctrl/⌘+Z 一步撤回）`
+      )
+    } else {
+      message.success(`已在当前页生成「${result.appliedPageName}」`)
+    }
+    onClose()
   }
 
   const handleGenerateClick = () => {
@@ -459,28 +391,66 @@ export default function DslGeneratorModal({
       destroyOnClose
     >
       <div className="dx-dsl-shell" data-testid="dsl-generator-modal">
+        <div className="dx-dsl-top-toolbar">
+          <div className="dx-dsl-presets-row" role="group" aria-label="内置行业模板与画布提取">
+            <button
+              type="button"
+              data-testid="dsl-extract-from-canvas"
+              className="dx-dsl-extract-btn"
+              title="将当前活动页面的电气设备与拓扑连线反向导出为可编辑中文 DSL（不改动原画布）"
+              onClick={handleExtractFromCanvas}
+            >
+              从当前画布提取 DSL
+            </button>
+            <span className="dx-dsl-toolbar-sep" aria-hidden="true" />
+            <span className="dx-dsl-presets-label">示例模板</span>
+            {DSL_PRESETS.map(preset => {
+              const active = activePresetId === preset.id && source === preset.source
+              const shortLabel = PRESET_CAPSULE_LABELS[preset.id] ?? preset.name
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-testid={`dsl-preset-${preset.id}`}
+                  className={`dx-dsl-preset-pill${active ? ' is-active' : ''}`}
+                  aria-pressed={active}
+                  title={preset.description}
+                  onClick={() => handleSelectPreset(preset.id)}
+                >
+                  {shortLabel}
+                </button>
+              )
+            })}
+          </div>
+
+          {onOpenAi && (
+            <button
+              type="button"
+              className="dx-dsl-ai-link"
+              data-testid="dsl-switch-to-ai"
+              title="关闭 DSL 弹窗并打开 AI 助手辅助生成拓扑或新图元"
+              onClick={() => {
+                onClose()
+                onOpenAi()
+              }}
+            >
+              用 AI 帮我写 →
+            </button>
+          )}
+        </div>
+
         <div className="dx-dsl-grid">
           <div className="dx-dsl-editor-col">
-            <div className="dx-dsl-presets-row" role="group" aria-label="内置行业模板">
-              <span className="dx-dsl-presets-label">示例模板</span>
-              {DSL_PRESETS.map(preset => {
-                const active = activePresetId === preset.id && source === preset.source
-                const shortLabel = PRESET_CAPSULE_LABELS[preset.id] ?? preset.name
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    data-testid={`dsl-preset-${preset.id}`}
-                    className={`dx-dsl-preset-pill${active ? ' is-active' : ''}`}
-                    aria-pressed={active}
-                    title={preset.description}
-                    onClick={() => handleSelectPreset(preset.id)}
-                  >
-                    {shortLabel}
-                  </button>
-                )
-              })}
-            </div>
+            {extractNotice && (
+              <div
+                className="dx-dsl-extract-notice"
+                role="status"
+                data-testid="dsl-extract-notice"
+              >
+                <InfoCircleOutlined aria-hidden />
+                <span>{extractNotice}</span>
+              </div>
+            )}
 
             <div className={`dx-dsl-code-box${effectiveErrorText ? ' has-error' : ''}`}>
               <div className="dx-dsl-gutter" ref={gutterRef} aria-hidden="true">
