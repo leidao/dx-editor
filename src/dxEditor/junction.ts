@@ -1,4 +1,4 @@
-import _ from 'lodash'
+import isEqual from 'lodash/isEqual'
 import { Group, Img, Line, Vector2, type IObject, type Object2D } from '@/dxCanvas'
 import type { EditorView } from './index'
 import { assertFileSize, normalizeDocument } from '@/monitor/document'
@@ -445,13 +445,13 @@ function canHealPair(a: WireIncident, b: WireIncident): boolean {
   if ((sa.lineWidth ?? 1) !== (sb.lineWidth ?? 1)) return false
   if ((sa.lineCap ?? 'butt') !== (sb.lineCap ?? 'butt')) return false
   if ((sa.lineJoin ?? 'miter') !== (sb.lineJoin ?? 'miter')) return false
-  if (!_.isEqual(sa.lineDash ?? [], sb.lineDash ?? [])) return false
+  if (!isEqual(sa.lineDash ?? [], sb.lineDash ?? [])) return false
 
   const da = a.wire.userData ?? {}
   const db = b.wire.userData ?? {}
   if ((da.entityId ?? undefined) !== (db.entityId ?? undefined)) return false
   if ((da.widget ?? undefined) !== (db.widget ?? undefined)) return false
-  if (!_.isEqual(da.bindings ?? [], db.bindings ?? [])) return false
+  if (!isEqual(da.bindings ?? [], db.bindings ?? [])) return false
   return true
 }
 

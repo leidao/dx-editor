@@ -4,7 +4,8 @@ import { EditorEvent } from '@/dxEditor/event'
 import type { Project } from '@/monitor/model'
 import { assertFileSize, assertEditGeometry } from '@/monitor/document'
 import { produce, enablePatches, applyPatches, type Patch } from 'immer'
-import _ from 'lodash'
+import cloneDeep from 'lodash/cloneDeep'
+import isEqual from 'lodash/isEqual'
 import { reconcileSnapshot } from './reconcileSnapshot'
 import { syncWireConnections } from '../wireConnections'
 import { syncWireJumpArcs } from '../wireTopology'
@@ -70,8 +71,8 @@ export default class HistoryManager {
     this.gesture = undefined
     return {
       current: this.current,
-      queue: _.cloneDeep(this.queue),
-      initialState: _.cloneDeep(this.initialState),
+      queue: cloneDeep(this.queue),
+      initialState: cloneDeep(this.initialState),
       projectRevision
     }
   }
@@ -80,8 +81,8 @@ export default class HistoryManager {
     this.gesture = undefined
     if (slot && slot.projectRevision === currentProjectRevision) {
       this.current = slot.current
-      this.queue = _.cloneDeep(slot.queue)
-      this.initialState = _.cloneDeep(slot.initialState)
+      this.queue = cloneDeep(slot.queue)
+      this.initialState = cloneDeep(slot.initialState)
       this.editor.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('reset'))
       return
     }
@@ -152,7 +153,7 @@ export default class HistoryManager {
 
   private restoreScene(snapshot: Snapshot, focus: string[] = []) {
     // Canvas constructors retain nested objects, while Immer snapshots are immutable.
-    const { project, children } = _.cloneDeep(snapshot)
+    const { project, children } = cloneDeep(snapshot)
     if (project && typeof this.editor.assertInactivePagesBindings === 'function') {
       this.editor.assertInactivePagesBindings(project)
     }
@@ -162,7 +163,7 @@ export default class HistoryManager {
     this.editor.selector.hoverTarget = null
     // 先恢复 project 再重建场景树，确保 replaceChildren 同步平行通道时读取到对应历史版本的 project.routing
     if (project) {
-      const projectChanged = !_.isEqual(project, this.editor.project)
+      const projectChanged = !isEqual(project, this.editor.project)
       this.editor.project = project
       if (projectChanged && typeof this.editor.bumpProjectRevision === 'function') {
         this.editor.bumpProjectRevision()

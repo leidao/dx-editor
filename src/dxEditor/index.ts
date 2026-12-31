@@ -8,7 +8,8 @@
  */
 
 
-import _ from 'lodash'
+import cloneDeep from 'lodash/cloneDeep'
+import isEqual from 'lodash/isEqual'
 import globalConfig from './config'
 import { getClosestTimesVal } from './utils'
 import { createSymbol } from './symbol'
@@ -193,7 +194,7 @@ function captureActiveTreeChildren(editor: EditorView): IObject[] {
 
 function captureActivePageSnapshot(editor: EditorView): { schemaVersion: 2; project: Project; children: IObject[] } {
   const children = captureActiveTreeChildren(editor)
-  return { schemaVersion: SCHEMA_VERSION, project: _.cloneDeep(editor.project ?? emptyProject()), children }
+  return { schemaVersion: SCHEMA_VERSION, project: cloneDeep(editor.project ?? emptyProject()), children }
 }
 
 export class EditorView extends EventDispatcher {
@@ -345,7 +346,7 @@ export class EditorView extends EventDispatcher {
   setRoutingConfig(patch: PartialRoutingConfig) {
     const current = this.getRoutingConfig()
     const next = resolveRoutingConfig(patch, current)
-    if (_.isEqual(current, next) && (this.project?.routing === undefined || _.isEqual(this.project.routing, next))) {
+    if (isEqual(current, next) && (this.project?.routing === undefined || isEqual(this.project.routing, next))) {
       return
     }
     this.updateProject({ ...(this.project ?? emptyProject()), routing: next })
@@ -1224,7 +1225,7 @@ export class EditorView extends EventDispatcher {
     const pages: DrawingPage[] = slots.map(slot => ({
       id: slot.id,
       name: slot.name,
-      children: slot.id === activeId ? _.cloneDeep(activeSnapshot.children) : _.cloneDeep(slot.children)
+      children: slot.id === activeId ? cloneDeep(activeSnapshot.children) : cloneDeep(slot.children)
     }))
     return {
       schemaVersion: SCHEMA_VERSION,
@@ -1242,7 +1243,7 @@ export class EditorView extends EventDispatcher {
     return slots.map(slot => ({
       id: slot.id,
       name: slot.name,
-      children: slot.id === activeId ? _.cloneDeep(activeChildren) : _.cloneDeep(slot.children)
+      children: slot.id === activeId ? cloneDeep(activeChildren) : cloneDeep(slot.children)
     }))
   }
 
@@ -1483,7 +1484,7 @@ export class EditorView extends EventDispatcher {
     }
     const currentChildren = slot.id === this.activePageId ? this.snapshotActiveTreeChildren() : slot.children
     if (slot.name === validName) {
-      return { id: slot.id, name: slot.name, children: _.cloneDeep(currentChildren) }
+      return { id: slot.id, name: slot.name, children: cloneDeep(currentChildren) }
     }
     const prevName = slot.name
     slot.name = validName
@@ -1498,7 +1499,7 @@ export class EditorView extends EventDispatcher {
       throw error
     }
     this.dispatchPageMutationEvents()
-    return { id: slot.id, name: slot.name, children: _.cloneDeep(currentChildren) }
+    return { id: slot.id, name: slot.name, children: cloneDeep(currentChildren) }
   }
 
   duplicatePage(pageId: string): DrawingPage {
@@ -1571,7 +1572,7 @@ export class EditorView extends EventDispatcher {
     this.recomputeInactiveTotals()
     this.switchPage(newSlot.id)
     this.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('page'))
-    return { id: cloned.id, name: cloned.name, children: _.cloneDeep(cloned.children) }
+    return { id: cloned.id, name: cloned.name, children: cloneDeep(cloned.children) }
   }
 
   setHomePage(pageId: string): void {
@@ -1645,7 +1646,7 @@ export class EditorView extends EventDispatcher {
 
   updateProject(next: Project) {
     const project = copyProject(next)
-    if (_.isEqual(project, this.project)) return
+    if (isEqual(project, this.project)) return
     const activeSnapshot = this.getActivePageSnapshot()
     const slots = this.ensurePageSlots()
     const multi = slots.length > 1
@@ -1808,7 +1809,7 @@ export class EditorView extends EventDispatcher {
     } else if (drawing && Array.isArray(drawing.pages) && drawing.pages.length > 0) {
       const activePage = getActiveDrawingPage(drawing)
       this.pages = drawing.pages.map(page => {
-        const children = page.id === activePage.id ? activeChildren : _.cloneDeep(page.children)
+        const children = page.id === activePage.id ? activeChildren : cloneDeep(page.children)
         return {
           id: page.id,
           name: page.name,

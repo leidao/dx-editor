@@ -4,7 +4,7 @@ import { assertFileSize, normalizeDocument } from '@/monitor/document'
 import { checkDrawingInput } from '@/monitor/openFile'
 import { backupMeta, DraftWriter, LOCAL_DRAFT_CHARS } from './storage/draftWriter'
 import { getBackupDatabase, type StoredBackup, type BackupDatabase } from './storage/indexedBackups'
-import _ from 'lodash'
+import isEqual from 'lodash/isEqual'
 
 const DRAFT_KEY = 'dx-editor-draft-v1'
 const RECOVERY_KEY = 'dx-editor-recovery-v1'
@@ -314,7 +314,7 @@ export default class DocumentSession {
 
   private archive(document: unknown, kind: RecoveryKind) {
     const copies = this.readRecoveryCopies()
-    const duplicate = copies.find(copy => copy.kind === kind && _.isEqual(copy.document, document))
+    const duplicate = copies.find(copy => copy.kind === kind && isEqual(copy.document, document))
     const entry: RecoveryCopy = {
       id: duplicate?.id || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       savedAt: Date.now(), kind, document
@@ -389,7 +389,7 @@ export default class DocumentSession {
   private updateDirty(snapshot: string) {
     // Undo can reinsert a deleted property at the end of an otherwise identical object.
     this.dirty = snapshot.length !== this.savedSnapshot.length ||
-      (snapshot !== this.savedSnapshot && !_.isEqual(JSON.parse(snapshot), JSON.parse(this.savedSnapshot)))
+      (snapshot !== this.savedSnapshot && !isEqual(JSON.parse(snapshot), JSON.parse(this.savedSnapshot)))
   }
 
   private onChange = (event?: EditorEvent) => {
