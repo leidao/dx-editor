@@ -157,11 +157,13 @@ test('Engine-2 ThemePaletteService + themeVersion 节点缓存与澄江/东港 S
   const log = [], scene = new Scene({ container: makeMockEl(1200, 800) })
   scene.ctx = makeRecordingCtx(log)
   try {
+    const dynamicRect = new Rect({ position: [10, 10], width: 16, height: 16, style: { fillStyle: '#102740', strokeStyle: '#25415D', lineWidth: 1.5 } })
     scene.add(
-      new Rect({ position: [10, 10], width: 16, height: 16, style: { fillStyle: '#102740', strokeStyle: '#25415D', lineWidth: 1.5 } }),
+      dynamicRect,
+      new Rect({ position: [10, 140], width: 200, height: 100, style: { fillStyle: '#102740', strokeStyle: '#25415D', lineWidth: 1.5 } }),
       new Rect({ position: [40, 10], width: 120, height: 32, style: { fillStyle: '#34536F' }, userData: { widget: 'bar' } }),
       new Rect({ position: [40, 50], width: 60, height: 40, style: { fillStyle: '#FF8082' }, userData: { colorRole: 'accent' } }),
-      new Box({ position: [200, 20], padding: [8, 6], style: { fillStyle: '#102740', strokeStyle: '#25415D' } }).add(
+      new Box({ position: [240, 20], padding: [8, 6], style: { fillStyle: '#102740', strokeStyle: '#25415D' } }).add(
         new Text({ text: '主变', style: { fillStyle: '#EFF7FF', fontSize: 14 } })
       ),
       new Line({ position: [0, 100], points: [[0, 0], [100, 0]], style: { strokeStyle: '#FF8082', lineWidth: 3 } }),
@@ -175,7 +177,9 @@ test('Engine-2 ThemePaletteService + themeVersion 节点缓存与澄江/东港 S
 
     scene.drawFrame()
     assert.ok(mapCalls > 0)
-    assert.equal(log.some(op => op[0] === 'fillRect' && op[1] === '#FBF9F4' && op[4] === 16), true)
+    // 16×16 无元数据小方块走 ink 高对比深墨 #162423；200×100 大卡片走 surface 暖宣纸 #FBF9F4
+    assert.equal(log.some(op => op[0] === 'fillRect' && op[1] === '#162423' && op[4] === 16), true)
+    assert.equal(log.some(op => op[0] === 'fillRect' && op[1] === '#FBF9F4' && op[4] === 200), true)
     assert.equal(log.some(op => op[0] === 'fillRect' && op[1] === '#DCD6C8' && op[5] === 32), true)
     assert.equal(log.some(op => op[0] === 'fill' && op[1] === '#162423'), true)
 
@@ -185,11 +189,24 @@ test('Engine-2 ThemePaletteService + themeVersion 节点缓存与澄江/东港 S
     scene.drawFrame(); scene.drawFrame()
     assert.equal(mapCalls, 0, '同 themeVersion 连续帧必须 0 次重复计算颜色')
 
+    // 同 themeVersion 下将 16×16 小方块动态拉大为 180×90 大卡片再缩回 16×16，不得命中旧尺寸角色缓存
+    log.length = 0
+    dynamicRect.setRect(180, 90)
+    scene.drawFrame()
+    assert.equal(log.some(op => op[0] === 'fillRect' && op[1] === '#FBF9F4' && op[4] === 180 && op[5] === 90), true)
+    assert.equal(log.some(op => op[0] === 'strokeRect' && op[1] === 'rgba(27, 46, 44, 0.18)' && op[4] === 180), true)
+    log.length = 0
+    dynamicRect.setRect(16, 16)
+    scene.drawFrame()
+    assert.equal(log.some(op => op[0] === 'fillRect' && op[1] === '#162423' && op[4] === 16 && op[5] === 16), true)
+    assert.equal(log.some(op => op[0] === 'strokeRect' && op[1] === '#526A66' && op[4] === 16), true)
+
     log.length = 0
     scene.themePalette.setResolver(createThemeColorResolver(resolveCanvasThemeProfile('#0C1D31', 'dark', true)))
     assert.equal(scene.themeVersion, v1 + 1)
     scene.drawFrame()
-    assert.equal(log.some(op => op[0] === 'fillRect' && op[1] === '#152423'), true)
+    assert.equal(log.some(op => op[0] === 'fillRect' && op[1] === '#EFECE4' && op[4] === 16), true)
+    assert.equal(log.some(op => op[0] === 'fillRect' && op[1] === '#152423' && op[4] === 200), true)
     assert.equal(log.some(op => op[0] === 'fillText' && op[1] === '#EFECE4'), true)
   } finally { scene.destroy() }
 
@@ -337,5 +354,202 @@ test('Engine-2 computeLayerDpr 像素面积预算跨分辨率校验 + 20px 窄�
   } finally {
     globalThis.window.devicePixelRatio = prevDpr
     board.destroy(); editor.destroy()
+  }
+})
+
+test('Engine-2 红队复审回归（M1 + m1~m6, m9）：小方块/细条/表格线/bar外框 4 种主题对比度 >= 3:1、装饰器传递性排序、跨 Scene 防串色、异常栈配平、液位罐主题与 SVG 失败冷却', async () => {
+  const { Scene, Group, Rect, Img, computeLayerDpr, MIN_LAYER_DPR, getSvgVectorCacheSize, getSvgRasterCacheSize, clearSvgRasterCache } = dx
+  const { resolveCanvasThemeProfile, installSceneThemeAdapter, contrastRatio, toOpaqueColorHex } = adapterMod
+  const { createPoint, createBinding } = modelMod
+  const { Presentation, createPresentationDecorator } = presMod
+  const sampleTable = { header: true, fontSize: 14, color: '#213654', cells: [['项目', '数值'], ['A', '1'], ['B', '2']] }
+
+  // 1. M1：无元数据小实心 Rect、细长条、表格网格线与 kpi-bar 外框在 4 种 profile 下对比度 >= 3.0:1
+  const profiles = [
+    ['light:darkSrc', resolveCanvasThemeProfile('#0C1D31', 'light', true), '#0C1D31'],
+    ['light:lightSrc', resolveCanvasThemeProfile('#F6F9FD', 'light', true), '#F6F9FD'],
+    ['dark:darkSrc', resolveCanvasThemeProfile('#0C1D31', 'dark', true), '#0C1D31'],
+    ['dark:lightSrc', resolveCanvasThemeProfile('#F6F9FD', 'dark', true), '#F6F9FD']
+  ]
+  for (const [label, profile, srcBg] of profiles) {
+    const ops = [], sc = new Scene({ container: makeMockEl(600, 400) })
+    sc.ctx = makeRecordingCtx(ops)
+    const detach = installSceneThemeAdapter(sc, () => profile)
+    try {
+      sc.add(
+        new Rect({ position: [10, 10], width: 16, height: 16, style: { fillStyle: '#333333' } }),
+        new Rect({ position: [36, 10], width: 16, height: 16, style: { fillStyle: '#FFFFFF' } }),
+        new Rect({ position: [62, 10], width: 4, height: 4, style: { fillStyle: '#1E3A5F' } }),
+        new Rect({ position: [80, 10], width: 120, height: 8, style: { fillStyle: '#1B68D7' } }),
+        new Rect({ position: [80, 26], width: 120, height: 8, style: { fillStyle: '#34536F' } }),
+        new Rect({ position: [10, 60], width: 240, height: 96, style: { strokeStyle: '#516b89', lineWidth: 1 }, userData: { table: sampleTable } }),
+        new Rect({ position: [260, 60], width: 240, height: 96, style: { strokeStyle: '#8FA3B8', lineWidth: 1 }, userData: { table: sampleTable } }),
+        new Rect({ position: [10, 180], width: 368, height: 9, style: { fillStyle: '#152826', strokeStyle: '#213B38', lineWidth: 0.8 }, userData: { widget: 'bar' } })
+      )
+      sc.drawFrame()
+
+      const crOnBg = rawOut => contrastRatio(toOpaqueColorHex(String(rawOut), profile.canvasBg), profile.canvasBg)
+      const fills16 = ops.filter(o => o[0] === 'fillRect' && o[4] === 16 && o[5] === 16)
+      assert.ok(crOnBg(fills16[0][1]) >= 3.0, `${label} 16x16 #333333 CR=${crOnBg(fills16[0][1]).toFixed(2)} < 3.0`)
+      if (contrastRatio('#FFFFFF', srcBg) >= 3.0 || profile.theme === 'dark') {
+        assert.ok(crOnBg(fills16[1][1]) >= 3.0, `${label} 16x16 #FFFFFF CR=${crOnBg(fills16[1][1]).toFixed(2)} < 3.0`)
+      }
+      const fill4x4 = ops.find(o => o[0] === 'fillRect' && o[4] === 4 && o[5] === 4)
+      assert.ok(crOnBg(fill4x4[1]) >= 3.0, `${label} 4x4 #1E3A5F CR=${crOnBg(fill4x4[1]).toFixed(2)} < 3.0`)
+
+      const bars120 = ops.filter(o => o[0] === 'fillRect' && o[4] === 120 && o[5] === 8)
+      assert.ok(crOnBg(bars120[0][1]) >= 3.0, `${label} 120x8 #1B68D7 CR=${crOnBg(bars120[0][1]).toFixed(2)} < 3.0`)
+      if (contrastRatio('#34536F', srcBg) >= 3.0) {
+        assert.ok(crOnBg(bars120[1][1]) >= 3.0, `${label} 120x8 #34536F CR=${crOnBg(bars120[1][1]).toFixed(2)} < 3.0`)
+      }
+
+      const tableStrokes = ops.filter(o => o[0] === 'strokeRect' && o[4] === 240 && o[5] === 96)
+      assert.ok(crOnBg(tableStrokes[0][1]) >= 3.0, `${label} table #516b89 CR=${crOnBg(tableStrokes[0][1]).toFixed(2)} < 3.0`)
+      if (contrastRatio('#8FA3B8', srcBg) >= 3.0 || profile.theme === 'dark') {
+        assert.ok(crOnBg(tableStrokes[1][1]) >= 3.0, `${label} table #8FA3B8 CR=${crOnBg(tableStrokes[1][1]).toFixed(2)} < 3.0`)
+      }
+
+      const kpiStroke = ops.find(o => o[0] === 'strokeRect' && o[4] === 368 && o[5] === 9)
+      assert.ok(crOnBg(kpiStroke[1]) >= 3.0, `${label} kpi-bar stroke CR=${crOnBg(kpiStroke[1]).toFixed(2)} < 3.0`)
+    } finally { detach(); sc.destroy() }
+  }
+
+  // 2. m1：同 priority 下含无 id 装饰器的严格传递性排序（正序 vs 逆序有 id 顺序 100% 一致且优先于无 id）
+  const runMixedOrder = reverse => {
+    const seq = [], sc = new Scene({ container: makeMockEl(200, 200) })
+    sc.add(new Rect({ width: 20, height: 20, style: { fillStyle: '#333' } }))
+    const decA = { id: 'b-id', priority: 5, beforeNode() { seq.push('b-id') } }
+    const decB = { priority: 5, beforeNode() { seq.push('anon-1') } }
+    const decC = { id: 'a-id', priority: 5, beforeNode() { seq.push('a-id') } }
+    for (const d of (reverse ? [decC, decB, decA] : [decA, decB, decC])) sc.addDecorator(d)
+    sc.drawFrame(); sc.destroy()
+    return seq
+  }
+  assert.deepEqual(runMixedOrder(false), ['a-id', 'b-id', 'anon-1'])
+  assert.deepEqual(runMixedOrder(true), ['a-id', 'b-id', 'anon-1'])
+
+  // 3. m2：computeLayerDpr 超大面积乘法溢出保护，钳制于 [0.25, effectiveMax] 绝不返回 0
+  assert.equal(MIN_LAYER_DPR, 0.25)
+  assert.equal(computeLayerDpr(1e200, 1e200, 2), 0.25)
+  assert.equal(computeLayerDpr(1e160, 1e160, 3), 0.25)
+  assert.equal(computeLayerDpr(1e100, 1e100, 2), 0.25)
+  assert.equal(computeLayerDpr(-10, 0, NaN), 1)
+
+  // 4. m3：跨 Scene（相同 themeVersion === 1）迁移同一节点绝不命中旧 Scene 颜色缓存串色
+  const opsA = [], opsB = []
+  const scA = new Scene({ container: makeMockEl(300, 200) }), scB = new Scene({ container: makeMockEl(300, 200) })
+  scA.ctx = makeRecordingCtx(opsA); scB.ctx = makeRecordingCtx(opsB)
+  const offA = installSceneThemeAdapter(scA, () => resolveCanvasThemeProfile('#F6F9FD', 'dark', true))
+  const offB = installSceneThemeAdapter(scB, () => resolveCanvasThemeProfile('#0C1D31', 'light', true))
+  try {
+    const sharedCard = new Rect({ width: 100, height: 80, style: { fillStyle: '#FFFFFF' } })
+    scA.add(sharedCard); scA.drawFrame(); scB.drawFrame()
+    assert.equal(scA.themeVersion, 1); assert.equal(scB.themeVersion, 1)
+    assert.equal(opsA.find(o => o[0] === 'fillRect')[1], '#182927')
+    scA.remove(sharedCard); scB.add(sharedCard); opsB.length = 0; scB.drawFrame()
+    assert.equal(opsB.find(o => o[0] === 'fillRect')[1], '#FBF9F4')
+  } finally { offA(); offB(); scA.destroy(); scB.destroy() }
+
+  // 5. m4：同一 Scene 重复调用 installSceneThemeAdapter 的引用计数保护
+  const scDup = new Scene({ container: makeMockEl(300, 200) })
+  const dupOff1 = installSceneThemeAdapter(scDup, () => resolveCanvasThemeProfile('#0C1D31', 'light', true))
+  const dupOff2 = installSceneThemeAdapter(scDup, () => resolveCanvasThemeProfile('#0C1D31', 'dark', true))
+  assert.equal(scDup.getDecorators().length, 2)
+  assert.equal(scDup.svgRasterService.active, true)
+  dupOff1()
+  assert.equal(scDup.svgRasterService.active, true)
+  scDup.drawFrame()
+  assert.equal(scDup.themePalette.theme, 'dark')
+  dupOff2()
+  assert.equal(scDup.svgRasterService.active, false)
+  assert.equal(scDup.themePalette.resolver, null)
+  assert.equal(scDup.getDecorators().length, 0)
+  scDup.destroy()
+
+  // 6. m5：装饰器抛出异常时 ctx.save() / ctx.restore() 栈深 100% 归零
+  let stackDepth = 0
+  const stackCtx = { ...makeRecordingCtx(), save() { stackDepth++ }, restore() { stackDepth-- } }
+  const scThrow = new Scene({ container: makeMockEl(300, 200) })
+  scThrow.ctx = stackCtx
+  scThrow.add(new Group().add(new Rect({ width: 40, height: 40, style: { fillStyle: '#333' } })))
+  scThrow.addDecorator({
+    id: 'test:boom',
+    paintNode(node, _s, _c, next) {
+      if (node.tag === 'Rect') throw new Error('decorator-boom')
+      next()
+    }
+  })
+  assert.throws(() => scThrow.drawFrame(), /decorator-boom/)
+  assert.equal(stackDepth, 0)
+  scThrow.destroy()
+
+  // 7. m6：预览态 tank / tankIso 液位罐跟随宣纸亮色主题映射 inactiveColor 与液位主色
+  const ptTank = createPoint('tank', 'sim', { id: 'tk-1', low: 0, high: 4 })
+  for (const widget of ['tank', 'tankIso']) {
+    const tankOps = [], scTank = new Scene({ container: makeMockEl(300, 300) })
+    scTank.ctx = makeRecordingCtx(tankOps)
+    const offTank = installSceneThemeAdapter(scTank, () => resolveCanvasThemeProfile('#0E1716', 'light', true))
+    const tankNode = new Rect({
+      width: 120, height: 160,
+      userData: { widget, bindings: [createBinding('tk-1', 'bar', { activeColor: '#38BDF8', inactiveColor: '#071426' })] }
+    })
+    scTank.add(tankNode)
+    const views = Presentation.install(scTank, new Map([[ptTank.id, ptTank]]))
+    views[0].update({ samples: { 'tk-1': { value: 2.5, quality: 'good', ts: 100 } }, history: {}, alarms: [], overrides: {}, sources: {} })
+    views[0].frame(0.5)
+    scTank.addDecorator(createPresentationDecorator(views))
+    scTank.drawFrame()
+    const paintedColors = tankOps.flatMap(o => [o[1], o[2]]).filter(v => typeof v === 'string')
+    assert.equal(paintedColors.includes('#DCD6C8'), true, `${widget} 罐腔底色未宣纸化`)
+    assert.equal(paintedColors.includes('#0E6E9E'), true, `${widget} 主液位色未映射为高对比靛青`)
+    for (const v of views) v.destroy()
+    offTank(); scTank.destroy()
+  }
+
+  // 8. m9：SvgRasterService 租约归零清理矢量缓存 + onerror 失败 key 短期冷却防重复解码
+  clearSvgRasterCache()
+  const OrigImage = globalThis.Image
+  let rasterFailAttempts = 0
+  globalThis.Image = class {
+    complete = false; naturalWidth = 0; naturalHeight = 0; _src = ''
+    onload = null; onerror = null
+    removeAttribute(k) { if (k === 'src') this._src = '' }
+    get src() { return this._src }
+    set src(v) {
+      this._src = String(v)
+      if (this._src.includes('bad-svg') && this._src.includes('width%3D%2264%22')) {
+        rasterFailAttempts++
+        queueMicrotask(() => this.onerror?.())
+      } else {
+        this.complete = true; this.naturalWidth = 48; this.naturalHeight = 48
+        queueMicrotask(() => this.onload?.())
+      }
+    }
+  }
+  try {
+    const scSvg = new Scene({ container: makeMockEl(400, 300) })
+    scSvg.dpr = 2
+    const offSvg = installSceneThemeAdapter(scSvg, () => resolveCanvasThemeProfile('#0C1D31', 'light', true))
+    const goodSvg = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><path stroke="#FF8082" d="M0 0L32 32"/></svg>')
+    const badSvg = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" id="bad-svg" width="32" height="32"><path d="M0 0"/></svg>')
+    const imgGood = new Img({ position: [10, 10], size: [32, 32], src: goodSvg })
+    const imgBad = new Img({ position: [60, 10], size: [32, 32], src: badSvg })
+    await new Promise(r => setTimeout(r, 10))
+    scSvg.add(imgGood, imgBad)
+    const beforeAttempts = rasterFailAttempts
+    scSvg.drawFrame()
+    assert.ok(getSvgVectorCacheSize() > 0)
+    await new Promise(r => setTimeout(r, 150))
+    assert.equal(rasterFailAttempts - beforeAttempts, 1)
+
+    for (let i = 0; i < 4; i++) scSvg.drawFrame()
+    await new Promise(r => setTimeout(r, 150))
+    assert.equal(rasterFailAttempts - beforeAttempts, 1)
+
+    offSvg(); scSvg.destroy()
+    assert.equal(getSvgVectorCacheSize(), 0)
+    assert.equal(getSvgRasterCacheSize(), 0)
+  } finally {
+    globalThis.Image = OrigImage
   }
 })

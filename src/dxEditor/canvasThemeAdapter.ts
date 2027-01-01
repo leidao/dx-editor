@@ -689,7 +689,9 @@ function drawLegacySvgAwareImage(
 }
 
 /**
- * 向后兼容的无 Proxy 原型委托轻量上下文（仅供既有冻结单测直接调用；真实引擎 Scene 已全量迁移至 ThemePaletteService + SvgRasterService）
+ * 向后兼容的无 Proxy 原型委托轻量上下文：
+ * - 仅为兼容既有冻结单测（canvasThemeAdapter.test.mjs / mobilePerfV2T1.test.mjs）直接调用或 plain-object mock 桩而保留；
+ * - 真实引擎 Scene 实例已 100% 走 ThemePaletteService + SvgRasterService + SceneRenderDecorator 正门管线，待冻结单测允许解冻时可移除。
  */
 export function createThemedCanvasContext(
   rawCtx: CanvasRenderingContext2D,
@@ -923,10 +925,22 @@ export function paintTrendBlueprintPlaceholder(
 export const EDITOR_THEME_DECORATOR_PRIORITY = -100
 export const EDITOR_TREND_DECORATOR_PRIORITY = 20
 
+interface SceneThemeAdapterLease {
+  getProfile: () => CanvasThemeProfile
+}
+
+interface SharedSceneThemeAdapter {
+  leases: SceneThemeAdapterLease[]
+  themeSyncDecorator: SceneRenderDecorator
+  trendPlaceholderDecorator: SceneRenderDecorator
+}
+
+const installedSceneThemeAdapters = new WeakMap<Scene, SharedSceneThemeAdapter>()
 let legacyMockAdapters = 0
 
 /**
  * 为 Scene 挂载引擎正门 ThemePaletteService + SvgRasterService + SceneRenderDecorator（0 Proxy、0 drawFrame 覆写）。
+ * 支持同一 Scene 重复挂载的引用计数保护：仅在最后一个租约卸载时才关闭共享的 themePalette 与 svgRasterService。
  */
 export function installSceneThemeAdapter(
   scene: Scene,
@@ -936,58 +950,73 @@ export function installSceneThemeAdapter(
 
   // 正门路径：真实 dxCanvas Scene 实例走 ThemePaletteService + SvgRasterService + SceneRenderDecorator
   if (typeof scene.addDecorator === 'function') {
-    let activeProfile: CanvasThemeProfile | null = null
+    const lease: SceneThemeAdapterLease = { getProfile }
+    let shared = installedSceneThemeAdapters.get(scene)
+    if (!shared) {
+      let activeProfile: CanvasThemeProfile | null = null
+      const leases: SceneThemeAdapterLease[] = []
+      const themeSyncDecorator: SceneRenderDecorator = {
+        id: 'editor:theme-palette-sync',
+        priority: EDITOR_THEME_DECORATOR_PRIORITY,
+        beforeFrame(sc) {
+          const current = leases[leases.length - 1]
+          if (!current) return
+          const profile = current.getProfile()
+          activeProfile = profile
+          sc.themePalette.setResolver(createThemeColorResolver(profile))
+        }
+      }
+      const trendPlaceholderDecorator: SceneRenderDecorator = {
+        id: 'editor:trend-placeholder',
+        priority: EDITOR_TREND_DECORATOR_PRIORITY,
+        afterNode(node, _sc, ctx) {
+          if (!activeProfile?.enabled || node.tag !== 'Rect' || node.userData?.widget !== 'trend') return
+          const rect = node as Rect
+          const w = Number(rect.width ?? 0)
+          const h = Number(rect.height ?? 0)
+          if (w < 24 || h < 18) return
+          const rawAccent =
+            typeof rect.userData.bindings?.[0]?.activeColor === 'string'
+              ? rect.userData.bindings[0].activeColor
+              : undefined
+          paintTrendBlueprintPlaceholder(ctx, w, h, activeProfile, {
+            hasOwnBorder: Boolean(rect.style?.strokeStyle),
+            rawAccent
+          })
+        },
+        afterFrame() {
+          activeProfile = null
+        }
+      }
+      shared = { leases, themeSyncDecorator, trendPlaceholderDecorator }
+      installedSceneThemeAdapters.set(scene, shared)
+      scene.svgRasterService.setActive(true)
+      scene.addDecorator(themeSyncDecorator)
+      scene.addDecorator(trendPlaceholderDecorator)
+    } else {
+      scene.svgRasterService.setActive(true)
+    }
+
+    shared.leases.push(lease)
     let detached = false
-    scene.svgRasterService.setActive(true)
-
-    const themeSyncDecorator: SceneRenderDecorator = {
-      id: 'editor:theme-palette-sync',
-      priority: EDITOR_THEME_DECORATOR_PRIORITY,
-      beforeFrame(sc) {
-        const profile = getProfile()
-        activeProfile = profile
-        sc.themePalette.setResolver(createThemeColorResolver(profile))
-      }
-    }
-
-    const trendPlaceholderDecorator: SceneRenderDecorator = {
-      id: 'editor:trend-placeholder',
-      priority: EDITOR_TREND_DECORATOR_PRIORITY,
-      afterNode(node, _sc, ctx) {
-        if (!activeProfile?.enabled || node.tag !== 'Rect' || node.userData?.widget !== 'trend') return
-        const rect = node as Rect
-        const w = Number(rect.width ?? 0)
-        const h = Number(rect.height ?? 0)
-        if (w < 24 || h < 18) return
-        const rawAccent =
-          typeof rect.userData.bindings?.[0]?.activeColor === 'string'
-            ? rect.userData.bindings[0].activeColor
-            : undefined
-        paintTrendBlueprintPlaceholder(ctx, w, h, activeProfile, {
-          hasOwnBorder: Boolean(rect.style?.strokeStyle),
-          rawAccent
-        })
-      },
-      afterFrame() {
-        activeProfile = null
-      }
-    }
-
-    scene.addDecorator(themeSyncDecorator)
-    scene.addDecorator(trendPlaceholderDecorator)
 
     return () => {
       if (detached) return
       detached = true
-      activeProfile = null
-      scene.removeDecorator(trendPlaceholderDecorator)
-      scene.removeDecorator(themeSyncDecorator)
+      const currentShared = installedSceneThemeAdapters.get(scene)
+      if (!currentShared) return
+      const idx = currentShared.leases.indexOf(lease)
+      if (idx !== -1) currentShared.leases.splice(idx, 1)
+      if (currentShared.leases.length > 0) return
+      installedSceneThemeAdapters.delete(scene)
+      scene.removeDecorator(currentShared.trendPlaceholderDecorator)
+      scene.removeDecorator(currentShared.themeSyncDecorator)
       scene.themePalette.setResolver(null)
       scene.svgRasterService.setActive(false)
     }
   }
 
-  // 向后兼容路径：仅服务既有冻结单测中未继承 Scene 的 plain-object mock 桩（0 Proxy、0 drawFrame 覆写）
+  // 向后兼容路径：仅服务既有冻结单测（mobilePerfV2T1.test.mjs）中未继承 Scene 的 plain-object mock 桩（0 Proxy、0 drawFrame 覆写），真实 Scene 不会进入此分支；待冻结单测允许调整时可一并移除。
   legacyMockAdapters++
   const rawCtx = scene.ctx
   const onReady = () => scene.render()

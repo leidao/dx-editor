@@ -1,20 +1,16 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import type { TestInfo } from '@playwright/test'
 import { expect, expectDrawing, openEditor, openEngineeringMenu, test, type Page } from './fixtures'
 
-const TARGET_SCRATCH_DIRS = [
-  '/Users/ldx/Library/Application Support/orca/chat-scratch/b524078ce42f28194210ffd37ccf2a4d',
-  '/Users/ldx/Library/Application Support/orca/chat-scratch/be95d8fd8efbff5b83979154503f05e7'
-]
-
-async function saveAuditScreenshot(page: Page, filename: string) {
-  const buf = await page.screenshot({ fullPage: false })
-  for (const dir of TARGET_SCRATCH_DIRS) {
-    const parent = path.dirname(dir)
-    if (fs.existsSync(parent)) {
-      fs.mkdirSync(dir, { recursive: true })
-      fs.writeFileSync(path.join(dir, filename), buf)
-    }
+async function saveAuditScreenshot(page: Page, testInfo: TestInfo, filename: string) {
+  const outputPath = testInfo.outputPath(filename)
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true })
+  const buf = await page.screenshot({ path: outputPath, fullPage: false })
+  const extraDir = process.env.DX_SCREENSHOT_DIR?.trim()
+  if (extraDir) {
+    fs.mkdirSync(extraDir, { recursive: true })
+    fs.writeFileSync(path.join(extraDir, filename), buf)
   }
 }
 
@@ -184,7 +180,7 @@ test('DX-ENGINE-2 性能基准：390×844 DPR=3 + 6x CPU 降速下澄江站全�
 
 test('DX-ENGINE-2 视觉与功能全链路：宣纸亮色/玄墨暗色 20px 标尺、拓扑失电染色装饰器、趋势框线、东港 2 页与独立查看器（0 报错 + 3 张真机自查截图）', async ({
   page
-}) => {
+}, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await openEditor(page)
   await expectDrawing(page, '#dx_container canvas:nth-of-type(2)')
@@ -234,7 +230,7 @@ test('DX-ENGINE-2 视觉与功能全链路：宣纸亮色/玄墨暗色 20px 标�
   expect(lightRuler.xTicks).toBeGreaterThan(150)
   expect(lightRuler.yTicks).toBeGreaterThan(100)
   await page.waitForTimeout(180)
-  await saveAuditScreenshot(page, 'engine2-editor-ruler-light.png')
+  await saveAuditScreenshot(page, testInfo, 'engine2-editor-ruler-light.png')
 
   // 2. 切换黑夜「深黛玄墨」编辑态 + 20px 新标尺同步暗色色板校验与实拍截图 2
   await page.getByRole('button', { name: '切换暗色主题' }).click()
@@ -245,7 +241,7 @@ test('DX-ENGINE-2 视觉与功能全链路：宣纸亮色/玄墨暗色 20px 标�
   expect(darkRuler.xTicks).toBeGreaterThan(150)
   expect(darkRuler.yTicks).toBeGreaterThan(100)
   await page.waitForTimeout(180)
-  await saveAuditScreenshot(page, 'engine2-editor-ruler-dark.png')
+  await saveAuditScreenshot(page, testInfo, 'engine2-editor-ruler-dark.png')
 
   // 3. 进入暗色「运行预览」：开启拓扑仿真并断开 QF101 进线断路器触发Ⅰ段母线/主变失电染色 + 趋势细外框，实拍截图 3
   await page.getByRole('button', { name: '运行预览', exact: true }).click()
@@ -288,7 +284,7 @@ test('DX-ENGINE-2 视觉与功能全链路：宣纸亮色/玄墨暗色 20px 标�
   }
   await runDialog.getByRole('button', { name: '适合窗口' }).click()
   await page.waitForTimeout(220)
-  await saveAuditScreenshot(page, 'engine2-preview-deenergized-dark.png')
+  await saveAuditScreenshot(page, testInfo, 'engine2-preview-deenergized-dark.png')
 
   await runDialog.getByRole('button', { name: '返回编辑' }).click()
   await expect(runDialog).toBeHidden()

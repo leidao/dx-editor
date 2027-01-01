@@ -99,7 +99,10 @@ export class RenderDecoratorPipeline {
       if (pa !== pb) return pa - pb
       const ida = a.decorator.id ?? ''
       const idb = b.decorator.id ?? ''
-      if (ida && idb && ida !== idb) return ida < idb ? -1 : 1
+      const hasA = ida.length > 0
+      const hasB = idb.length > 0
+      if (hasA !== hasB) return hasA ? -1 : 1
+      if (hasA && ida !== idb) return ida < idb ? -1 : 1
       return a.seq - b.seq
     })
     this._ordered = sorted.map(s => s.decorator)
@@ -123,8 +126,11 @@ export class RenderDecoratorPipeline {
   runAfterFrame(scene: Scene, ctx: CanvasRenderingContext2D): void {
     for (let i = 0; i < this._afterFrameList.length; i++) {
       ctx.save()
-      this._afterFrameList[i].afterFrame!(scene, ctx)
-      ctx.restore()
+      try {
+        this._afterFrameList[i].afterFrame!(scene, ctx)
+      } finally {
+        ctx.restore()
+      }
     }
   }
 

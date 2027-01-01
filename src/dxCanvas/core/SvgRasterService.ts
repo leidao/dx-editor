@@ -5,11 +5,21 @@ export const RUNTIME_SVG_RASTER_CACHE_LIMIT = 96
 export const MAX_SVG_RASTER_PIXELS = 36_000_000
 export const MAX_SVG_RASTER_SIDE = 2048
 export const SVG_RASTER_IDLE_MS = 120
+export const SVG_RASTER_RETRY_COOLDOWN_MS = 10_000
 export const SVG_HIDPI_SCALE_THRESHOLD = 1.25
 
 const svgRasterCache = new Map<string, HTMLCanvasElement>()
 const themedSvgVectorCache = new Map<string, { uri: string; image: HTMLImageElement | null }>()
+const failedSvgRasterKeys = new Map<string, number>()
 const MAX_SVG_VECTOR_CACHE = 512
+
+function isSvgRasterKeyCoolingDown(cacheKey: string, now = Date.now()): boolean {
+  const until = failedSvgRasterKeys.get(cacheKey)
+  if (until === undefined) return false
+  if (now < until) return true
+  failedSvgRasterKeys.delete(cacheKey)
+  return false
+}
 
 export function decodeSvgDataUri(src: string): string | null {
   if (!src.startsWith('data:image/svg+xml')) return null
@@ -74,14 +84,11 @@ export function rewriteSvgUriForRasterSize(svgUri: string, pw: number, ph: numbe
 }
 
 function releaseRasterCanvas(canvas: HTMLCanvasElement | undefined): void {
-  if (!canvas) return
-  canvas.width = 0
-  canvas.height = 0
+  if (canvas) { canvas.width = 0; canvas.height = 0 }
 }
 
 function canvasPixelArea(canvas: HTMLCanvasElement | undefined): number {
-  if (!canvas) return 0
-  const w = Number(canvas.width) || 0, h = Number(canvas.height) || 0
+  const w = Number(canvas?.width) || 0, h = Number(canvas?.height) || 0
   return w > 0 && h > 0 ? w * h : 0
 }
 
@@ -141,14 +148,20 @@ export function findFallbackSvgRasterCanvas(prefix: string, targetPw?: number): 
   return best
 }
 
+export function clearSvgVectorCache(): void {
+  for (const entry of themedSvgVectorCache.values()) entry.image?.removeAttribute?.('src')
+  themedSvgVectorCache.clear()
+}
+
+export function getSvgVectorCacheSize(): number { return themedSvgVectorCache.size }
+
 export function clearSvgRasterCache(): void {
   for (const canvas of svgRasterCache.values()) releaseRasterCanvas(canvas)
   svgRasterCache.clear()
+  failedSvgRasterKeys.clear()
 }
 
-export function getSvgRasterCacheSize(): number {
-  return svgRasterCache.size
-}
+export function getSvgRasterCacheSize(): number { return svgRasterCache.size }
 
 export interface PendingSvgRasterJob {
   cacheKey: string
@@ -166,7 +179,8 @@ export interface SvgRasterScheduler {
 
 export function createSvgRasterScheduler(
   onAsyncAssetReady?: () => void,
-  idleDelayMs = SVG_RASTER_IDLE_MS
+  idleDelayMs = SVG_RASTER_IDLE_MS,
+  retryCooldownMs = SVG_RASTER_RETRY_COOLDOWN_MS
 ): SvgRasterScheduler {
   const pendingJobs = new Map<string, PendingSvgRasterJob>()
   let timer: ReturnType<typeof setTimeout> | null = null, disposed = false
@@ -175,7 +189,7 @@ export function createSvgRasterScheduler(
   const clearTimer = () => { if (timer !== null) { clearTimeout(timer); timer = null } }
 
   const rasterizeOne = (job: PendingSvgRasterJob) => {
-    if (disposed || getSvgRasterCacheEntry(job.cacheKey)) return
+    if (disposed || getSvgRasterCacheEntry(job.cacheKey) || isSvgRasterKeyCoolingDown(job.cacheKey)) return
     if (typeof document === 'undefined' || typeof document.createElement !== 'function') return
     const canvas = document.createElement('canvas')
     if (!canvas || typeof canvas.getContext !== 'function') return
@@ -184,6 +198,7 @@ export function createSvgRasterScheduler(
 
     const commit = (imgSource: CanvasImageSource) => {
       if (disposed) { releaseRasterCanvas(canvas); return }
+      failedSvgRasterKeys.delete(job.cacheKey)
       canvas.width = job.pw; canvas.height = job.ph
       bctx.clearRect?.(0, 0, job.pw, job.ph)
       bctx.drawImage(imgSource, 0, 0, job.pw, job.ph)
@@ -195,7 +210,14 @@ export function createSvgRasterScheduler(
       const hiImg = new Image()
       let settled = false
       hiImg.onload = () => { if (!settled) { settled = true; commit(hiImg) } }
-      hiImg.onerror = () => { settled = true }
+      hiImg.onerror = () => {
+        if (settled) return
+        settled = true; releaseRasterCanvas(canvas)
+        if (retryCooldownMs > 0) {
+          if (failedSvgRasterKeys.size >= MAX_SVG_VECTOR_CACHE) failedSvgRasterKeys.clear()
+          failedSvgRasterKeys.set(job.cacheKey, Date.now() + retryCooldownMs)
+        }
+      }
       hiImg.src = rewriteSvgUriForRasterSize(job.svgUri, job.pw, job.ph)
       if (!settled && hiImg.complete && hiImg.naturalWidth > 0) { settled = true; commit(hiImg) }
       return
@@ -219,7 +241,8 @@ export function createSvgRasterScheduler(
       if (changed) { pendingJobs.clear(); clearTimer() }
     },
     schedule(job: PendingSvgRasterJob) {
-      if (disposed || typeof document === 'undefined' || typeof document.createElement !== 'function') return
+      if (disposed || isSvgRasterKeyCoolingDown(job.cacheKey)) return
+      if (typeof document === 'undefined' || typeof document.createElement !== 'function') return
       pendingJobs.set(job.cacheKey, job)
       if (timer === null) timer = setTimeout(flushJobs, Math.max(0, idleDelayMs))
     },
@@ -310,7 +333,7 @@ export class SvgRasterService {
     if (this._leased) {
       this._leased = false
       activeServiceConsumers = Math.max(0, activeServiceConsumers - 1)
-      if (activeServiceConsumers === 0) clearSvgRasterCache()
+      if (activeServiceConsumers === 0) { clearSvgRasterCache(); clearSvgVectorCache() }
     }
   }
 

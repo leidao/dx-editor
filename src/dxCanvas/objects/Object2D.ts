@@ -244,9 +244,11 @@ abstract class Object2D extends EventDispatcher {
       }
     }
     const sc = this.getScene()
-    ctx.save(); this.transform(ctx)
-    if (sc?._decorators?.hasNodeHooks) sc._decorators.drawNode(this, sc, ctx); else this.drawShape(ctx)
-    ctx.restore()
+    ctx.save()
+    try {
+      this.transform(ctx)
+      if (sc?._decorators?.hasNodeHooks) sc._decorators.drawNode(this, sc, ctx); else this.drawShape(ctx)
+    } finally { ctx.restore() }
   }
 
   crtPath(ctx: CanvasRenderingContext2D, _matrix = this.pvmMatrix) {

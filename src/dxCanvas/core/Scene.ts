@@ -150,16 +150,22 @@ class Scene extends Group {
     this._spatialGrid?.syncPaintOrder()
     this.computeBoundsBox()
     ctx.save()
-    if (autoClear) ctx.clearRect(0, 0, width, height)
-    ctx.scale(this.dpr, this.dpr)
-    for (const obj of children) {
-      ctx.save()
-      if (obj.enableCamera) camera.transformInvert(ctx)
-      obj.draw(ctx)
+    try {
+      if (autoClear) ctx.clearRect(0, 0, width, height)
+      ctx.scale(this.dpr, this.dpr)
+      for (const obj of children) {
+        ctx.save()
+        try {
+          if (obj.enableCamera) camera.transformInvert(ctx)
+          obj.draw(ctx)
+        } finally {
+          ctx.restore()
+        }
+      }
+      this._decorators?.runAfterFrame(this, ctx)
+    } finally {
       ctx.restore()
     }
-    this._decorators?.runAfterFrame(this, ctx)
-    ctx.restore()
   }
 
   override computeBoundsBox = () => {

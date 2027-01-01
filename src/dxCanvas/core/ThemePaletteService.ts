@@ -53,12 +53,14 @@ export interface ResolvedNodeRoles {
 }
 
 /**
- * 基于真实图元类型与显式语义属性推导填充/描边色槽（彻底取代旧 <=22px / <=2.6px 像素尺寸盲猜）。
- * 支持 userData.colorRole / userData.fillColorRole / userData.strokeColorRole 显式覆盖，且绝不写回图元持久化字段。
+ * 基于图元类型、显式语义属性与确定性几何边界推导填充/描边色槽（0 ctx Proxy）：
+ * - 支持 userData.colorRole / userData.fillColorRole / userData.strokeColorRole 显式覆盖；
+ * - 无显式角色/组件的 Rect：小实心块走 ink、细长槽条走 barFill、大卡片走 surface；
+ * - 表格网格线（ud.table）、进度条外框（bar）与小尺寸非卡片矩形描边走高对比 stroke，绝不写回图元持久化字段。
  */
 export function resolveNodeColorRoles(
-  node: Pick<Object2D, 'tag' | 'userData'>,
-  paintStyle: { fillStyle?: unknown }
+  node: Pick<Object2D, 'tag' | 'userData'> & { width?: number; height?: number },
+  paintStyle: { fillStyle?: unknown; lineWidth?: number }
 ): ResolvedNodeRoles {
   const ud = node.userData ?? {}
   const explicit = asColorRole(ud.colorRole)
@@ -85,10 +87,30 @@ export function resolveNodeColorRoles(
       const isBar =
         ud.widget === 'bar' ||
         (Array.isArray(ud.bindings) && ud.bindings.some((b: { effect?: unknown }) => b?.effect === 'bar'))
-      fillRole = isBar ? 'barFill' : 'surface'
-      const isPanelLike =
-        hasVisiblePaint(paintStyle.fillStyle) || Boolean(ud.table) || ud.widget === 'trend'
-      strokeRole = isPanelLike ? 'border' : 'stroke'
+      const aw = Math.abs(Number(node.width ?? 0))
+      const ah = Math.abs(Number(node.height ?? 0))
+      const minSide = Math.min(aw, ah)
+      const maxSide = Math.max(aw, ah)
+      const lw = Number(paintStyle.lineWidth ?? 1) || 1
+
+      if (isBar) {
+        fillRole = 'barFill'
+      } else if (!ud.widget) {
+        if (minSide <= 22 && maxSide >= 36) fillRole = 'barFill'
+        else if (minSide <= 22) fillRole = 'ink'
+        else fillRole = 'surface'
+      } else {
+        fillRole = 'surface'
+      }
+
+      const isLargeCard =
+        aw > 22 &&
+        ah > 22 &&
+        lw <= 2.6 &&
+        !ud.table &&
+        !isBar &&
+        (hasVisiblePaint(paintStyle.fillStyle) || ud.widget === 'trend')
+      strokeRole = isLargeCard ? 'border' : 'stroke'
       break
     }
     case 'Ellipse': {
@@ -110,9 +132,12 @@ export function resolveNodeColorRoles(
 }
 
 interface NodeThemePaintCache {
+  palette: ThemePaletteService
   version: number
   fillRole: ThemeColorRole
   strokeRole: ThemeColorRole
+  width: number
+  height: number
   rawFill: unknown
   rawStroke: unknown
   rawShadow: string | undefined
@@ -203,21 +228,29 @@ export function applyThemedStyle(
   const rawShadow = paint.shadowColor
   const { fillRole, strokeRole } = resolveNodeColorRoles(node, stand)
   const ver = palette.version
+  const nodeW = Number((node as { width?: number }).width ?? 0)
+  const nodeH = Number((node as { height?: number }).height ?? 0)
 
   let cached = nodePaintCache.get(node)
   if (
     !cached ||
+    cached.palette !== palette ||
     cached.version !== ver ||
     cached.fillRole !== fillRole ||
     cached.strokeRole !== strokeRole ||
+    cached.width !== nodeW ||
+    cached.height !== nodeH ||
     cached.rawFill !== rawFill ||
     cached.rawStroke !== rawStroke ||
     cached.rawShadow !== rawShadow
   ) {
     cached = {
+      palette,
       version: ver,
       fillRole,
       strokeRole,
+      width: nodeW,
+      height: nodeH,
       rawFill,
       rawStroke,
       rawShadow,

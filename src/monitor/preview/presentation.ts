@@ -125,19 +125,29 @@ function switchDisplay(
   ctx.restore()
 }
 
-function tankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, now: number, tint?: string) {
+function tankLevel(
+  ctx: CanvasRenderingContext2D,
+  node: Rect,
+  bar: Evaluated,
+  now: number,
+  tint?: string,
+  palette?: ThemePaletteService
+) {
   const { width, height } = node
+  const isLight = Boolean(palette?.enabled && palette.theme === 'light')
   ctx.save()
-  ctx.fillStyle = bar.rule.inactiveColor
+  ctx.fillStyle = mapRole(bar.rule.inactiveColor, 'barFill', palette)
   ctx.fillRect(0, 0, width, height)
 
   // 视窗内凹腔体暗影
-  ctx.fillStyle = 'rgba(2, 6, 16, 0.42)'
+  ctx.fillStyle = mapRole('rgba(2, 6, 16, 0.42)', 'shadow', palette)
   ctx.fillRect(0, 0, width, Math.min(5, height * 0.05))
 
   const ratio = bar.active ? barRatio(bar.point, bar.sample?.value ?? null) : 0
   if (ratio > 0) {
-    const color = tint || bar.rule.activeColor
+    const color = mapRole(tint || bar.rule.activeColor, 'ink', palette)
+    const midColor = isLight ? mapRole('#0284C7', 'ink', palette) : '#0284C7'
+    const deepColor = isLight ? mapRole('#075985', 'ink', palette) : '#053554'
     const liquidH = Math.max(2, height * ratio)
     const baseSurfaceY = height - liquidH
     const amp = Math.min(4.4, Math.max(1.3, height * 0.024, liquidH * 0.22))
@@ -165,8 +175,8 @@ function tankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, no
     if (typeof ctx.createLinearGradient === 'function') {
       const grad = ctx.createLinearGradient(0, baseSurfaceY, 0, height)
       grad.addColorStop(0, color)
-      grad.addColorStop(0.45, '#0284C7')
-      grad.addColorStop(1, '#053554')
+      grad.addColorStop(0.45, midColor)
+      grad.addColorStop(1, deepColor)
       ctx.fillStyle = grad
     } else {
       ctx.fillStyle = color
@@ -185,7 +195,7 @@ function tankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, no
     ctx.fill()
 
     // 液面弯月面亮白高光波脊线
-    ctx.strokeStyle = '#E0F2FE'
+    ctx.strokeStyle = isLight ? '#F8FAFC' : '#E0F2FE'
     ctx.lineWidth = 1.7
     ctx.beginPath()
     for (let i = 0; i <= steps; i++) {
@@ -215,12 +225,12 @@ function tankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, no
   }
 
   // 左前玻璃反光条 + 右缘精密工业标尺刻度（每 10% 短刻度、20% 长刻度）
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.11)'
+  ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.24)' : 'rgba(255, 255, 255, 0.11)'
   ctx.fillRect(Math.round(width * 0.09), 2, Math.max(3, Math.round(width * 0.09)), Math.max(1, height - 4))
-  ctx.fillStyle = 'rgba(186, 230, 253, 0.08)'
+  ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.14)' : 'rgba(186, 230, 253, 0.08)'
   ctx.fillRect(Math.round(width * 0.21), 4, Math.max(1, Math.round(width * 0.03)), Math.max(1, height - 8))
 
-  ctx.fillStyle = 'rgba(186, 230, 253, 0.42)'
+  ctx.fillStyle = mapRole('rgba(186, 230, 253, 0.42)', 'stroke', palette)
   for (let step = 1; step <= 9; step++) {
     const ty = Math.round((height * step) / 10)
     const isMajor = step % 2 === 0 || step === 5
@@ -230,8 +240,16 @@ function tankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, no
   ctx.restore()
 }
 
-function isoTankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, now: number, tint?: string) {
+function isoTankLevel(
+  ctx: CanvasRenderingContext2D,
+  node: Rect,
+  bar: Evaluated,
+  now: number,
+  tint?: string,
+  palette?: ThemePaletteService
+) {
   const { width, height } = node
+  const isLight = Boolean(palette?.enabled && palette.theme === 'light')
   const rx = width / 2
   const ry = Math.min(22, Math.max(6, width * 0.25))
   const topCapY = ry + 1
@@ -240,7 +258,7 @@ function isoTankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated,
 
   ctx.save()
   // 后侧半透明玻璃内腔与不锈钢底托椭圆
-  ctx.fillStyle = bar.rule.inactiveColor
+  ctx.fillStyle = mapRole(bar.rule.inactiveColor, 'barFill', palette)
   ctx.beginPath()
   ctx.moveTo(0, topCapY)
   ctx.lineTo(0, bottomCapY)
@@ -249,8 +267,8 @@ function isoTankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated,
   ctx.ellipse(rx, topCapY, rx, ry, 0, 0, Math.PI * 2)
   ctx.fill()
 
-  ctx.fillStyle = 'rgba(15, 32, 54, 0.82)'
-  ctx.strokeStyle = 'rgba(125, 211, 252, 0.22)'
+  ctx.fillStyle = mapRole('rgba(15, 32, 54, 0.82)', 'surface', palette)
+  ctx.strokeStyle = mapRole('rgba(125, 211, 252, 0.22)', 'border', palette)
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.ellipse(rx, bottomCapY, rx * 0.96, ry * 0.92, 0, 0, Math.PI * 2)
@@ -259,7 +277,11 @@ function isoTankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated,
 
   const ratio = bar.active ? barRatio(bar.point, bar.sample?.value ?? null) : 0
   if (ratio > 0) {
-    const color = tint || bar.rule.activeColor
+    const color = mapRole(tint || bar.rule.activeColor, 'ink', palette)
+    const sideDark = isLight ? mapRole('#075985', 'ink', palette) : '#052C44'
+    const sideMid = isLight ? mapRole('#0284C7', 'ink', palette) : '#0284C7'
+    const sideDeep = isLight ? mapRole('#0369A1', 'ink', palette) : '#0369A1'
+    const sideEdge = isLight ? '#0C4A6E' : '#041E30'
     const slosh = Math.sin(now * 2.3) * Math.min(2.4, usableH * 0.024)
     const surfY = Math.max(topCapY, Math.min(bottomCapY - 2, bottomCapY - usableH * ratio + slosh))
     const liquidSpan = Math.max(2, bottomCapY - surfY)
@@ -268,11 +290,11 @@ function isoTankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated,
     ctx.save()
     if (typeof ctx.createLinearGradient === 'function') {
       const grad = ctx.createLinearGradient(0, surfY, width, surfY)
-      grad.addColorStop(0.0, '#052C44')
-      grad.addColorStop(0.22, '#0284C7')
+      grad.addColorStop(0.0, sideDark)
+      grad.addColorStop(0.22, sideMid)
       grad.addColorStop(0.38, color)
-      grad.addColorStop(0.72, '#0369A1')
-      grad.addColorStop(1.0, '#041E30')
+      grad.addColorStop(0.72, sideDeep)
+      grad.addColorStop(1.0, sideEdge)
       ctx.fillStyle = grad
     } else {
       ctx.fillStyle = color
@@ -303,7 +325,7 @@ function isoTankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated,
 
     // 双椭圆厚弯月面：底层折射暗环 + 顶层受光椭圆液面 + 前沿高光弧
     ctx.save()
-    ctx.fillStyle = '#0369A1'
+    ctx.fillStyle = sideDeep
     ctx.globalAlpha *= 0.92
     ctx.beginPath()
     ctx.ellipse(rx, surfY + 2, rx, ry, 0, 0, Math.PI * 2)
@@ -311,19 +333,19 @@ function isoTankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated,
 
     if (typeof ctx.createLinearGradient === 'function') {
       const topGrad = ctx.createLinearGradient(0, surfY - ry, width, surfY + ry)
-      topGrad.addColorStop(0, '#7DD3FC')
-      topGrad.addColorStop(0.55, '#38BDF8')
-      topGrad.addColorStop(1, '#0284C7')
+      topGrad.addColorStop(0, isLight ? '#38BDF8' : '#7DD3FC')
+      topGrad.addColorStop(0.55, color)
+      topGrad.addColorStop(1, sideMid)
       ctx.fillStyle = topGrad
     } else {
-      ctx.fillStyle = '#38BDF8'
+      ctx.fillStyle = color
     }
     ctx.globalAlpha = Math.min(1, ctx.globalAlpha * 1.04)
     ctx.beginPath()
     ctx.ellipse(rx, surfY, rx, ry, 0, 0, Math.PI * 2)
     ctx.fill()
 
-    ctx.strokeStyle = '#BAE6FD'
+    ctx.strokeStyle = isLight ? color : '#BAE6FD'
     ctx.lineWidth = 1.3
     ctx.stroke()
 
@@ -398,11 +420,11 @@ function progress(
     return
   }
   if (widget === 'tank') {
-    tankLevel(ctx, node, bar, now, tint)
+    tankLevel(ctx, node, bar, now, tint, palette)
     return
   }
   if (widget === 'tankIso') {
-    isoTankLevel(ctx, node, bar, now, tint)
+    isoTankLevel(ctx, node, bar, now, tint, palette)
     return
   }
   ctx.fillStyle = mapRole(bar.rule.inactiveColor, 'barFill', palette)

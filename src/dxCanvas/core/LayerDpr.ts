@@ -1,4 +1,5 @@
 export const DEFAULT_MAX_LAYER_PIXELS = 8_300_000
+export const MIN_LAYER_DPR = 0.25
 
 export interface LayerDprOptions {
   maxPixels?: number | (() => number)
@@ -19,10 +20,12 @@ export function computeLayerDpr(
 ): number {
   const raw = Number.isFinite(deviceDpr) && deviceDpr > 0 ? deviceDpr : 1
   const rawCap = typeof options.maxDpr === 'function' ? options.maxDpr() : options.maxDpr
-  let dpr =
+  const effectiveMax =
     typeof rawCap === 'number' && Number.isFinite(rawCap) && rawCap > 0
       ? Math.min(raw, rawCap)
       : raw
+  const minFloor = Math.min(MIN_LAYER_DPR, effectiveMax)
+  let dpr = effectiveMax
 
   const rawBudget =
     options.maxPixels === undefined
@@ -34,8 +37,13 @@ export function computeLayerDpr(
   const w = Number.isFinite(cssWidth) && cssWidth > 0 ? cssWidth : 0
   const h = Number.isFinite(cssHeight) && cssHeight > 0 ? cssHeight : 0
   if (w > 0 && h > 0 && typeof rawBudget === 'number' && Number.isFinite(rawBudget) && rawBudget > 0) {
-    const areaCap = Math.sqrt(rawBudget / (w * h))
-    dpr = Math.min(dpr, areaCap)
+    const area = w * h
+    if (!Number.isFinite(area)) {
+      dpr = minFloor
+    } else {
+      const areaCap = Math.sqrt(rawBudget / area)
+      dpr = Number.isFinite(areaCap) && areaCap > 0 ? Math.min(dpr, areaCap) : minFloor
+    }
   }
-  return dpr
+  return Math.min(effectiveMax, Math.max(minFloor, dpr))
 }
