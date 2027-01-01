@@ -68,3 +68,10 @@ export {
   type PrintSheetPage,
   type SheetDimensionsMm
 } from './printSheetSvg'
+
+export {
+  cleanupActivePrintIframe,
+  printDrawingSheetsInIframe,
+  type PrintIframeOptions
+} from './printIframe'
+

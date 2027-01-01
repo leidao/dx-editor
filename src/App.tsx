@@ -46,6 +46,7 @@ const Preview = lazyRecoverable(() => import('@/monitor/preview'))
 const TableDialog = lazyRecoverable(() => import('@/dxEditor/components/TableDialog'))
 const SymbolMakerModal = lazyRecoverable(() => import('@/dxEditor/customSymbol/SymbolMakerModal'))
 const DslGeneratorModal = lazyRecoverable(() => import('@/dxEditor/dsl/DslGeneratorModal'))
+const DeliveryModal = lazyRecoverable(() => import('@/dxEditor/delivery/DeliveryModal'))
 const AiAssistantDrawer = lazyRecoverable(() => import('@/dxEditor/ai/AiAssistantDrawer'))
 const BayDialog = lazyRecoverable(() => import('@/monitor/bays/BayDialog'))
 const CheckDialog = lazyRecoverable(() => import('@/monitor/CheckDialog'))
@@ -492,6 +493,7 @@ export default function App() {
   const [symbolMaker, setSymbolMaker] = useState<SymbolMakerRequest>()
   const [dslModalOpen, setDslModalOpen] = useState(false)
   const [dslInitialSource, setDslInitialSource] = useState<string>()
+  const [deliveryOpen, setDeliveryOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [mountedAi, setMountedAi] = useState(false)
   const savedRightBeforeAiRef = useRef<boolean | null>(null)
@@ -635,6 +637,11 @@ export default function App() {
       setDslInitialSource(undefined)
       setDslModalOpen(true)
     })
+    view.addEventListener(EditorEvent.OPEN_DELIVERY, () => {
+      if (view.selector.editing) view.selector.closeInnerEditor()
+      view.finishTool()
+      setDeliveryOpen(true)
+    })
     void view.documentSession.restoreDraft(async name => await ui.current.modal.confirm({
       title: '发现上次未保存的工程草稿',
       content: <>要恢复「{name}」吗？选择稍后恢复，可从「工程菜单 → 文件 → 恢复本地草稿」找回。</>,
@@ -655,7 +662,7 @@ export default function App() {
   // The editor mutates in place. Reinspect on history revisions, not on every selection or pan.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const inspection = useMemo(() => editor && inspectDrawing(editor.getDocument()), [editor, revision])
-  const blocked = !!(manager || preview || nodemapOpen || checking || bayOpen || table || symbolMaker || dslModalOpen)
+  const blocked = !!(manager || preview || nodemapOpen || checking || bayOpen || table || symbolMaker || dslModalOpen || deliveryOpen)
   useLayoutEffect(() => {
     editor?.setSuspended(blocked)
     if (workspace.current) workspace.current.inert = !!(preview || nodemapOpen)
@@ -1188,6 +1195,11 @@ export default function App() {
             }}
             onOpenAi={openAiDrawer}
           />
+        </LazyChunkBoundary>
+      )}
+      {deliveryOpen && editor && (
+        <LazyChunkBoundary onError={() => setDeliveryOpen(false)}>
+          <DeliveryModal editor={editor} onClose={() => setDeliveryOpen(false)} />
         </LazyChunkBoundary>
       )}
       {bayOpen && editor && (

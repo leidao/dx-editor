@@ -127,6 +127,9 @@ function inferSymbolTypeName(
   return '设备图元'
 }
 
+function nonBlankText(value: unknown): string {
+  return typeof value === 'string' && value.trim().length > 0 ? value : ''
+}
 function inferVoltageFromText(text: string): string {
   const match = VOLTAGE_TOKEN_RE.exec(text)
   if (!match) return '-'
@@ -149,6 +152,7 @@ type BoundEntityAcc = {
   entity: Entity
   pageNames: Set<string>
   primaryCount: number
+  shapeCount: number
   auxiliaryCount: number
   pointIds: Set<string>
   fallbackSymbolType: string
@@ -223,6 +227,7 @@ export function extractDrawingBom(
         entity,
         pageNames: new Set([pageName]),
         primaryCount: 0,
+        shapeCount: 0,
         auxiliaryCount: 0,
         pointIds,
         fallbackSymbolType: '',
@@ -256,6 +261,7 @@ export function extractDrawingBom(
         if (node.tag === 'Group') {
           if (ownEntityId) {
             const acc = getOrCreateBoundAcc(ownEntityId, page.id, page.name)
+            acc.shapeCount += 1
             acc.auxiliaryCount += 1
             collectNodeBindingPointIds(ud, acc.pointIds)
           }
@@ -329,26 +335,30 @@ export function extractDrawingBom(
           }
 
           const symType = inferSymbolTypeName(node, customById)
-          const rawName = typeof node.name === 'string' ? node.name.trim() : ''
+          const rawOriginalName = nonBlankText(node.name)
+          const trimmedName = rawOriginalName.trim()
 
           if (validEntityId) {
             const acc = getOrCreateBoundAcc(validEntityId, page.id, page.name)
             acc.primaryCount += 1
             if (!acc.fallbackSymbolType) acc.fallbackSymbolType = symType
-            if (!acc.fallbackName && rawName) acc.fallbackName = rawName
+            if (!acc.fallbackName && rawOriginalName) acc.fallbackName = rawOriginalName
             collectNodeBindingPointIds(ud, acc.pointIds)
           } else {
             const pointIds = new Set<string>()
             collectNodeBindingPointIds(ud, pointIds)
             const isDefaultUnnamed =
-              !rawName || rawName === symType || rawName === 'Img' || rawName === '图元'
-            const displayName = isDefaultUnnamed ? `${symType}（未命名）` : rawName
+              !trimmedName ||
+              trimmedName === symType ||
+              trimmedName === 'Img' ||
+              trimmedName === '图元'
+            const displayName = isDefaultUnnamed ? `${symType}（未命名）` : rawOriginalName
             unboundUnits.push({
               pageNames: [page.name],
               code: '-',
               symbolType: symType,
               name: displayName,
-              voltage: inferVoltageFromText(rawName),
+              voltage: inferVoltageFromText(trimmedName),
               quantity: 1,
               pointIds,
               ledgerStatus: '未关联台账',
@@ -370,24 +380,26 @@ export function extractDrawingBom(
             continue
           }
           // role === 'busbar'：保留母线
-          const rawName = typeof node.name === 'string' ? node.name.trim() : ''
+          const rawOriginalName = nonBlankText(node.name)
+          const trimmedName = rawOriginalName.trim()
           if (validEntityId) {
             const acc = getOrCreateBoundAcc(validEntityId, page.id, page.name)
             acc.primaryCount += 1
             if (!acc.fallbackSymbolType) acc.fallbackSymbolType = '母线'
-            if (!acc.fallbackName && rawName) acc.fallbackName = rawName
+            if (!acc.fallbackName && rawOriginalName) acc.fallbackName = rawOriginalName
             collectNodeBindingPointIds(ud, acc.pointIds)
           } else {
             const pointIds = new Set<string>()
             collectNodeBindingPointIds(ud, pointIds)
-            const isDefaultUnnamed = !rawName || rawName === '母线' || rawName === 'Line'
-            const displayName = isDefaultUnnamed ? '母线（未命名）' : rawName
+            const isDefaultUnnamed =
+              !trimmedName || trimmedName === '母线' || trimmedName === 'Line'
+            const displayName = isDefaultUnnamed ? '母线（未命名）' : rawOriginalName
             unboundUnits.push({
               pageNames: [page.name],
               code: '-',
               symbolType: '母线',
               name: displayName,
-              voltage: inferVoltageFromText(rawName),
+              voltage: inferVoltageFromText(trimmedName),
               quantity: 1,
               pointIds,
               ledgerStatus: '未关联台账',
@@ -403,6 +415,9 @@ export function extractDrawingBom(
           const acc = getOrCreateBoundAcc(validEntityId, page.id, page.name)
           if (ownEntityId) {
             acc.auxiliaryCount += 1
+            if (node.tag !== 'Text') {
+              acc.shapeCount += 1
+            }
           }
           collectNodeBindingPointIds(ud, acc.pointIds)
           if (!acc.fallbackSymbolType) {
@@ -432,12 +447,13 @@ export function extractDrawingBom(
   )
 
   for (const acc of sortedBoundAccs) {
-    const quantity = acc.primaryCount > 0 ? acc.primaryCount : Math.max(1, acc.auxiliaryCount)
+    const quantity =
+      acc.primaryCount > 0 ? acc.primaryCount : acc.shapeCount > 0 ? acc.shapeCount : 1
     const ent = acc.entity
-    const symbolType = ent.kind?.trim() || acc.fallbackSymbolType || '设备'
-    const name = ent.name?.trim() || acc.fallbackName || `${symbolType}（未命名）`
-    const code = ent.code?.trim() || '-'
-    const voltage = ent.voltage?.trim() || '-'
+    const symbolType = nonBlankText(ent.kind) || acc.fallbackSymbolType || '设备'
+    const name = nonBlankText(ent.name) || acc.fallbackName || `${symbolType.trim()}（未命名）`
+    const code = nonBlankText(ent.code) || '-'
+    const voltage = nonBlankText(ent.voltage) || '-'
     detailedUnits.push({
       pageNames: [...acc.pageNames],
       code,

@@ -373,7 +373,7 @@ export function extractDrawingWirelist(
           grp.wires[0].name.trim() &&
           grp.wires[0].name.trim() !== '导线' &&
           !grp.wires[0].name.trim().startsWith('导线 · ')
-            ? grp.wires[0].name.trim()
+            ? grp.wires[0].name
             : ''
 
         if (terms.length === 2) {

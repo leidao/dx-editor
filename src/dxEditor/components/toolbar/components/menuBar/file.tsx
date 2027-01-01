@@ -505,6 +505,21 @@ export function FileMenuPanel({ controller, onDone }: { controller: FileControll
         type="button"
         role="menuitem"
         className="dx-menu-item"
+        data-testid="file-menu-open-delivery"
+        onClick={() => run(() => {
+          editor?.dispatchEvent(EditorEvent.OPEN_DELIVERY, new EditorEvent('openDelivery'))
+        })}
+      >
+        <span className="dx-menu-icon" aria-hidden="true"><导出 /></span>
+        <span className="dx-menu-label">工程交付（PDF / BOM / 接线表）...</span>
+      </button>
+
+      <Divider className="dx-menu-divider" />
+
+      <button
+        type="button"
+        role="menuitem"
+        className="dx-menu-item"
         onClick={() => run(() => { window.open('?mode=viewer', '_blank', 'noopener,noreferrer') })}
       >
         <span className="dx-menu-icon-spacer" aria-hidden="true" />
@@ -578,6 +593,19 @@ export function ExportQuickButton({ controller }: { controller: FileController }
           <button type="button" role="menuitem" className="dx-menu-item" onClick={() => run(() => { void controller.downloadSvg('transparent') })}>
             <span className="dx-menu-icon" aria-hidden="true"><导出 /></span>
             <span className="dx-menu-label">导出全图 SVG (透明背景)</span>
+          </button>
+          <Divider className="dx-menu-divider" />
+          <button
+            type="button"
+            role="menuitem"
+            className="dx-menu-item"
+            data-testid="quick-export-open-delivery"
+            onClick={() => run(() => {
+              editor?.dispatchEvent(EditorEvent.OPEN_DELIVERY, new EditorEvent('openDelivery'))
+            })}
+          >
+            <span className="dx-menu-icon" aria-hidden="true"><导出 /></span>
+            <span className="dx-menu-label">工程交付（PDF / BOM / 接线表）...</span>
           </button>
         </div>
       }
