@@ -268,7 +268,7 @@ test('tiny and extreme numbers avoid zero false-positives, distinguish alarm lim
   await expectFiniteTrace(hugeRow)
 
   // Tiny low-limit alarm must distinguish trigger value from limit value and neither may display as zero.
-  await side.locator('> nav button', { hasText: '告警' }).click()
+  await side.getByTestId('drawer-subtab-alarms').click()
   const tinyAlarm = side.locator('.dx-incident[data-point-id="pt-num-tiny"]')
   await expect(tinyAlarm).toBeVisible()
   await expect(tinyAlarm).toContainText('低于下限')

@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo } from 'react'
 import { App, Button, ConfigProvider, Modal } from 'antd'
 import { BellOutlined, DownloadOutlined, ReloadOutlined, TableOutlined } from '@ant-design/icons'
 import FileSaver from 'file-saver'
@@ -10,7 +10,7 @@ import './record-export.scss'
 
 type Props = { project: Project, runtime: MonitorRuntime }
 
-function capture(runtime: MonitorRuntime): Recording {
+export function captureRuntimeRecord(runtime: MonitorRuntime): Recording {
   // The runtime replaces the snapshot for each publication. Keeping one immutable
   // reference lets both downloads use precisely the same values while sampling continues.
   return { at: Date.now(), live: runtime.getSnapshot() }
@@ -33,16 +33,25 @@ function useDownload(project: Project) {
 export function TrendExport({ project, runtime, pointId, disabled }: Props & { pointId: string, disabled: boolean }) {
   const download = useDownload(project)
   return <button type="button" disabled={disabled} title="下载当前测点最近的趋势和断点，最多 120 条"
-    aria-label="导出趋势 CSV" onClick={() => download(capture(runtime), { pointId })}>
+    aria-label="导出趋势 CSV" onClick={() => download(captureRuntimeRecord(runtime), { pointId })}>
     <DownloadOutlined />导出趋势 CSV
   </button>
 }
 
-export default memo(function RecordExport({ project, runtime }: Props) {
-  const [record, setRecord] = useState<Recording>()
+type RecordExportModalProps = {
+  project: Project
+  record: Recording | undefined
+  onRefresh: () => void
+  onClose: () => void
+}
+
+export default memo(function RecordExportModal({
+  project,
+  record,
+  onRefresh,
+  onClose
+}: RecordExportModalProps) {
   const download = useDownload(project)
-  const refresh = () => setRecord(capture(runtime))
-  const close = () => setRecord(undefined)
   const { points } = project
   const good = record ? Object.values(record.live.samples).filter(s => s.quality === 'good').length : 0
   const manual = record ? Object.keys(record.live.overrides).length : 0
@@ -51,22 +60,14 @@ export default memo(function RecordExport({ project, runtime }: Props) {
   for (const alarm of alarms) counts[alarmState(alarm)]++
 
   return <ConfigProvider theme={{ token: { motion: false } }}>
-    <button type="button" className="dx-export-records" title="导出运行记录" aria-label="导出运行记录" onClick={refresh}
-      onKeyDown={event => {
-        if (!record || event.key !== 'Escape') return
-        event.stopPropagation()
-        close()
-      }}>
-      <DownloadOutlined /><span>导出记录</span>
-    </button>
     <Modal title="导出运行记录" open={!!record} className="dx-record-export" centered width={556}
-      onCancel={close} footer={null}>
+      onCancel={onClose} footer={null}>
       {record && <>
         <div className="dx-record-time">
           <div>快照时间 <time dateTime={new Date(record.at).toISOString()}>
             {new Date(record.at).toLocaleString('zh-CN', { hour12: false })}
           </time></div>
-          <Button size="small" type="link" icon={<ReloadOutlined />} onClick={refresh}>更新快照</Button>
+          <Button size="small" type="link" icon={<ReloadOutlined />} onClick={onRefresh}>更新快照</Button>
         </div>
         <p>两份文件使用同一时刻的数据。采集仍在继续，列表筛选和分页不影响导出。</p>
         <div className="dx-record-row">
@@ -88,7 +89,7 @@ export default memo(function RecordExport({ project, runtime }: Props) {
             onClick={() => download(record, 'alarms')}>下载 CSV</Button>
         </div>
         <p>仅含本次预览，已恢复和采集中止各保留最近 {ALARM_HISTORY_LIMIT} 条。文件时间使用 UTC。单点趋势可在实时数据的数值测点详情中导出。</p>
-        <footer><span>运行数据仅供获授权人员使用。</span><Button onClick={close}>关闭</Button></footer>
+        <footer><span>运行数据仅供获授权人员使用。</span><Button onClick={onClose}>关闭</Button></footer>
       </>}
     </Modal>
   </ConfigProvider>

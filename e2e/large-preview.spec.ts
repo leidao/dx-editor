@@ -128,7 +128,7 @@ test('small project preview keeps default layout without pagination', async ({ p
   await expect(preview.locator('.dx-signal')).toHaveCount(15)
   await expect(preview.locator('.dx-preview-pagination')).toHaveCount(0)
 
-  await preview.getByRole('button', { name: /告警/ }).first().click()
+  await preview.getByTestId('drawer-subtab-alarms').click()
   await expect(preview.getByText('暂无活动告警')).toBeVisible()
   await expect(preview.locator('.dx-preview-pagination')).toHaveCount(0)
 
@@ -274,7 +274,8 @@ test('100 simultaneous simulators export 20000 readings from one sampling instan
   await expect(preview.getByText('正常测点 20000 / 20000')).toBeVisible()
   await expect(preview.getByRole('button', { name: /\b500 告警$/ })).toBeVisible()
   await expect(preview.locator('.dx-signal')).toHaveCount(50)
-  await preview.getByRole('button', { name: '导出运行记录' }).click()
+  await preview.getByTestId('preview-more-menu').click()
+  await page.getByTestId('more-export-records').click()
   const [file] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: '下载测点快照 CSV' }).click()

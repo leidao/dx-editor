@@ -52,6 +52,7 @@ test('locating an alarm on a narrow preview has no empty frame as controls wrap'
   await page.setViewportSize({ width: 390, height: 780 })
   await openDrawing(page)
   await page.getByRole('button', { name: '运行预览' }).click()
+  await page.getByTestId('monitor-drawer-toggle').click()
   await page.getByRole('button', { name: '1 告警' }).click()
   const canvas = page.locator('.dx-run-canvas canvas')
   await trackFrames(canvas, page.locator('.dx-incident').getByRole('button', { name: '定位', exact: true }))

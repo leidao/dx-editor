@@ -47,7 +47,7 @@ for (const kind of ['HTTP', 'WebSocket']) {
       const preview = page.getByRole('dialog', { name: '运行预览' })
       const prompt = page.getByRole('dialog', { name: '连接外部数据源' })
       const voltage = preview.locator('[data-point-id="tr1-voltage"] strong')
-      const sources = preview.getByRole('button', { name: '数据源', exact: true })
+      const sources = preview.getByRole('button', { name: '数据源状态', exact: true })
       const enter = async () => {
         await page.getByRole('button', { name: '运行预览' }).click()
         await expect(voltage).toContainText('离线')
@@ -64,7 +64,7 @@ for (const kind of ['HTTP', 'WebSocket']) {
         expect(attempts).toHaveLength(prior)
         await prompt.getByRole('button', { name: '仅本次连接' }).click()
         await expect(preview.getByText('采集中')).toBeVisible()
-        await expect(preview.getByRole('button', { name: '在线源 1/1' })).toBeVisible()
+        await expect(preview.getByTestId('drawer-source-summary')).toContainText('在线源 1/1')
         expect(attempts[prior]).toBe(url)
         expect(streams).toBe(http ? 0 : 1)
       }
@@ -85,6 +85,7 @@ for (const kind of ['HTTP', 'WebSocket']) {
       await expectIdle(0)
 
       await connect(0)
+      await preview.getByTestId('drawer-tab-telemetry-alarms').click()
       await preview.getByRole('button', { name: '实时数据' }).click()
       await expect(voltage).toHaveClass('good')
       const displayed = new Set<string>()
@@ -99,6 +100,7 @@ for (const kind of ['HTTP', 'WebSocket']) {
       await preview.getByRole('button', { name: '断开连接' }).click()
       const disconnected = attempts.length
       await expect(preview.getByText('已断开')).toBeVisible()
+      await preview.getByTestId('drawer-tab-telemetry-alarms').click()
       await preview.getByRole('button', { name: '实时数据' }).click()
       await expect(voltage).toContainText('离线')
       await expectIdle(disconnected)

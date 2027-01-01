@@ -134,7 +134,7 @@ test('DX-ROADMAP-01 v2 AC1~AC5: 顶置王牌入口(>=12px)、双主题对比度�
 
   const createBtn = firstLibrarySection.getByTestId('library-create-symbol-btn')
   await expect(createBtn).toBeVisible()
-  await expect(firstLibrarySection.getByTestId('custom-symbol-empty-guide')).toContainText('还没有自造图元')
+  await expect(firstLibrarySection.getByTestId('custom-symbol-empty-guide')).toContainText('暂无自造图元')
 
   const buttonFontSizes = await firstLibrarySection.locator('button').evaluateAll(btns =>
     btns

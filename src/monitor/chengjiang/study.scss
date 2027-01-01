@@ -210,9 +210,19 @@
 
     .dx-study-select,
     .dx-study-switch {
-      width: 0;
-      flex: 1 1 0;
-      min-width: 0;
+      width: auto;
+      flex: 1 1 112px;
+      min-width: 112px;
+    }
+
+    .dx-dim-tabs {
+      flex: 1 1 auto;
+      justify-content: center;
+
+      button {
+        flex: 1 1 0;
+        padding: 2px 6px;
+      }
     }
 
     .dx-study-focus {

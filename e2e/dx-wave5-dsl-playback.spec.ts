@@ -264,20 +264,21 @@ test('AC4 + AC5: 澄江 110kV 运行预览与 ?mode=viewer 历史故障时间轴
   await expectDrawing(page, '.dx-run-canvas canvas')
 
   // 默认完全收起，0 干扰既有预览
-  const pbToggle = run.getByTestId('playback-toggle')
-  await expect(pbToggle).toBeVisible()
-  await expect(pbToggle).toHaveAttribute('aria-pressed', 'false')
+  const drillTrigger = run.getByTestId('drill-menu-trigger')
+  await expect(drillTrigger).toBeVisible()
+  await expect(drillTrigger).not.toHaveClass(/is-active/)
   await expect(run.getByTestId('playback-bar')).toHaveCount(0)
 
-  // 切入 2.5D 轴测视图时隐藏「回放」按钮，切回 2D 恢复显示
+  // 切入 2.5D 轴测视图时隐藏「演练」入口，切回 2D 恢复显示
   await run.getByRole('button', { name: '2.5D 轴测变电站' }).click()
-  await expect(pbToggle).toHaveCount(0)
+  await expect(drillTrigger).toHaveCount(0)
   await run.getByRole('button', { name: '2D 一次接线' }).click()
-  await expect(pbToggle).toBeVisible()
+  await expect(drillTrigger).toBeVisible()
 
-  // 1) 点开「回放」：自动激活拓扑带电仿真，显示顶栏徽标「回放态 · T+0s」
-  await pbToggle.click()
-  await expect(pbToggle).toHaveAttribute('aria-pressed', 'true')
+  // 1) 点开「演练 ▾ -> 故障回放」：自动激活拓扑带电仿真，显示顶栏徽标「回放态 · T+0s」
+  await drillTrigger.click()
+  await page.getByTestId('playback-toggle').click()
+  await expect(drillTrigger).toHaveClass(/is-active/)
   const pbBar = run.getByTestId('playback-bar')
   await expect(pbBar).toBeVisible()
   await expect(run.getByTestId('playback-header-badge')).toHaveText('回放态 · T+0s')
@@ -381,12 +382,14 @@ test('AC4 + AC5: 澄江 110kV 运行预览与 ?mode=viewer 历史故障时间轴
   const viewerRun = page.getByRole('dialog', { name: '运行预览' })
   await expect(viewerRun).toBeVisible()
   await expectDrawing(page, '.dx-run-canvas canvas')
-  await viewerRun.getByTestId('playback-toggle').click()
+  await viewerRun.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('playback-toggle').click()
   await expect(viewerRun.getByTestId('playback-bar')).toBeVisible()
   await viewerRun.getByTestId('playback-milestone-1').click()
   await expect(viewerRun.getByTestId('playback-header-badge')).toHaveText('回放态 · T+3s')
   await expect(viewerRun.locator('[data-point-id="q101-closed"] strong')).toHaveText('分闸')
-  await viewerRun.getByTestId('playback-toggle').click()
+  await viewerRun.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('playback-toggle').click()
   await expect(viewerRun.getByTestId('playback-bar')).toHaveCount(0)
 })
 
@@ -433,7 +436,8 @@ test('AC6 + AC7: 1280×800 / 1024×800 / 390×844 响应式布局零裁切零重
   await page.getByRole('button', { name: '运行预览' }).click()
   const run = page.getByRole('dialog', { name: '运行预览' })
   await expect(run).toBeVisible()
-  await run.getByTestId('playback-toggle').click()
+  await run.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('playback-toggle').click()
   await run.getByTestId('playback-log-toggle').click()
 
   const desktopBar = run.locator('.dx-playback-bar')
@@ -454,21 +458,23 @@ test('AC6 + AC7: 1280×800 / 1024×800 / 390×844 响应式布局零裁切零重
   expect(rectsOverlap(logBox, ctrlBox)).toBe(false)
 
   for (const themeToggleName of ['切换暗色主题', '切换亮色主题'] as const) {
+    void themeToggleName
     expect(await computeContrast(page, '[data-testid="playback-header-badge"]')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '[data-testid="playback-time-readout"]')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '[data-testid="playback-play-btn"]')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '[data-testid="playback-log-item-0"]')).toBeGreaterThanOrEqual(4.5)
-    await run.getByRole('button', { name: themeToggleName }).click()
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
     await page.waitForTimeout(160)
   }
 
-  // 3) 390×844 移动端窄屏：顶栏保留「回放」短文案零溢出，双行底卡总高 <= 96px、触控高度 >= 40px、零水平溢出、零重叠
+  // 3) 390×844 移动端窄屏：顶栏保留「演练」回放态徽标零溢出，双行底卡总高 <= 96px、触控高度 >= 40px、零水平溢出、零重叠
   await run.getByTestId('playback-log-toggle').click()
   await page.setViewportSize({ width: 390, height: 844 })
 
-  const toggleBtnMobile = run.getByTestId('playback-toggle')
+  const toggleBtnMobile = run.getByTestId('drill-menu-trigger')
   await expect(toggleBtnMobile).toBeVisible()
-  await expect(toggleBtnMobile).toContainText('回放')
+  await expect(toggleBtnMobile).toContainText('T+0s')
 
   const mobileMetrics = await page.evaluate(() => {
     const bar = document.querySelector('.dx-playback-bar')!.getBoundingClientRect()
@@ -548,8 +554,10 @@ if (shotsDir) {
     const run = page.getByRole('dialog', { name: '运行预览' })
     await expect(run).toBeVisible()
     await expectDrawing(page, '.dx-run-canvas canvas')
-    await run.getByRole('button', { name: '切换暗色主题' }).click()
-    await run.getByTestId('playback-toggle').click()
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
+    await run.getByTestId('drill-menu-trigger').click()
+    await page.getByTestId('playback-toggle').click()
     await run.getByTestId('playback-next-btn').click()
     await expect(run.getByTestId('playback-header-badge')).toHaveText('回放态 · T+3s')
     await run.getByTestId('playback-log-toggle').click()

@@ -249,18 +249,18 @@ test('AC1 & AC2: 澄江 110kV 拓扑仿真默认关闭、QF101 分闸失电停�
   await q100Signal.getByRole('button', { name: '合闸', exact: true }).click()
   await expect.poll(async () => (await parseEnergizedPair(page)).energized).toBe(afterClose100.energized)
 
-  // 5) 点击顶栏「重置开关」一键恢复初始分列态
+  // 5) 点击顶栏「重置开关」一键恢复初始分列态（拓扑仿真保持开启，重置按钮回到禁用态）
   await run.getByTestId('topology-sim-reset').click()
-  await expect(run.getByTestId('topology-sim-reset')).toHaveCount(0)
+  await expect(run.getByTestId('topology-sim-reset')).toBeDisabled()
   await expect.poll(async () => (await parseEnergizedPair(page)).energized).toBe(initialCount.energized)
 
   // 6) 在手操开关后切换澄江顶栏工况（如「进线转供」）：自动清空手操 switchOverrides 并按新工况重算
   const qf101Again = await locateToCanvasCenter(page, run, '江北线进线断路器')
   await page.mouse.click(qf101Again.cx, qf101Again.cy)
-  await expect(run.getByTestId('topology-sim-reset')).toBeVisible()
+  await expect(run.getByTestId('topology-sim-reset')).toBeEnabled()
   const studyRegion = run.getByRole('region', { name: '澄江站工况' })
   await studyRegion.getByRole('button', { name: '进线转供', exact: true }).click()
-  await expect(run.getByTestId('topology-sim-reset')).toHaveCount(0)
+  await expect(run.getByTestId('topology-sim-reset')).toBeDisabled()
   await studyRegion.getByRole('button', { name: '查看重点' }).click()
   await expect(run.locator('[data-point-id="q100-closed"] strong')).toHaveText('合闸')
   expect((await parseEnergizedPair(page)).energized).toBeGreaterThanOrEqual(initialCount.energized)
@@ -621,7 +621,8 @@ test('AC5 & AC7: 1280×800 与 390×844 双视口顶栏零重叠零溢出，宣�
   expect(await computeContrast(page, '[data-testid="topology-sim-reset"]')).toBeGreaterThanOrEqual(4.5)
 
   // 1280×800 深黛玄墨夜间主题对比度与布局
-  await run.getByRole('button', { name: '切换暗色主题' }).click()
+  await run.getByTestId('preview-more-menu').click()
+  await page.getByTestId('more-theme-toggle').click()
   await assertHeaderGeometry(1280)
   await expect.poll(() => computeContrast(page, '[data-testid="topology-sim-toggle"]')).toBeGreaterThanOrEqual(4.5)
   await expect.poll(() => computeContrast(page, '[data-testid="topology-energized-count"]')).toBeGreaterThanOrEqual(4.5)
@@ -645,7 +646,8 @@ test('AC5 & AC7: 1280×800 与 390×844 双视口顶栏零重叠零溢出，宣�
   expect(narrowLabels.resetText).toBe('重置')
   expect(narrowLabels.resetWidth).toBeGreaterThanOrEqual(20)
   await assertZeroHardClipWithoutEllipsis(page, 'wave4-preview-dark@390x844')
-  await run.getByRole('button', { name: '切换亮色主题' }).click()
+  await run.getByTestId('preview-more-menu').click()
+  await page.getByTestId('more-theme-toggle').click()
   await assertHeaderGeometry(390)
   await assertZeroHardClipWithoutEllipsis(page, 'wave4-preview-light@390x844')
 })
@@ -707,7 +709,8 @@ if (shotsDir) {
     const run = page.getByRole('dialog', { name: '运行预览' })
     await expect(run).toBeVisible()
     await expectDrawing(page, '.dx-run-canvas canvas')
-    await run.getByRole('button', { name: '切换暗色主题' }).click()
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
     await run.getByTestId('topology-sim-toggle').click()
 
     await disableBoundsLimitIfActive(run)
@@ -735,7 +738,8 @@ if (shotsDir) {
     })
 
     // 切回亮色宣纸主题并返回编辑，打开东港配电室示例
-    await run.getByRole('button', { name: '切换亮色主题' }).click()
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
     await run.getByRole('button', { name: '视野范围限制' }).click()
     await run.getByRole('button', { name: '返回编辑' }).click()
 

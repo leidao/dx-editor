@@ -24,6 +24,11 @@ function crossDevice() {
 }
 
 async function locateAlarm(page: Page) {
+  const drawerToggle = page.getByTestId('monitor-drawer-toggle')
+  await expect(drawerToggle).toBeVisible()
+  if ((await drawerToggle.getAttribute('aria-pressed')) !== 'true') {
+    await drawerToggle.click()
+  }
   await page.getByRole('button', { name: '1 告警' }).click()
   await page.locator('.dx-incident').getByRole('button', { name: '定位', exact: true }).click()
 }

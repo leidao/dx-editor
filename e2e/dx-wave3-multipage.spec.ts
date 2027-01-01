@@ -697,7 +697,8 @@ if (shotsDir) {
     await page.getByRole('button', { name: '运行预览' }).click()
     const run = page.getByRole('dialog', { name: '运行预览' })
     await expect(run).toBeVisible()
-    await run.getByRole('button', { name: '切换暗色主题' }).click()
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
 
     const boundsBtn = run.getByRole('button', { name: '视野范围限制' })
     const wasLimited = (await boundsBtn.getAttribute('aria-pressed')) === 'true'
@@ -721,7 +722,8 @@ if (shotsDir) {
       animations: 'disabled'
     })
 
-    await run.getByRole('button', { name: '切换亮色主题' }).click()
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
     await run.getByRole('button', { name: '返回编辑' }).click()
 
     // 4. wave3-mobile-390-pages.png（390×844 手机端：多页折叠下拉胶囊 + 底部三浮岛零重叠）

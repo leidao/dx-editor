@@ -189,8 +189,11 @@ test('manual disconnect moves external alarm to stopped collection, preserves ac
     await expect(simOverReadout).toHaveText('175.0 A')
     expect(connections).toBe(0)
 
-    const sourcesTab = preview.getByRole('button', { name: '数据源', exact: true })
-    const liveTab = preview.getByRole('button', { name: '实时数据', exact: true })
+    const sourcesTab = preview.getByRole('button', { name: '数据源状态', exact: true })
+    const openLiveTab = async () => {
+      await preview.getByTestId('drawer-tab-telemetry-alarms').click()
+      await preview.getByRole('button', { name: '实时数据', exact: true }).click()
+    }
     const wsCard = preview.locator('.dx-connection-card', { hasText: 'WS主通道' })
     const consentDialog = page.getByRole('dialog', { name: '连接外部数据源' })
 
@@ -206,7 +209,7 @@ test('manual disconnect moves external alarm to stopped collection, preserves ac
 
     // 1. First authorization & fixed-value over-limit push
     await authorizeAndConnect(1)
-    await liveTab.click()
+    await openLiveTab()
     await expect(wsOverReadout).toHaveText('185.0 A')
     await expect(wsOkReadout).toHaveText('10.40 kV')
     await expect(simOverReadout).toHaveText('175.0 A')
@@ -239,7 +242,7 @@ test('manual disconnect moves external alarm to stopped collection, preserves ac
     await expect(wsCard).toContainText('已断开')
     await expect.poll(() => server.clients.size).toBe(0)
 
-    await liveTab.click()
+    await openLiveTab()
     await expect(wsOverReadout).toContainText('离线')
     await expect(wsOkReadout).toContainText('离线')
     await expect(simOverReadout).toHaveText('175.0 A')
@@ -266,7 +269,8 @@ test('manual disconnect moves external alarm to stopped collection, preserves ac
     await expect(wsStopped.locator('time[aria-label="确认时间"]')).toHaveAttribute('datetime', wsAckTime!)
 
     // 5. Export samples & alarms CSV from the same frozen snapshot and verify by column
-    await preview.getByRole('button', { name: '导出运行记录' }).click()
+    await preview.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-export-records').click()
     const exportDialog = page.getByRole('dialog', { name: '导出运行记录' })
     await expect(exportDialog).toBeVisible()
     const capturedAt = await exportDialog.locator('time').getAttribute('datetime')
@@ -323,7 +327,7 @@ test('manual disconnect moves external alarm to stopped collection, preserves ac
 
     // 6. Re-authorize WS source -> new over-limit alarm must NOT inherit previous acknowledgement
     await authorizeAndConnect(2)
-    await liveTab.click()
+    await openLiveTab()
     await expect(wsOverReadout).toHaveText('185.0 A')
 
     await preview.getByRole('button', { name: '2 告警' }).click()

@@ -33,7 +33,7 @@ const test = base.extend<{ gateway: Gateway }>({
       await expect(page.locator('.dx-project-title')).toContainText(project.name)
       await page.getByRole('button', { name: '运行预览' }).click()
       const preview = page.getByRole('dialog', { name: '运行预览' })
-      await preview.getByRole('button', { name: '在线源 0/1' }).click()
+      await preview.getByTestId('drawer-tab-sources').click()
       await preview.getByRole('button', { name: '连接数据源' }).click()
       const prompt = page.getByRole('dialog', { name: '连接外部数据源' })
       await expect(prompt.getByText(url, { exact: true })).toBeVisible()
@@ -60,15 +60,19 @@ test('empty objects and arrays do not bring a source online or block earlier fre
   const { preview, send } = gateway
   const ts = Date.now() - 1000
   send({}, [])
-  await expect(preview.getByRole('button', { name: '2 告警' })).toBeVisible()
-  expect.soft(await preview.getByRole('button', { name: /在线源/ }).innerText()).toContain('在线源 0/1')
+  await expect(preview.getByTestId('monitor-alarm-badge')).toHaveText('2')
+  expect.soft(await preview.getByTestId('drawer-source-summary').innerText()).toContain('在线源 0/1')
   expect.soft(await preview.getByText(/最后采样/).innerText()).toContain('暂无采样')
+  await preview.getByTestId('drawer-tab-telemetry-alarms').click()
+  await expect(preview.getByRole('button', { name: '2 告警' })).toBeVisible()
   await preview.getByRole('button', { name: '实时数据' }).click()
   await expect(preview.locator('.dx-signal strong.bad')).toHaveCount(2)
 
   send({ value: 12.34, ts }, { value: 12.56, ts })
-  await expect(preview.getByRole('button', { name: '在线源 1/1' })).toBeVisible()
+  await preview.getByTestId('drawer-tab-sources').click()
+  await expect(preview.getByTestId('drawer-source-summary')).toContainText('在线源 1/1')
   await expect(preview.getByText('正常测点 2 / 2')).toBeVisible()
+  await preview.getByTestId('drawer-tab-telemetry-alarms').click()
   await preview.getByRole('button', { name: '2 告警' }).click()
   await expect(preview.getByText('超上限')).toHaveCount(2)
   await expect(preview.locator('[data-point-id="tr1-voltage"]')).toContainText('触发值 12.34 kV')
@@ -79,6 +83,7 @@ test('invalid packets preserve an acknowledged expiry until one fresh reading cl
   const { preview, send } = gateway
   const first = preview.locator('[data-point-id="tr1-voltage"]')
   const second = preview.locator('[data-point-id="tr2-voltage"] strong')
+  await preview.getByTestId('drawer-tab-telemetry-alarms').click()
   await preview.getByRole('button', { name: '实时数据' }).click()
   // Only the first reading approaches its deadline. Wait for the actual expiry in the UI.
   send({ value: 10, ts: Date.now() - staleMs + 2000 }, 10)
@@ -118,6 +123,7 @@ test('invalid packets preserve an acknowledged expiry until one fresh reading cl
 
 test('a long run of bad samples preserves the prior trend and separates the next segment', async ({ gateway }) => {
   const { preview, send } = gateway
+  await preview.getByTestId('drawer-tab-telemetry-alarms').click()
   await preview.getByRole('button', { name: '实时数据' }).click()
   const first = preview.locator('[data-point-id="tr1-voltage"]')
   await first.locator('.dx-signal-row').click()

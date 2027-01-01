@@ -15,7 +15,8 @@ import {
   PartitionOutlined,
   PlusOutlined,
   RightOutlined,
-  SearchOutlined
+  SearchOutlined,
+  UploadOutlined
 } from '@ant-design/icons'
 
 import type { EditorView } from '@/dxEditor'
@@ -667,6 +668,21 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, visible = true, onWidg
                 <span className="dx-library-group-count">{personalSymbols.length}</span>
               </button>
 
+              {personalSymbols.length === 0 && (
+                <button
+                  type="button"
+                  className="dx-custom-header-import"
+                  aria-label="导入图元包"
+                  title="导入自定义图元包 (.json)"
+                  onClick={() => {
+                    editor?.finishTool()
+                    setPackImportOpen(true)
+                  }}
+                >
+                  <UploadOutlined />
+                </button>
+              )}
+
               <button
                 type="button"
                 className="dx-custom-primary-create"
@@ -725,41 +741,18 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, visible = true, onWidg
                     className="dx-custom-empty-guide"
                     data-testid="custom-symbol-empty-guide"
                   >
-                    <p>
-                      还没有自造图元 · 点这里 5 秒从模板新建，或框选画布图形按 <kbd>⌘⌥K</kbd>
-                    </p>
-                    <div className="dx-custom-empty-actions">
-                      <button
-                        type="button"
-                        className="dx-custom-guide-cta"
-                        title="从工业模板快速新建图元"
-                        onClick={() => handlePrimaryCreate(true)}
-                      >
-                        从模板新建
-                      </button>
-                      <button
-                        type="button"
-                        className="dx-custom-mini-btn"
-                        data-testid="load-starter-symbol-pack"
-                        aria-label="加载示例图元包"
-                        title="加载 6 个行业示例自定义图元包"
-                        onClick={handleLoadStarterPack}
-                      >
-                        示例包
-                      </button>
-                      <button
-                        type="button"
-                        className="dx-custom-mini-btn"
-                        aria-label="导入图元包"
-                        title="导入自定义图元包 (.json)"
-                        onClick={() => {
-                          editor?.finishTool()
-                          setPackImportOpen(true)
-                        }}
-                      >
-                        导入包
-                      </button>
-                    </div>
+                    <span className="dx-custom-empty-text">暂无自造图元</span>
+                    <span className="dx-custom-empty-dot" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      className="dx-custom-empty-import-btn"
+                      data-testid="load-starter-symbol-pack"
+                      aria-label="导入示例"
+                      title="加载 6 个行业示例自定义图元包"
+                      onClick={handleLoadStarterPack}
+                    >
+                      导入示例
+                    </button>
                   </div>
                 ) : (
                   <>

@@ -64,7 +64,7 @@ async function choose(page: Page, gateway: Gateway, prior: number) {
   const run = preview(page)
   await expect(run.getByText(gateway.drawing.project.name, { exact: true })).toBeVisible()
   await expect(voltage(page)).toContainText('离线')
-  await run.getByRole('button', { name: '数据源', exact: true }).click()
+  await run.getByRole('button', { name: '数据源状态', exact: true }).click()
   await expect(run.getByText('未连接', { exact: true })).toBeVisible()
   await expect(run.getByText(gateway.url, { exact: true })).toBeVisible()
   gateway.check(prior, 0)
@@ -108,12 +108,14 @@ test('viewer ignores project URLs, requires consent per run and cancels pending 
   gateway.check(0, 0)
 
   const client = await connect(page, gateway, 0)
+  await preview(page).getByTestId('drawer-tab-telemetry-alarms').click()
   await preview(page).getByRole('button', { name: '实时数据' }).click()
   for (const value of [10.21, 10.78]) {
     client.send(JSON.stringify({ tr1: { voltage: value } }))
     await expect(voltage(page)).toHaveText(value + ' kV')
   }
-  await expect(preview(page).getByRole('button', { name: '在线源 1/1' })).toBeVisible()
+  await preview(page).getByTestId('drawer-tab-sources').click()
+  await expect(preview(page).getByTestId('drawer-source-summary')).toContainText('在线源 1/1')
   await Promise.all([
     once(client, 'close'),
     preview(page).getByRole('button', { name: '返回选图' }).click()

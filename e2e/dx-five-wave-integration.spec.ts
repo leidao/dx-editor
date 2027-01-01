@@ -347,7 +347,8 @@ test('五波全链路串联：Wave 5 文本 DSL 出图(核验 0 error / 0 warnin
   const initPair = await parseEnergizedPair(page)
   expect(initPair).toEqual({ energized: 28, total: 29 })
 
-  await run.getByTestId('playback-toggle').click()
+  await run.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('playback-toggle').click()
   const pbBar = run.getByTestId('playback-bar')
   await expect(pbBar).toBeVisible()
 
@@ -401,10 +402,10 @@ test('五波全链路串联：Wave 5 文本 DSL 出图(核验 0 error / 0 warnin
   await expect(pageNav).toContainText('1#动力终端子画面')
   await expect(run.getByTestId('playback-bar')).toHaveCount(0)
   await expect(run.getByTestId('playback-header-badge')).toHaveCount(0)
-  await expect(run.getByTestId('playback-toggle')).toHaveAttribute('aria-pressed', 'false')
-  // 进入回放前已开启拓扑仿真，切页退出回放后还原该进入前状态且 0 手操残留覆盖
+  await expect(run.getByTestId('drill-menu-trigger')).not.toHaveClass(/is-active/)
+  // 进入回放前已开启拓扑仿真，切页退出回放后还原该进入前状态且 0 手操残留覆盖（重置开关回到禁用态）
   await expect(run.getByTestId('topology-sim-toggle')).toHaveAttribute('aria-pressed', 'true')
-  await expect(run.getByTestId('topology-sim-reset')).toHaveCount(0)
+  await expect(run.getByTestId('topology-sim-reset')).toBeDisabled()
   await expect(run.locator('.dx-run-footer')).toContainText('0 项手动模拟')
 
   // 场景 B：返回第 1 页开启「● 录制」并在未停止录制时直接通过左上页面下拉切页，验证无悬挂录制态
@@ -412,7 +413,8 @@ test('五波全链路串联：Wave 5 文本 DSL 出图(核验 0 error / 0 warnin
   await expect(pageNav).toContainText('主画面')
   await expect(parseEnergizedPair(page)).resolves.toEqual(initPair)
 
-  await run.getByTestId('playback-toggle').click()
+  await run.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('playback-toggle').click()
   await run.getByTestId('playback-record-btn').click()
   await expect(run.getByTestId('playback-record-btn')).toHaveAttribute('aria-pressed', 'true')
   const qf101Again = await locateToCanvasCenter(page, run, 'QF101 1#进线')
@@ -420,7 +422,7 @@ test('五波全链路串联：Wave 5 文本 DSL 出图(核验 0 error / 0 warnin
   await pageNav.getByRole('button', { name: '切换运行页面' }).click()
   await pageNav.getByRole('option', { name: /1#动力终端子画面/ }).click()
   await expect(run.getByTestId('playback-bar')).toHaveCount(0)
-  await expect(run.getByTestId('playback-toggle')).toHaveAttribute('aria-pressed', 'false')
+  await expect(run.getByTestId('drill-menu-trigger')).not.toHaveClass(/is-active/)
   await expect(run.locator('.dx-run-footer')).toContainText('0 项手动模拟')
 
   // 退出预览验证原文档 100% 零污染
@@ -469,16 +471,12 @@ test('东港多页预览与 ?mode=viewer 跨页回放零串染 + 面包屑/拓�
       pushIfVisible('title', header.querySelector('.dx-run-title'))
       pushIfVisible('modeBar', header.querySelector('.dx-run-mode-bar'))
       pushIfVisible('simToggle', header.querySelector('[data-testid="topology-sim-toggle"]'))
+      pushIfVisible('fivePrev', header.querySelector('[data-testid="five-prevention-toggle"]'))
       pushIfVisible('simReset', header.querySelector('[data-testid="topology-sim-reset"]'))
-      pushIfVisible('playbackToggle', header.querySelector('[data-testid="playback-toggle"]'))
-      pushIfVisible('playbackBadge', header.querySelector('[data-testid="playback-header-badge"]'))
+      pushIfVisible('drillTrigger', header.querySelector('[data-testid="drill-menu-trigger"]'))
       pushIfVisible('search', header.querySelector('.dx-run-search'))
-      pushIfVisible('sourceMode', header.querySelector('.dx-run-mode'))
-      pushIfVisible('alarms', header.querySelector('.dx-run-alarms-btn'))
-      pushIfVisible('recordExport', header.querySelector('.dx-export-records'))
-      pushIfVisible('themeToggle', header.querySelector('.dx-run-theme-toggle'))
-      pushIfVisible('github', header.querySelector('a.dx-run-github'))
-      pushIfVisible('clock', header.querySelector('time'))
+      pushIfVisible('monitorBtn', header.querySelector('[data-testid="monitor-drawer-toggle"]'))
+      pushIfVisible('moreMenu', header.querySelector('[data-testid="preview-more-menu"]'))
 
       return {
         vw: window.innerWidth,
@@ -574,7 +572,7 @@ test('东港多页预览与 ?mode=viewer 跨页回放零串染 + 面包屑/拓�
     expect(await computeContrast(page, '[data-testid="topology-sim-toggle"]')).toBeGreaterThanOrEqual(
       4.5
     )
-    expect(await computeContrast(page, '[data-testid="playback-toggle"]')).toBeGreaterThanOrEqual(
+    expect(await computeContrast(page, '[data-testid="drill-menu-trigger"]')).toBeGreaterThanOrEqual(
       4.5
     )
     if (report.pageNav) {
@@ -598,7 +596,8 @@ test('东港多页预览与 ?mode=viewer 跨页回放零串染 + 面包屑/拓�
   await expect(viewerRun).toBeVisible()
   await expectDrawing(page, '.dx-run-canvas canvas')
 
-  await viewerRun.getByTestId('playback-toggle').click()
+  await viewerRun.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('playback-toggle').click()
   await viewerRun.getByTestId('playback-next-btn').click()
   await expect(viewerRun.getByTestId('playback-header-badge')).toHaveText('回放态 · T+3s')
   await expect(viewerRun.locator('[data-point-id="qf101-closed"] strong')).toHaveText('分闸')
@@ -649,17 +648,20 @@ test('东港多页预览与 ?mode=viewer 跨页回放零串染 + 面包屑/拓�
       await expect(run.locator('.dx-live')).toHaveCount(0)
     }
     await assertAllConcurrentHudClean(vp.width, vp.height, `modeA-light@${vp.width}x${vp.height}`)
-    await run.getByRole('button', { name: '切换暗色主题' }).click()
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
     await page.waitForTimeout(80)
     await assertAllConcurrentHudClean(vp.width, vp.height, `modeA-dark@${vp.width}x${vp.height}`)
-    await run.getByRole('button', { name: '切换亮色主题' }).click()
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
     await page.waitForTimeout(80)
   }
 
   // 再测并发态 B：面包屑 + 拓扑仿真 + 回放态徽标 + 底部回放条 + 展开事件日志抽屉 + 缩放控制条全并发
   await page.setViewportSize({ width: 1440, height: 900 })
   await run.getByTestId('topology-sim-reset').click()
-  await run.getByTestId('playback-toggle').click()
+  await run.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('playback-toggle').click()
   await run.getByTestId('playback-next-btn').click()
   await run.getByTestId('playback-log-toggle').click()
   await expect(run.getByTestId('playback-log-drawer')).toBeVisible()
@@ -682,10 +684,12 @@ test('东港多页预览与 ?mode=viewer 跨页回放零串染 + 面包屑/拓�
     }
     await expect(run.getByTestId('playback-log-drawer')).toBeVisible()
     await assertAllConcurrentHudClean(vp.width, vp.height, `modeB-light@${vp.width}x${vp.height}`)
-    await run.getByRole('button', { name: '切换暗色主题' }).click()
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
     await page.waitForTimeout(80)
     await assertAllConcurrentHudClean(vp.width, vp.height, `modeB-dark@${vp.width}x${vp.height}`)
-    await run.getByRole('button', { name: '切换亮色主题' }).click()
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
     await page.waitForTimeout(80)
   }
 

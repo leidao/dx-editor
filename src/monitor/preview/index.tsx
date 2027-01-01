@@ -7,10 +7,10 @@ import {
 import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, DownOutlined, ExclamationCircleFilled, ExpandOutlined, FileDoneOutlined, GithubOutlined, LockOutlined,
-  MinusOutlined, PauseOutlined, PlusOutlined, ReloadOutlined, RightOutlined, LeftOutlined, SafetyCertificateOutlined, SearchOutlined, StarFilled, UnlockOutlined, WarningFilled
+  ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, DeploymentUnitOutlined, DownOutlined, DownloadOutlined, EllipsisOutlined, ExclamationCircleFilled, ExpandOutlined, FileDoneOutlined, FullscreenExitOutlined, FullscreenOutlined, GithubOutlined, HistoryOutlined, LockOutlined,
+  MinusOutlined, PauseOutlined, PlusOutlined, ReloadOutlined, RightOutlined, LeftOutlined, SafetyCertificateOutlined, SearchOutlined, SlidersOutlined, StarFilled, UnlockOutlined, WarningFilled
 } from '@ant-design/icons'
-import { App as AntApp, Select } from 'antd'
+import { App as AntApp, Button, ConfigProvider, Dropdown, Modal, Select, Switch, type MenuProps } from 'antd'
 import { usePanel } from '@/usePanel'
 import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
 import {
@@ -71,7 +71,8 @@ import GridOverlay from './GridOverlay'
 import Telemetry from './Telemetry'
 import { readingLabel } from './readout'
 import { Alarms, Sources, type InterlockLogEntry } from './Events'
-import RecordExport from './RecordExport'
+import RecordExportModal, { captureRuntimeRecord } from './RecordExport'
+import type { Recording } from '../recordCsv'
 import TagSearchDialog from '../TagSearchDialog'
 import { buildDeviceTagIndex, buildDrawingDeviceTagIndex, type DeviceTagEntry } from '../tagSearch'
 import './preview.scss'
@@ -159,54 +160,19 @@ function resolveDrilldownPath(
 function Clock() {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    let interval: number | undefined
-    const stopTimer = () => {
-      if (interval !== undefined) {
-        window.clearInterval(interval)
-        interval = undefined
-      }
-    }
-    const startTimer = () => {
-      if (interval === undefined) {
-        setNow(Date.now())
-        interval = window.setInterval(() => setNow(Date.now()), 1000)
-      }
-    }
-    const mql = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(min-width: 850px)')
-      : null
-    if (mql) {
-      const onMediaChange = (e: MediaQueryListEvent | MediaQueryList) => {
-        if (e.matches) startTimer()
-        else stopTimer()
-      }
-      onMediaChange(mql)
-      if (typeof mql.addEventListener === 'function') {
-        mql.addEventListener('change', onMediaChange)
-        return () => {
-          mql.removeEventListener('change', onMediaChange)
-          stopTimer()
-        }
-      }
-    }
-    const syncFallback = () => {
-      if (typeof window !== 'undefined' && window.innerWidth < 850) stopTimer()
-      else startTimer()
-    }
-    syncFallback()
-    window.addEventListener('resize', syncFallback)
-    return () => {
-      window.removeEventListener('resize', syncFallback)
-      stopTimer()
-    }
+    const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(interval)
   }, [])
-  return <time>{new Date(now).toLocaleTimeString('zh-CN', { hour12: false })}</time>
+  return (
+    <time className="dx-run-footer-clock" data-testid="status-bar-clock">
+      {new Date(now).toLocaleTimeString('zh-CN', { hour12: false })}
+    </time>
+  )
 }
 
 type Tab = 'values' | 'alarms' | 'sources'
-const tabs = { values: '实时数据', alarms: '告警', sources: '数据源' }
 
-type PreviewProps = { drawing: Drawing, onExit: () => void, exitLabel?: string, routing?: PartialRoutingConfig }
+type PreviewProps = { drawing: Drawing, onExit?: () => void, exitLabel?: string, routing?: PartialRoutingConfig }
 
 export default function Preview({ drawing, onExit, exitLabel = '返回编辑', routing }: PreviewProps) {
   const { project } = drawing
@@ -1210,6 +1176,17 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   }, [])
   const followingStudy = useRef(false)
   const [tab, setTab] = useState<Tab>('values')
+  const lastTelemetrySubTabRef = useRef<'values' | 'alarms'>('values')
+  const moreMenuBtnRef = useRef<HTMLButtonElement>(null)
+  const [recordSnapshot, setRecordSnapshot] = useState<Recording | undefined>()
+  const recordSnapshotRef = useRef<Recording | undefined>()
+  recordSnapshotRef.current = recordSnapshot
+  const [displaySettingsOpen, setDisplaySettingsOpen] = useState(false)
+  const displaySettingsOpenRef = useRef(false)
+  displaySettingsOpenRef.current = displaySettingsOpen
+  const [isFullscreen, setIsFullscreen] = useState(
+    () => typeof document !== 'undefined' && Boolean(document.fullscreenElement)
+  )
   const [selection, setSelection] = useState<PreviewSelection>({ entityId: '' })
   const [location, setLocation] = useState<MapLocation>()
   const labels = useMemo(() => sourceLabels(project.sources), [project.sources])
@@ -1290,10 +1267,56 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const simCount = project.sources.filter(source => source.kind === 'sim').length
   const online = Object.values(live.sources).filter(state => state.state === 'online').length
   const show = useCallback((next: Tab, expandSheet = false) => {
+    if (next === 'values' || next === 'alarms') {
+      lastTelemetrySubTabRef.current = next
+    }
     setTab(next)
     if (expandSheet) setMobileSheetExpanded(true)
     setSide(true)
   }, [setSide])
+
+  const openRecordExportModal = useCallback(() => {
+    const snap = captureRuntimeRecord(runtime)
+    recordSnapshotRef.current = snap
+    setRecordSnapshot(snap)
+  }, [runtime])
+
+  const closeRecordExportModal = useCallback(() => {
+    recordSnapshotRef.current = undefined
+    setRecordSnapshot(undefined)
+    moreMenuBtnRef.current?.focus()
+    requestAnimationFrame(() => {
+      moreMenuBtnRef.current?.focus()
+    })
+  }, [])
+
+  const closeDisplaySettingsModal = useCallback(() => {
+    displaySettingsOpenRef.current = false
+    setDisplaySettingsOpen(false)
+    moreMenuBtnRef.current?.focus()
+    requestAnimationFrame(() => {
+      moreMenuBtnRef.current?.focus()
+    })
+  }, [])
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', syncFs)
+    return () => document.removeEventListener('fullscreenchange', syncFs)
+  }, [])
+
+  const handleToggleFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return
+    const action = document.fullscreenElement
+      ? document.exitFullscreen?.()
+      : document.documentElement.requestFullscreen?.()
+    if (action && typeof action.catch === 'function') {
+      action.catch(() => {
+        message.info({ key: 'dx-fullscreen', content: '当前浏览器环境不支持全屏切换' })
+      })
+    }
+  }, [message])
 
   const select = useCallback((item: PreviewSelection) => {
     setBatchFocus(null)
@@ -1774,6 +1797,18 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         return
       }
       if (event.key === 'Escape') {
+        if (recordSnapshotRef.current) {
+          event.preventDefault()
+          event.stopPropagation()
+          closeRecordExportModal()
+          return
+        }
+        if (displaySettingsOpenRef.current) {
+          event.preventDefault()
+          event.stopPropagation()
+          closeDisplaySettingsModal()
+          return
+        }
         if (switchPopover) {
           event.preventDefault()
           event.stopPropagation()
@@ -1798,14 +1833,14 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           clear()
           return
         }
-        onExit()
+        onExit?.()
       }
     }
     // A cached page may resume without mounting a new component. End the
     // authorization now, before the browser can freeze its timers or sockets.
     const leave = () => {
       runtime.stop()
-      onExit()
+      onExit?.()
     }
     window.addEventListener('keydown', onKey)
     window.addEventListener('pagehide', leave)
@@ -1813,7 +1848,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('pagehide', leave)
     }
-  }, [onExit, runtime, searchOpen, pageMenuOpen, switchPopover, multiPage, navStack.length, handleNavigateBack, gridMap, batchFocus, selection.entityId, clear])
+  }, [onExit, runtime, searchOpen, pageMenuOpen, switchPopover, multiPage, navStack.length, handleNavigateBack, gridMap, batchFocus, selection.entityId, clear, closeRecordExportModal, closeDisplaySettingsModal])
 
   const mapBackground = gridMap
     ? gridDimension === '25d'
@@ -1882,24 +1917,192 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const panel = { project, live, runtime, locate, labels }
   const playbackActive = topologySimSupported && playbackOpen
   const ticketActive = topologySimSupported && ticketOpen
+  const supports25D = study || heatStation || gridMap
+
+  const handleToggle25DView = useCallback(() => {
+    if (study) {
+      const next = cjDimension === '25d' ? '2d' : '25d'
+      setCjDimension(next)
+      if (next === '25d') runtime.prewarmHistory(28, 1000)
+    } else if (heatStation) {
+      handleHeatDimensionChange(heatDimension === '25d' ? '2d' : '25d')
+    } else if (gridMap) {
+      handleGridDimensionChange(gridDimension === '25d' ? '2d' : '25d')
+    }
+  }, [
+    study,
+    cjDimension,
+    runtime,
+    heatStation,
+    heatDimension,
+    handleHeatDimensionChange,
+    gridMap,
+    gridDimension,
+    handleGridDimensionChange
+  ])
+
+  const drillMenuItems = useMemo<MenuProps['items']>(
+    () => [
+      {
+        key: 'playback',
+        onClick: () => handleTogglePlayback(),
+        label: (
+          <span
+            className={`dx-drill-menu-option${playbackActive ? ' is-active' : ''}`}
+            data-testid="playback-toggle"
+            aria-pressed={playbackActive}
+          >
+            <span className="dx-drill-menu-option__main">
+              <HistoryOutlined aria-hidden />
+              <span>故障回放</span>
+            </span>
+            <span className="dx-drill-menu-option__state">
+              {playbackActive ? '运行中 · 点击退出' : '时间轴与录制'}
+            </span>
+          </span>
+        )
+      },
+      {
+        key: 'ticket',
+        onClick: () => handleToggleTicket(),
+        label: (
+          <span
+            className={`dx-drill-menu-option${ticketActive ? ' is-active' : ''}`}
+            data-testid="switching-ticket-toggle"
+            aria-pressed={ticketActive}
+          >
+            <span className="dx-drill-menu-option__main">
+              <FileDoneOutlined aria-hidden />
+              <span>操作票</span>
+            </span>
+            <span className="dx-drill-menu-option__state">
+              {ticketActive ? '演练中 · 点击退出' : '五防步序演练'}
+            </span>
+          </span>
+        )
+      }
+    ],
+    [handleTogglePlayback, playbackActive, handleToggleTicket, ticketActive]
+  )
+
+  const moreMenuItems = useMemo<MenuProps['items']>(() => {
+    const items: NonNullable<MenuProps['items']> = [
+      {
+        key: 'theme',
+        icon:
+          theme === 'light' ? (
+            <svg className="dx-more-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          ) : (
+            <svg className="dx-more-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+          ),
+        onClick: () => toggleWorkbenchTheme(),
+        label: (
+          <span data-testid="more-theme-toggle">
+            {theme === 'light' ? '切换暗色主题' : '切换亮色主题'}
+          </span>
+        )
+      },
+      {
+        key: 'export-records',
+        icon: <DownloadOutlined aria-hidden />,
+        onClick: () => openRecordExportModal(),
+        label: <span data-testid="more-export-records">导出运行记录</span>
+      },
+      {
+        key: 'display-settings',
+        icon: <SlidersOutlined aria-hidden />,
+        onClick: () => {
+          displaySettingsOpenRef.current = true
+          setDisplaySettingsOpen(true)
+        },
+        label: <span data-testid="more-display-settings">显示设置</span>
+      },
+      {
+        key: 'fullscreen',
+        icon: isFullscreen ? <FullscreenExitOutlined aria-hidden /> : <FullscreenOutlined aria-hidden />,
+        onClick: () => handleToggleFullscreen(),
+        label: <span data-testid="more-fullscreen">{isFullscreen ? '退出全屏' : '全屏'}</span>
+      }
+    ]
+
+    if (supports25D) {
+      items.push({
+        key: 'view-25d',
+        icon: <DeploymentUnitOutlined aria-hidden />,
+        onClick: () => handleToggle25DView(),
+        label: (
+          <span data-testid="more-toggle-25d">
+            {is25DPreview ? '切回 2D 视图' : '2.5D 视图'}
+          </span>
+        )
+      })
+    }
+
+    items.push(
+      { type: 'divider' },
+      {
+        key: 'github',
+        icon: <GithubOutlined aria-hidden />,
+        label: (
+          <a
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="前往 GitHub 仓库点 Star"
+            data-testid="more-github-link"
+            className="dx-more-github-link"
+            onClick={event => event.stopPropagation()}
+          >
+            <span>GitHub 源码仓库</span>
+            <span className="dx-more-github-star">
+              <StarFilled aria-hidden /> Star
+            </span>
+          </a>
+        )
+      }
+    )
+
+    return items
+  }, [
+    theme,
+    openRecordExportModal,
+    isFullscreen,
+    handleToggleFullscreen,
+    supports25D,
+    is25DPreview,
+    handleToggle25DView
+  ])
+
+  const playbackTimeText = `T+${
+    Number.isInteger(Math.round(playbackSec * 10) / 10)
+      ? Math.round(playbackSec)
+      : playbackSec.toFixed(1)
+  }s`
+  const sourceSummaryLabel =
+    simCount && project.sources.length === simCount
+      ? '本地模拟'
+      : `在线源 ${online}/${project.sources.length}`
+
   return <div className="dx-run" role="dialog" aria-modal="true" aria-label="运行预览">
     <header className={`dx-run-header${playbackActive ? ' is-playback-open' : ''}${ticketActive ? ' is-ticket-open' : ''}`}>
       <div className="dx-run-header-left">
         <span className="dx-run-seal" aria-hidden="true">
           <img src={import.meta.env.BASE_URL + 'dx.svg'} alt="" />
         </span>
-        <button type="button" className="dx-run-back" autoFocus aria-label={exitLabel} title={exitLabel} onClick={onExit}>
-          <ArrowLeftOutlined /><span>{exitLabel}</span>
-        </button>
-        <span className="dx-run-sep" aria-hidden="true" />
+        {onExit && exitLabel && (
+          <>
+            <button type="button" className="dx-run-back" autoFocus aria-label={exitLabel} title={exitLabel} onClick={onExit}>
+              <ArrowLeftOutlined /><span>{exitLabel}</span>
+            </button>
+            <span className="dx-run-sep" aria-hidden="true" />
+          </>
+        )}
         <div className="dx-run-title" title={project.name}>{project.name}</div>
-      </div>
-
-      <div className="dx-run-mode-bar" aria-hidden="true">
-        <span className="dx-run-mode-step" onClick={onExit}>
-          {exitLabel === '返回选图' ? '选图台' : '编辑'}
-        </span>
-        <span className="dx-run-readonly">监控 · 只读</span>
       </div>
 
       <div className="dx-run-header-end">
@@ -1962,125 +2165,128 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             </span>
           </button>
         )}
-        {topologySimActive && hasManualSwitchOps && !playbackActive && (
+        {topologySimActive && !playbackActive && (
           <button
             type="button"
             className="dx-topo-reset-btn"
             data-testid="topology-sim-reset"
             aria-label="重置开关"
-            title="手操仿真中·不改原图（点击一键重置全部手操开关）"
+            disabled={!hasManualSwitchOps && !ticketActive}
+            title={
+              hasManualSwitchOps || ticketActive
+                ? '手操仿真中·不改原图（点击一键重置全部手操开关）'
+                : '尚未执行手动开关操作'
+            }
             onClick={handleResetTopologySwitches}
           >
             <ReloadOutlined aria-hidden />
-            <span className="dx-topo-reset-hint">手操仿真中·</span>
+            {hasManualSwitchOps && <span className="dx-topo-reset-hint">手操仿真中·</span>}
             <span className="dx-topo-reset-label">
               重置<span className="dx-topo-label-tail">开关</span>
             </span>
           </button>
         )}
         {topologySimSupported && (
-          <button
-            type="button"
-            className={`dx-playback-toggle-btn${playbackActive ? ' is-active' : ''}`}
-            data-testid="playback-toggle"
-            aria-pressed={playbackActive}
-            aria-label="回放"
-            title={
-              playbackActive
-                ? '退出故障时间轴回放并还原进入前运行状态'
-                : '开启历史故障时间轴回放与手操开关录制'
-            }
-            onClick={handleTogglePlayback}
+          <Dropdown
+            menu={{ items: drillMenuItems }}
+            trigger={['click']}
+            placement="bottomRight"
+            overlayClassName="dx-preview-dropdown"
           >
-            <svg className="dx-run-svg-ico dx-playback-ico" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <polyline points="12 7 12 12 15.5 14" />
-            </svg>
-            <span className="dx-playback-toggle-label">回放</span>
-          </button>
-        )}
-        {topologySimSupported && (
-          <button
-            type="button"
-            className={`dx-ticket-toggle-btn${ticketActive ? ' is-active' : ''}`}
-            data-testid="switching-ticket-toggle"
-            aria-pressed={ticketActive}
-            aria-label="操作票"
-            title={
-              ticketActive
-                ? '退出倒闸操作票演练并还原进入前运行状态'
-                : '打开交互式倒闸操作票演练（自动开启拓扑仿真与五防闭锁）'
-            }
-            onClick={handleToggleTicket}
-          >
-            <FileDoneOutlined className="dx-ticket-ico" aria-hidden />
-            <span className="dx-ticket-toggle-label">操作票</span>
-          </button>
-        )}
-        {playbackActive && (
-          <span
-            className="dx-playback-header-badge"
-            data-testid="playback-header-badge"
-            role="status"
-            title={`历史故障时间轴回放中 · 当前时刻 T+${playbackSec.toFixed(1)}s`}
-          >
-            <span className="dx-pb-badge-prefix">回放态 · </span>T+{Number.isInteger(Math.round(playbackSec * 10) / 10) ? Math.round(playbackSec) : playbackSec.toFixed(1)}s
-          </span>
+            <button
+              type="button"
+              className={`dx-drill-menu-btn${playbackActive || ticketActive ? ' is-active' : ''}`}
+              data-testid="drill-menu-trigger"
+              aria-label="演练"
+              title={
+                playbackActive
+                  ? `当前演练：故障回放（${playbackTimeText}）`
+                  : ticketActive
+                    ? '当前演练：倒闸操作票'
+                    : '演练菜单（故障回放 / 操作票）'
+              }
+            >
+              <span className="dx-drill-btn-text">
+                {playbackActive ? (
+                  <>
+                    <span className="dx-drill-prefix">演练</span>
+                    <span
+                      className="dx-playback-header-badge"
+                      data-testid="playback-header-badge"
+                      role="status"
+                    >
+                      <span className="dx-pb-badge-prefix">回放态 · </span>
+                      {playbackTimeText}
+                    </span>
+                  </>
+                ) : ticketActive ? (
+                  <>
+                    <span className="dx-drill-prefix">演练</span>
+                    <span className="dx-drill-active-badge" data-testid="drill-ticket-badge">
+                      操作票
+                    </span>
+                  </>
+                ) : (
+                  <span>演练</span>
+                )}
+              </span>
+              <DownOutlined className="dx-drill-caret" aria-hidden />
+            </button>
+          </Dropdown>
         )}
         <button
           type="button"
           className="dx-run-search"
+          data-testid="preview-search-btn"
           aria-label="设备与测点检索"
           title="设备与测点检索 (Ctrl/⌘+K)"
           onClick={() => setSearchOpen(true)}
         >
           <SearchOutlined /><span>检索</span>
         </button>
-        <button type="button" onClick={() => show('sources', true)} className="dx-run-mode">
-          <i className={online > 0 ? 'active' : ''} />{simCount && project.sources.length === simCount ? '本地模拟' : `在线源 ${online}/${project.sources.length}`}
-        </button>
         <button
           type="button"
-          aria-label={`${alarms.length} 告警`}
-          title={`${alarms.length} 告警`}
-          onClick={() => show('alarms', true)}
-          className={`dx-run-alarms-btn${alarms.length ? ' has-alarms' : ''}`}
+          data-testid="monitor-drawer-toggle"
+          aria-label="监控抽屉"
+          aria-pressed={side}
+          title={
+            alarms.length > 0
+              ? `监控抽屉（${alarms.length} 条活动告警）`
+              : '监控抽屉（实时测点与告警 / 数据源状态）'
+          }
+          onClick={() => {
+            if (!side) setMobileSheetExpanded(true)
+            setSide(!side)
+          }}
+          className={`dx-run-monitor-btn${side ? ' is-active' : ''}${alarms.length ? ' has-alarms' : ''}`}
         >
-          <BellOutlined />{alarms.length}<span className="dx-run-alarm-tail"> 告警</span>
-        </button>
-        <RecordExport project={project} runtime={runtime} />
-        <button
-          type="button"
-          className="dx-run-theme-toggle"
-          aria-label={theme === 'light' ? '切换暗色主题' : '切换亮色主题'}
-          title={theme === 'light' ? '切换至深黛玄墨夜间主题' : '切换至宣纸青绿白日主题'}
-          onClick={() => toggleWorkbenchTheme()}
-        >
-          {theme === 'light' ? (
-            <svg className="dx-run-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
-          ) : (
-            <svg className="dx-run-svg-ico" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-            </svg>
+          <BellOutlined aria-hidden />
+          <span className="dx-monitor-btn-label">
+            监控<span className="dx-topo-label-tail">抽屉</span>
+          </span>
+          {alarms.length > 0 && (
+            <em className="dx-run-alarm-dot" data-testid="monitor-alarm-badge">
+              {alarms.length}
+            </em>
           )}
-          <span className="dx-run-theme-label">{theme === 'light' ? '宣纸' : '玄墨'}</span>
         </button>
-        <a
-          className="dx-run-github"
-          href={GITHUB_REPO_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="前往 GitHub 仓库点 Star"
-          title="前往 GitHub 查看源码并点 Star"
+        <Dropdown
+          menu={{ items: moreMenuItems }}
+          trigger={['click']}
+          placement="bottomRight"
+          overlayClassName="dx-preview-dropdown"
         >
-          <GithubOutlined aria-hidden />
-          <StarFilled className="dx-star-icon" aria-hidden />
-          <span>Star</span>
-        </a>
-        <Clock />
+          <button
+            ref={moreMenuBtnRef}
+            type="button"
+            className="dx-run-more-btn"
+            data-testid="preview-more-menu"
+            aria-label="更多操作"
+            title="更多操作（主题切换、导出记录、显示设置、全屏）"
+          >
+            <EllipsisOutlined aria-hidden />
+          </button>
+        </Dropdown>
       </div>
     </header>
     <main className="dx-run-main">
@@ -2564,16 +2770,30 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         </button>
       </div>
       {side && <aside className={`dx-live ${mobileSheetExpanded ? 'is-sheet-expanded' : 'is-sheet-peek'}`}>
-        <nav>{(Object.keys(tabs) as Tab[]).map(id => <button key={id}
-          aria-pressed={id === tab} onClick={() => show(id, true)}>
-          {tabs[id]}
-          {id === 'alarms' && alarms.length > 0 && <em>{alarms.length}</em>}
-          {id === 'alarms' && alarms.length === 0 && interlockLogs.length > 0 && (
-            <span className="dx-live-interlock-badge" data-testid="interlock-log-badge">
-              {interlockLogs.length}
-            </span>
-          )}
-        </button>)}
+        <nav aria-label="监控抽屉分页">
+          <button
+            type="button"
+            data-testid="drawer-tab-telemetry-alarms"
+            aria-pressed={tab !== 'sources'}
+            onClick={() => show(lastTelemetrySubTabRef.current, true)}
+          >
+            实时测点与告警
+            {alarms.length > 0 && <em>{alarms.length}</em>}
+            {alarms.length === 0 && interlockLogs.length > 0 && (
+              <span className="dx-live-interlock-badge" data-testid="interlock-log-badge">
+                {interlockLogs.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            data-testid="drawer-tab-sources"
+            aria-pressed={tab === 'sources'}
+            onClick={() => show('sources', true)}
+          >
+            <i className={online > 0 ? 'active' : ''} aria-hidden="true" />
+            数据源状态
+          </button>
           <button
             type="button"
             className="dx-sheet-expand-btn"
@@ -2586,6 +2806,30 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           </button>
           <button className="dx-close-panel" aria-label="关闭面板" title="关闭面板" onClick={() => setSide(false)}><RightOutlined aria-hidden /></button>
         </nav>
+        {tab !== 'sources' && (
+          <div className="dx-live-subtabs" role="group" aria-label="测点与告警切换">
+            <button
+              type="button"
+              data-testid="drawer-subtab-values"
+              aria-pressed={tab === 'values'}
+              onClick={() => show('values', true)}
+            >
+              实时数据
+            </button>
+            <button
+              type="button"
+              data-testid="drawer-subtab-alarms"
+              aria-label={`${alarms.length} 告警`}
+              aria-pressed={tab === 'alarms'}
+              onClick={() => show('alarms', true)}
+            >
+              <span>{alarms.length} 告警</span>
+              {alarms.length === 0 && interlockLogs.length > 0 && (
+                <span className="dx-live-interlock-badge">{interlockLogs.length}</span>
+              )}
+            </button>
+          </div>
+        )}
         {tab === 'values' && (
           <Telemetry
             {...panel}
@@ -2609,15 +2853,80 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             onClearInterlockLogs={() => setInterlockLogs([])}
           />
         )}
-        {tab === 'sources' && <Sources {...panel} />}
+        {tab === 'sources' && (
+          <>
+            <div className="dx-live-source-summary" data-testid="drawer-source-summary">
+              <i className={online > 0 ? 'active' : ''} aria-hidden="true" />
+              <span>{sourceSummaryLabel}</span>
+            </div>
+            <Sources {...panel} />
+          </>
+        )}
       </aside>}
     </main>
     <footer className="dx-run-footer">
       <span><i className={good === project.points.length && good ? 'active' : ''}/> 质量正常测点 {good} / {project.points.length}</span>
       <span>{Object.keys(live.overrides).length} 项手动模拟</span>
-      <span><BorderOutlined /> {objectCount} 个图形</span>
-      <span>{gridMap ? '单击任意燃机、厂站或线路聚焦一度拓扑，点空白或按 Esc 恢复全景' : '单击设备查看实时数据，拖动画布平移'}</span>
+      <span className="dx-run-footer-objects"><BorderOutlined /> {objectCount} 个图形</span>
+      <span className="dx-run-footer-hint">{gridMap ? '单击任意燃机、厂站或线路聚焦一度拓扑，点空白或按 Esc 恢复全景' : '单击设备查看实时数据，拖动画布平移'}</span>
+      <Clock />
     </footer>
+    <RecordExportModal
+      project={project}
+      record={recordSnapshot}
+      onRefresh={openRecordExportModal}
+      onClose={closeRecordExportModal}
+    />
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <Modal
+        title="显示设置"
+        open={displaySettingsOpen}
+        onCancel={closeDisplaySettingsModal}
+        centered
+        width={420}
+        className="dx-preview-settings-modal"
+        footer={<Button onClick={closeDisplaySettingsModal}>完成</Button>}
+      >
+        <div className="dx-preview-settings-list" data-testid="preview-display-settings-panel">
+          <div className="dx-preview-settings-row">
+            <div>
+              <strong>视野范围限制</strong>
+              <p>限制最大与最小缩放比例，避免画面拖出视口丢失。</p>
+            </div>
+            <Switch
+              checked={boundsLimited}
+              aria-label="弹窗视野范围限制"
+              onChange={() => handleToggleBoundsLimit()}
+            />
+          </div>
+          <div className="dx-preview-settings-row">
+            <div>
+              <strong>运行动效播放</strong>
+              <p>控制潮流虚线、叶轮旋转与液位波浪动画开关。</p>
+            </div>
+            <Switch
+              checked={motion}
+              aria-label="弹窗运行动效播放"
+              onChange={checked => setMotion(checked)}
+            />
+          </div>
+          <div className="dx-preview-settings-row">
+            <div>
+              <strong>动效播放速度</strong>
+              <p>仅调整视觉动效速率，不影响实时采样周期。</p>
+            </div>
+            <Select
+              size="small"
+              aria-label="弹窗动效播放速度"
+              value={rate}
+              style={{ width: 92 }}
+              options={[0.25, 0.5, 1].map(speed => ({ value: speed, label: `${speed}×` }))}
+              onChange={val => setRate(Number(val))}
+            />
+          </div>
+        </div>
+      </Modal>
+    </ConfigProvider>
     <TagSearchDialog
       open={searchOpen}
       onClose={() => setSearchOpen(false)}

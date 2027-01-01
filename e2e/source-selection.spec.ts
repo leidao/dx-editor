@@ -160,7 +160,7 @@ test('the binding picker can distinguish the same name and key and keeps the sel
 test('equal-name channels can be checked on the connection cards before authorizing', async ({ page }) => {
   const { hits } = await sameNames(page, true)
   await page.getByRole('button', { name: '运行预览' }).click()
-  await page.getByRole('button', { name: '数据源', exact: true }).click()
+  await page.getByRole('button', { name: '数据源状态', exact: true }).click()
   const external = page.locator('.dx-connection-card').filter({ hasText: '东侧备用' })
   await expect(external).toHaveCount(2)
   for (const [index, id] of ['east-1', 'east-2'].entries()) {

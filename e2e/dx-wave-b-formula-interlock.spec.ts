@@ -373,8 +373,8 @@ test('AC3: 10kV 五防检修间隔三大红牌硬拦截、事件日志落盘、�
   await expect(blockBanner).toContainText('QF1')
   expect((await parseEnergizedPair(page)).energized).toBe(initPair.energized)
 
-  // 打开右侧「告警」Tab 验证事件日志已同步新增拦截记录
-  await run.locator('.dx-live > nav').getByRole('button', { name: /告警/ }).click()
+  // 打开右侧「告警」子视图验证事件日志已同步新增拦截记录
+  await run.getByTestId('drawer-subtab-alarms').click()
   const eventLog = run.getByTestId('interlock-event-log')
   await expect(eventLog).toBeVisible()
   expect(await eventLog.getByTestId('interlock-event-item').count()).toBeGreaterThanOrEqual(2)
@@ -457,23 +457,27 @@ test('AC4: 操作票与回放条严格互斥、10kV 停电挂地线票跳步纠�
   await expectDrawing(page, '.dx-run-canvas canvas')
 
   // 1) 验证「回放」与「操作票」严格互斥
-  await run.getByTestId('playback-toggle').click()
+  await run.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('playback-toggle').click()
   await expect(run.getByTestId('playback-bar')).toBeVisible()
 
-  await run.getByTestId('switching-ticket-toggle').click()
+  await run.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('switching-ticket-toggle').click()
   await expect(run.getByTestId('playback-bar')).toHaveCount(0)
-  await expect(run.getByTestId('playback-toggle')).toHaveAttribute('aria-pressed', 'false')
+  await expect(run.getByTestId('drill-ticket-badge')).toHaveText('操作票')
   await expect(run.getByTestId('topology-sim-toggle')).toHaveAttribute('aria-pressed', 'true')
   await expect(run.getByTestId('five-prevention-toggle')).toHaveAttribute('aria-pressed', 'true')
   await expect(run.getByTestId('switching-ticket-panel')).toBeVisible()
 
   // 反向打开回放也自动收起操作票
-  await run.getByTestId('playback-toggle').click()
+  await run.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('playback-toggle').click()
   await expect(run.getByTestId('switching-ticket-panel')).toHaveCount(0)
   await expect(run.getByTestId('playback-bar')).toBeVisible()
 
   // 再次打开操作票，演练《10kV 馈线停电挂地线检修票》
-  await run.getByTestId('switching-ticket-toggle').click()
+  await run.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('switching-ticket-toggle').click()
   const panel = run.getByTestId('ticket-desktop-card')
   await expect(panel).toBeVisible()
   await expect(panel).toContainText('10kV 馈线停电挂地线检修票')
@@ -538,7 +542,8 @@ test('AC4: 操作票与回放条严格互斥、10kV 停电挂地线票跳步纠�
   await expect(viewerRun).toBeVisible()
   await expectDrawing(page, '.dx-run-canvas canvas')
 
-  await viewerRun.getByTestId('switching-ticket-toggle').click()
+  await viewerRun.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('switching-ticket-toggle').click()
   const cjCard = viewerRun.getByTestId('ticket-desktop-card')
   await expect(cjCard).toBeVisible()
   await expect(cjCard).toContainText('110kV 进线故障母联转供票')
@@ -625,7 +630,8 @@ test('AC5 & AC6: 含公式工程导入导出还原、循环依赖坏 JSON 安全
   await expect(run).toBeVisible()
   await expectDrawing(page, '.dx-run-canvas canvas')
 
-  await run.getByTestId('switching-ticket-toggle').click()
+  await run.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('switching-ticket-toggle').click()
   await disableBoundsLimitIfActive(run)
   await run.getByTestId('ticket-locate-2').click()
   const cBox = (await run.locator('.dx-run-canvas').boundingBox())!
@@ -662,13 +668,15 @@ test('AC5 & AC6: 含公式工程导入导出还原、循环依赖坏 JSON 安全
     }
 
     expect(await computeContrast(page, '[data-testid="five-prevention-toggle"]')).toBeGreaterThanOrEqual(4.5)
-    expect(await computeContrast(page, '[data-testid="switching-ticket-toggle"]')).toBeGreaterThanOrEqual(4.5)
+    expect(await computeContrast(page, '[data-testid="drill-menu-trigger"]')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '.dx-ticket-head-title strong')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '[data-testid="interlock-block-banner"] .dx-interlock-banner__rule strong')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '[data-testid="interlock-block-message"]')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '[data-testid="interlock-temp-disable"]')).toBeGreaterThanOrEqual(4.5)
 
-    await run.getByRole('button', { name: themeSwitch }).click()
+    void themeSwitch
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
     await page.waitForTimeout(100)
   }
 
@@ -743,8 +751,10 @@ if (shotsDir) {
     const run = page.getByRole('dialog', { name: '运行预览' })
     await expect(run).toBeVisible()
     await expectDrawing(page, '.dx-run-canvas canvas')
-    await run.getByRole('button', { name: '切换暗色主题' }).click()
-    await run.getByTestId('switching-ticket-toggle').click()
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
+    await run.getByTestId('drill-menu-trigger').click()
+    await page.getByTestId('switching-ticket-toggle').click()
     await disableBoundsLimitIfActive(run)
     await run.getByTestId('ticket-locate-2').click()
     const cBox = (await run.locator('.dx-run-canvas').boundingBox())!
@@ -760,7 +770,8 @@ if (shotsDir) {
 
     // 3) wave-b-ticket-mobile-390.png（390×844 手机端：顶栏下方 >= 44px 单行当前步骤条 + 裸露画布零遮挡）
     await run.getByTestId('ticket-reset-btn').click()
-    await run.getByRole('button', { name: '切换亮色主题' }).click()
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
     await page.setViewportSize({ width: 390, height: 844 })
     await run.getByRole('button', { name: '适合窗口' }).click()
     await expect(run.getByTestId('ticket-mobile-bar')).toBeVisible()

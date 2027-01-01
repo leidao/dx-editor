@@ -151,9 +151,9 @@ test('独立 ?mode=viewer 三大示范工程暗色主题下拉菜单一致性、
   await expectDrawing(page, '.dx-run-canvas canvas')
 
   // 确保切至暗色主题
-  const darkBtn = run.getByRole('button', { name: '切换暗色主题' })
-  if ((await darkBtn.count()) > 0) {
-    await darkBtn.click()
+  if ((await page.locator('html').getAttribute('data-theme')) !== 'dark') {
+    await run.getByTestId('preview-more-menu').click()
+    await page.getByTestId('more-theme-toggle').click()
   }
 
   expect(await page.evaluate(() => document.querySelectorAll('select, datalist').length)).toBe(0)
@@ -169,7 +169,8 @@ test('独立 ?mode=viewer 三大示范工程暗色主题下拉菜单一致性、
   await expect(run.locator('.dx-study-select .ant-select-selection-placeholder')).toHaveText('分区查看')
 
   // 2) 开启故障回放：验证桌面回放条高度 <= 48px、暗色剧本下拉菜单一致，且 390×844 双行不挤爆
-  await run.getByTestId('playback-toggle').click()
+  await run.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('playback-toggle').click()
   const pbBar = run.getByTestId('playback-bar')
   await expect(pbBar).toBeVisible()
   expect(await page.evaluate(() => document.querySelectorAll('select, datalist').length)).toBe(0)
@@ -314,11 +315,12 @@ if (shotsDir) {
     const run = page.getByRole('dialog', { name: '运行预览' })
     await expect(run).toBeVisible()
     await expectDrawing(page, '.dx-run-canvas canvas')
-    const toDark = run.getByRole('button', { name: '切换暗色主题' })
-    if ((await toDark.count()) > 0) {
-      await toDark.click()
+    if ((await page.locator('html').getAttribute('data-theme')) !== 'dark') {
+      await run.getByTestId('preview-more-menu').click()
+      await page.getByTestId('more-theme-toggle').click()
     }
-    await run.getByTestId('playback-toggle').click()
+    await run.getByTestId('drill-menu-trigger').click()
+  await page.getByTestId('playback-toggle').click()
     await expect(run.getByTestId('playback-bar')).toBeVisible()
     await openSelectDropdown(page, run, '分区查看')
     await page.waitForTimeout(200)

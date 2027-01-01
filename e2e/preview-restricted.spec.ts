@@ -305,7 +305,7 @@ for (const [label, width, height] of [
   test(`failed alarm locate for empty group, hidden graphic and unlinked device preserves alarms, readings, canvas and drawer (${label})`, async ({ page }) => {
     const { preview } = await enterRestrictedPreview(page, width, height)
 
-    await expect(preview.getByRole('button', { name: '4 告警' })).toBeVisible()
+    await expect(preview.getByTestId('monitor-alarm-badge')).toHaveText('4')
     await expect.poll(async () => (await scanColor(page, ANCHOR_COLOR)).count).toBeGreaterThan(200)
 
     const anchorBefore = await scanColor(page, ANCHOR_COLOR)
@@ -313,9 +313,10 @@ for (const [label, width, height] of [
     const zoomBefore = (await zoomOutput.textContent())?.trim() || ''
     expect(zoomBefore).toMatch(/^\d+%$/)
 
+    if (narrow) await preview.getByTestId('monitor-drawer-toggle').click()
     await preview.getByRole('button', { name: '4 告警' }).click()
     const panel = preview.locator('.dx-live')
-    const alarmsTab = panel.locator('nav button').filter({ hasText: '告警' })
+    const alarmsTab = panel.getByTestId('drawer-subtab-alarms')
     await expect(panel).toBeVisible()
     await expect(alarmsTab).toHaveAttribute('aria-pressed', 'true')
 
@@ -347,7 +348,7 @@ for (const [label, width, height] of [
     }
 
     // Readings remain accessible after failed locates.
-    await panel.locator('nav button').filter({ hasText: '实时数据' }).click()
+    await panel.getByTestId('drawer-subtab-values').click()
     await expect(panel.locator('[data-point-id="pt-empty-alarm"]')).toContainText('210.0 A')
     await expect(panel.locator('[data-point-id="pt-hidden-alarm"]')).toContainText('92.0 °C')
     await expect(panel.locator('[data-point-id="pt-unlinked-alarm"]')).toContainText('13.4 kV')
@@ -407,7 +408,7 @@ test('conditionally hidden graphic reports hidden on alarm locate until runtime 
   const panel = preview.locator('.dx-live')
 
   await preview.getByRole('button', { name: '4 告警' }).click()
-  const alarmsTab = panel.locator('nav button').filter({ hasText: '告警' })
+  const alarmsTab = panel.getByTestId('drawer-subtab-alarms')
   await expect(alarmsTab).toHaveAttribute('aria-pressed', 'true')
 
   const condIncident = panel.locator('.dx-incident[data-point-id="pt-cond-alarm"]')
@@ -421,7 +422,7 @@ test('conditionally hidden graphic reports hidden on alarm locate until runtime 
   expect(Math.abs(anchorAfter.relX - anchorBefore.relX)).toBeLessThan(2)
 
   // Turn the runtime visibility condition on via simulator.
-  await panel.locator('nav button').filter({ hasText: '实时数据' }).click()
+  await panel.getByTestId('drawer-subtab-values').click()
   const flagSignal = panel.locator('[data-point-id="pt-cond-flag"]')
   await flagSignal.locator('.dx-signal-row').click()
   await flagSignal.getByRole('button', { name: '显示', exact: true }).click()
@@ -429,9 +430,9 @@ test('conditionally hidden graphic reports hidden on alarm locate until runtime 
   await expect.poll(async () => (await scanColor(page, CONDITIONAL_COLOR)).count).toBeGreaterThan(200)
 
   // Now locating the same alarm succeeds and focuses the revealed graphic.
-  await panel.locator('nav button').filter({ hasText: '告警' }).click()
+  await panel.getByTestId('drawer-subtab-alarms').click()
   await condIncident.getByRole('button', { name: '定位', exact: true }).click()
-  const valuesTab = panel.locator('nav button').filter({ hasText: '实时数据' })
+  const valuesTab = panel.getByTestId('drawer-subtab-values')
   await expect(valuesTab).toHaveAttribute('aria-pressed', 'true')
   await expect(panel.getByRole('button', { name: '← 所有设备' })).toBeVisible()
   await expect(panel.locator('.dx-asset')).toHaveCount(1)

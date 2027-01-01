@@ -71,7 +71,7 @@ const test = base.extend<{ gateways: Gateways }>({
       await page.getByRole('button', { name: '运行预览' }).click()
       const preview = page.getByRole('dialog', { name: '运行预览' })
       if (page.viewportSize()!.width < 850) await preview.getByTitle('展开监视面板').click()
-      await preview.getByRole('button', { name: '数据源', exact: true }).click()
+      await preview.getByRole('button', { name: '数据源状态', exact: true }).click()
       const prompt = page.getByRole('dialog', { name: '连接外部数据源' })
       await use({ preview, prompt, hits })
     } finally {
@@ -96,6 +96,7 @@ async function connectBoth({ preview, prompt }: Gateways) {
     await prompt.getByRole('button', { name: '仅本次连接' }).click()
     await expect(card).toContainText('采集中')
   }
+  await preview.getByTestId('drawer-tab-telemetry-alarms').click()
   await expect(preview.getByRole('button', { name: '2 告警' })).toBeVisible()
 }
 
