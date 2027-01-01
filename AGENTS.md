@@ -14,10 +14,11 @@
 - `src/dxEditor/`：编辑器与界面组件
 - `src/monitor/`：运行预览、查看器与工程数据模型
 - `src/dxCanvas/`：2D 画布渲染底座
+- `src/nodemap/`：独立节点地图与电网潮流沙盘模块
 - `src/core/`：最底层纯数据结构与纯算法内核（内部互引统一走 `#core/*`，保持可擦除 TypeScript 语法，禁 `enum` 与构造函数参数属性，由 Node 24 原生直跑快测）
 
 `pnpm run guard` 当前强制执行 3 条分层依赖规则：
-- `DX-DEP-001`：`src/core/**` 严禁运行时依赖 DOM、`window`/`document`、`react`、`antd` 或 `dxCanvas`（零容忍）。
+- `DX-DEP-001`：`src/core/**` 严禁运行时依赖 `react`、`react-dom`、`antd`、浏览器 DOM/样式模块、`dxCanvas` 类，以及访问全局 `window`/`document`（零容忍）。
 - `DX-DEP-002`：`src/monitor/**` 严禁新增对 `src/dxEditor/**` 的运行时依赖（既有历史项只减不增）。
 - `DX-DEP-003`：`src/monitor/preview/**` 严禁新增对 `src/nodemap/**` 的运行时依赖（既有历史项只减不增）。
 
