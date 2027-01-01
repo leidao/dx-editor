@@ -84,7 +84,7 @@ globalThis.Image = class {
 let server
 let Box, Camera, Ellipse, EventDispatcher, Group, Img, Line, OrbitControler, Rect, Scene, Text, Vector2
 let Selector, SelectionLayer, SelectArea, LocateHighlightLayer, LineVertexEditor, ResizeGesture, shapeCorners, canResize
-let Hotkeys, EditorView, HistoryManager, syncWireConnections, MonitorBoard, emptyProject, MAX_DRAWING_NUMBER
+let Hotkeys, EditorView, HistoryManager, MonitorBoard, emptyProject, MAX_DRAWING_NUMBER
 let isVisibleInTree, visibleBounds, collectVisibleBoundsNodes
 
 before(async () => {
@@ -125,7 +125,6 @@ before(async () => {
   ;({ default: Hotkeys } = await server.ssrLoadModule('/src/dxEditor/keybord/hotkeys.ts'))
   ;({ EditorView } = await server.ssrLoadModule('/src/dxEditor/index.ts'))
   ;({ default: HistoryManager } = await server.ssrLoadModule('/src/dxEditor/history/historyManager.ts'))
-  ;({ syncWireConnections } = await server.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
   ;({ MonitorBoard } = await server.ssrLoadModule('/src/monitor/preview/board.ts'))
   ;({ emptyProject, MAX_DRAWING_NUMBER } = await server.ssrLoadModule('/src/monitor/model.ts'))
   ;({ isVisibleInTree, visibleBounds, collectVisibleBoundsNodes } = await server.ssrLoadModule(
@@ -532,16 +531,10 @@ test('DX-20261225-02: <22px edge auto-hides midpoint handles, corners win priori
   })
   editor.tree.clear()
   editor.tree.add(legacyImg, attachedWire)
-  editor.getDocument = () => ({
-    schemaVersion: 2,
-    project: editor.project,
-    children: editor.tree.children.map(c => c.toJSON())
-  })
-  editor.exportJson = EditorView.prototype.exportJson.bind(editor)
-  editor.prepareChildren = EditorView.prototype.prepareChildren.bind(editor)
-  editor.replaceChildren = EditorView.prototype.replaceChildren.bind(editor)
+  Object.setPrototypeOf(editor, EditorView.prototype)
   editor.getRoutingOptions = () => ({ separateParallelConnectors: true, parallelLaneSpacing: 10, maxLaneEdges: 8, interactive: false })
   const history = new HistoryManager(editor)
+  editor.history = history
   history.reset()
 
   // 先测试取消还原 (restore) 不残留 portSize，且超大拖拽被限制在 MAX_DRAWING_NUMBER
@@ -555,9 +548,8 @@ test('DX-20261225-02: <22px edge auto-hides midpoint handles, corners win priori
 
   // 正式完成右边中点缩放 40 -> 80，验证端口跟随到 x=280 且单步 Undo 完整还原
   const commitDrag = new ResizeGesture(legacyImg, 5, new Vector2(240, 220))
-  commitDrag.apply(new Vector2(280, 220), false, 5)
-  syncWireConnections(editor.tree)
-  history.change()
+  const resizePatch = commitDrag.computePatch(new Vector2(280, 220), false, 5)
+  editor.transact('调整尺寸', tx => tx.update(legacyImg.uuid, resizePatch))
   assert.deepEqual(legacyImg.size.toArray(), [80, 40])
   assert.deepEqual(legacyImg.userData.portSize, [40, 40])
   assert.deepEqual(attachedWire.getPoints()[0], [280, 220])

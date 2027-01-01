@@ -161,7 +161,7 @@ test('import replaces the document and resets selection and undo history', () =>
   editor.dispatchEvent = () => {}
   editor.render = () => {}
   editor.history = new HistoryManager(editor)
-  editor.history.change()
+  editor.transact('移动', tx => tx.update(tree.children[0].uuid, { position: [5, 0] }))
 
   assert.throws(() => editor.importJson({ children: [{ tag: 'unknown' }] }))
   assert.equal(tree.children.length, 1)
@@ -746,9 +746,8 @@ test('moving a connected image and undoing restores the image and wire together'
   editor.removeEventListener = () => {}
   editor.dispatchEvent = () => {}
   const history = new HistoryManager(editor)
-  history.change()
-  image.position.x += 10
-  history.change()
+  editor.history = history
+  editor.transact('移动', tx => tx.update(image.uuid, { position: [image.position.x + 10, image.position.y] }))
   assert.deepEqual(wire.toJSON().points[0], [25, 25])
 
   history.undo()

@@ -18,7 +18,7 @@ globalThis.localStorage = {
   removeItem: key => storage.delete(key)
 }
 
-let server, EditorView, Group, HistoryManager, DocumentSession, EditorEvent, model
+let server, EditorView, Group, HistoryManager, DocumentSession, model
 
 before(async () => {
   server = await createServer({
@@ -38,7 +38,6 @@ before(async () => {
   ;({ Group } = await server.ssrLoadModule('/src/dxCanvas/index.ts'))
   ;({ default: HistoryManager } = await server.ssrLoadModule('/src/dxEditor/history/historyManager.ts'))
   ;({ default: DocumentSession } = await server.ssrLoadModule('/src/dxEditor/documentSession.ts'))
-  ;({ EditorEvent } = await server.ssrLoadModule('/src/dxEditor/event/editorEvent.ts'))
   model = await server.ssrLoadModule('/src/monitor/model.ts')
 })
 
@@ -76,11 +75,10 @@ test('bounded history replays the retained window and safely branches after edit
   editor.importJson({ children: [rect('a', 0), rect('b', 50)] })
   const all = [editor.getDocument()]
   for (let i = 1; i <= 55; i++) {
-    const a = editor.tree.children[0]
-    a.position.x = i
-    a.locked = i % 2 === 0
-    editor.project.description = i % 5 === 0 ? '' : '图纸 ' + i
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+    editor.transact('移动', tx => {
+      tx.update('a', { position: [i, 5], locked: i % 2 === 0 })
+      tx.updateProject({ description: i % 5 === 0 ? '' : '图纸 ' + i })
+    })
     all.push(editor.getDocument())
   }
   assert.equal(Object.keys(editor.history.queue).length, 50)
@@ -267,8 +265,7 @@ test('a coordinate beyond file limits never replaces the last usable snapshot or
   editor.updateProject({ ...editor.project, name: '保留版本' })
   const initial = editor.getDocument()
   const current = editor.history.current
-  editor.tree.children[0].position.x = 1e9 + 5
-  editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+  editor.transact('移动', tx => tx.update(editor.tree.children[0].uuid, { position: [1e9 + 5, 0] }))
   assert.deepEqual(editor.getDocument(), initial)
   assert.equal(editor.history.current, current)
   assert.equal(errors.length, 1)
@@ -367,8 +364,10 @@ test('project edits are isolated single transactions and preserve order and edit
   assert.equal(editor.history.current, 0)
   assert.equal(editor.documentSession.dirty, true)
   assert.equal(editor.project.name, '车间')
-  editor.tree.children.reverse()
-  editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+  editor.transact('调整图层', tx => {
+    tx.reorder('10', 0)
+    tx.reorder('20', 1)
+  })
   editor.history.undo()
   assert.deepEqual(editor.getDocument().children, initial.children)
   editor.history.undo()
@@ -379,9 +378,15 @@ test('project edits are isolated single transactions and preserve order and edit
   assert.equal(editor.project.name, '车间')
   assert.deepEqual(editor.tree.children.map(item => item.uuid), ['10', '20'])
   const box = editor.tree.children[0]
-  box.padding[0] = 9
-  box.children[0].userData.bindings[0].prefix = 'A'
-  editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+  editor.transact('编辑图形', tx => {
+    tx.update(box.uuid, { padding: [9, 4] })
+    tx.update(box.children[0].uuid, prev => ({
+      userData: {
+        ...prev.userData,
+        bindings: [{ ...prev.userData.bindings[0], prefix: 'A' }]
+      }
+    }))
+  })
   editor.history.undo()
   assert.equal(editor.tree.children[0].padding[0], 4)
   assert.equal(editor.tree.children[0].children[0].userData.bindings[0].prefix, '')
@@ -477,7 +482,7 @@ test('embedded configuration secrets and oversized downloads are rejected before
   input.project.sources[0].password = 'not-a-credential'
   assert.throws(() => editor.importJson(input), /字段/)
   editor.importJson(drawing())
-  editor.tree.children[0].name = '图'.repeat(Math.ceil(model.MAX_FILE_BYTES / 3))
+  editor.docStore.doc.children[0].name = '图'.repeat(Math.ceil(model.MAX_FILE_BYTES / 3))
   assert.throws(() => editor.documentSession.startDownload(() => assert.fail('download started')), /16 MB/)
   assert.deepEqual(editor.documentSession.getRecoveryCopies(), [])
 })
@@ -539,8 +544,9 @@ test('an edit that would make the project impossible to reopen keeps the last hi
   const before = editor.getDocument()
   const draft = JSON.stringify({ version: 1, document: before })
   storage.set('dx-editor-draft-v1', draft)
-  editor.tree.children[0].name = '图'.repeat(Math.ceil(model.MAX_FILE_BYTES / 3))
-  editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+  editor.transact('重命名', tx =>
+    tx.update(editor.tree.children[0].uuid, { name: '图'.repeat(Math.ceil(model.MAX_FILE_BYTES / 3)) })
+  )
   assert.equal(editor.history.current, 0)
   assert.match(errors[0], /16 MB/)
   assert.deepEqual(editor.getDocument(), before)
@@ -571,8 +577,9 @@ test('invalid nested styles cannot replace a valid history entry or recovery dra
     ['hoverStyle', 'lineDashOffset', Infinity]
   ]) {
     const label = editor.tree.children[0].children[0]
-    label[slot][field] = value
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+    editor.transact('修改外观', tx =>
+      tx.update(label.uuid, prev => ({ [slot]: { ...(prev[slot] ?? {}), [field]: value } }))
+    )
     assert.match(errors.at(-1) ?? '', new RegExp(field))
     assert.equal(editor.history.current, 0)
     assert.deepEqual(editor.getDocument(), before)
@@ -589,8 +596,9 @@ test('invalid nested styles cannot replace a valid history entry or recovery dra
 test('style measurements at the exact file limit survive undo and reopening', t => {
   const editor = makeEditor(t)
   editor.importJson({ children: [{ tag: 'Line', points: [[0, 0], [1, 0]], style: { lineWidth: 1 } }] })
-  editor.tree.children[0].style.lineWidth = 1_000_000_000
-  editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+  editor.transact('修改外观', tx =>
+    tx.update(editor.tree.children[0].uuid, prev => ({ style: { ...prev.style, lineWidth: 1_000_000_000 } }))
+  )
   const scene = editor.getDocument()
   assert.equal(scene.children[0].style.lineWidth, 1_000_000_000)
   editor.history.undo()

@@ -1,5 +1,5 @@
 import { Line, type IPointerEvent } from '@/dxCanvas'
-import { EditorEvent, PointerEvent } from '../event'
+import { PointerEvent } from '../event'
 import { WireSnapMarker } from '../selector/selectionLayer'
 import { branchTarget, insertJunction } from '../junction'
 import ToolBase from './toolBase'
@@ -58,8 +58,7 @@ export default class ToolPlaceJunction extends ToolBase {
       return
     }
     editor.finishTool()
-    editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: dot }))
-    if (dot.parent) editor.selector.select(dot)
+    if (dot?.parent) editor.selector.select(dot)
     editor.render()
   }
 

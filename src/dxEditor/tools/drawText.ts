@@ -5,6 +5,9 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-06 15:07:03
  */
+import type { StopId } from '#core/doc/types'
+import { canonicalizeDraftObject, insertRecordsCommand } from '../commands/editorCommands'
+import { getCommandHost } from '../commands/runtime'
 import { hasRoom } from '../design'
 import { EditorView } from '@/dxEditor'
 import ToolBase from './toolBase'
@@ -16,7 +19,7 @@ import { IPointerEvent } from '@/dxCanvas/event'
 export default class ToolDrawText extends ToolBase {
   readonly type = 'drawText'
   private createdText: Text | null = null
-
+  private stop?: StopId
 
   constructor(editor: EditorView) {
     super(editor)
@@ -28,8 +31,8 @@ export default class ToolDrawText extends ToolBase {
     const worldPoint = this.editor.tree.getWorldByClient(clientX, clientY)
     const x = getClosestTimesVal(worldPoint.x, globalConfig.moveSize)
     const y = getClosestTimesVal(worldPoint.y, globalConfig.moveSize)
-    const text = new Text({
-      position: [x, y-1],
+    const draft = new Text({
+      position: [x, y - 1],
       text: '',
       style: {
         fontSize: 12,
@@ -38,31 +41,46 @@ export default class ToolDrawText extends ToolBase {
         textBaseline: 'top'
       },
       hoverStyle: {
-        fillStyle: '#ff0000',
+        fillStyle: '#ff0000'
       },
       selectStyle: {
-        fillStyle: '#ff0000',
-      },
+        fillStyle: '#ff0000'
+      }
     })
-    this.editor.tree.add(text)
-    this.createdText = text
-    // 打开内部编辑
+    const rec = canonicalizeDraftObject(draft)
+    draft.destroy()
+    const host = getCommandHost(this.editor)
+    this.stop = host.beginStop()
+    insertRecordsCommand(host, [rec], { label: '添加', interactive: true })
+    const live = host.getLiveNode(rec.uuid)
+    if (!(live instanceof Text)) {
+      host.rollbackStop(this.stop)
+      this.stop = undefined
+      return
+    }
+    this.createdText = live
     this.editor.guideline.visible = false
-    this.editor.selector.openInnerEditor(text)
-
-    this.editor.removeEventListener(PointerEvent.TAP, this.onTap);
+    this.editor.selector.openInnerEditor(live)
+    this.editor.removeEventListener(PointerEvent.TAP, this.onTap)
   }
-
 
   onCloseInnerEditor = (event: EditorEvent) => {
     const text = this.createdText
+    const stop = this.stop
     this.createdText = null
-    if (text && (event.cancel || !text.getText().trim())) {
-      this.editor.selector.cancel()
-      this.editor.tree.remove(text)
+    this.stop = undefined
+    if (text && stop !== undefined) {
+      const host = getCommandHost(this.editor)
+      const current = host.getLiveNode(text.uuid)
+      const content = current instanceof Text ? current.getText() : text.getText()
+      if (event.cancel || !content.trim()) {
+        this.editor.selector.cancel()
+        host.rollbackStop(stop)
+      } else {
+        host.squashStop(stop, '添加', [text.uuid])
+      }
     }
-    this.editor.tree.render()
-    // 设置toolbar为默认并且关闭监听鼠标点击事件
+    this.editor.tree?.render?.()
     this.editor.tool.setActiveTool('operationGraph')
   }
 

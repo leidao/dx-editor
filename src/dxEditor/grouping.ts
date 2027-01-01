@@ -1,19 +1,25 @@
 import { Group, type IObject, type Object2D } from '@/dxCanvas'
 import { assertFileSize, normalizeDocument } from '@/monitor/document'
 import { visitObjects } from '@/monitor/validation'
-import type { EditorView } from './index'
 import { poseFromMatrix } from './affine'
-import { applyPose } from './transform'
-import { EditorEvent } from './event'
+import { canonicalizeDraftObject } from './commands/editorCommands'
+import { getCommandHost } from './commands/runtime'
+import type { EditorView } from './index'
 
 function selection(editor: EditorView) {
   const items = editor.selector.list
-  if (editor.suspended || editor.downing || editor.selector.editing ||
-    (editor.tool.activeTool && editor.tool.activeTool.type !== 'operationGraph')) {
+  if (
+    editor.suspended ||
+    editor.downing ||
+    editor.selector.editing ||
+    (editor.tool.activeTool && editor.tool.activeTool.type !== 'operationGraph')
+  ) {
     throw new Error('请先结束当前操作，再调整组合')
   }
   const parent = items[0]?.parent
-  if (!parent || items.some(item => item.parent !== parent)) throw new Error('请选择同一层级、同一个父组下的图形')
+  if (!parent || items.some(item => item.parent !== parent)) {
+    throw new Error('请选择同一层级、同一个父组下的图形')
+  }
   for (let node: Group | undefined = parent; node !== editor.tree; node = node.parent) {
     if (!node || node.tag !== 'Group' || !node.hitChildren || !node.visible || node.locked || !node.hittable) {
       throw new Error('当前父组无法编辑，请先检查图层的可见性和锁定状态')
@@ -21,7 +27,10 @@ function selection(editor: EditorView) {
   }
   const selected = new Set(items)
   const roots = parent.children.filter(node => selected.has(node))
-  if (roots.length !== items.length || roots.some(node => node.locked || !node.visible || !node.editable || !node.hittable || !node.enableCamera)) {
+  if (
+    roots.length !== items.length ||
+    roots.some(node => node.locked || !node.visible || !node.editable || !node.hittable || !node.enableCamera)
+  ) {
     throw new Error('请选择可见、未锁定并允许编辑的图形')
   }
   const first = parent.children.indexOf(roots[0])
@@ -31,43 +40,52 @@ function selection(editor: EditorView) {
   return { parent, first, roots }
 }
 
-/** Validate a detached, complete project before changing parent pointers.
- * Wires can have targets on either side of the group boundary. */
-export function checkReplacement(editor: EditorView, parent: Group, first: number, count: number, replacements: IObject[]) {
-  const candidate = editor.getDocument()
+/** 兼容既有单测导出的离线替换预检函数 */
+export function checkReplacement(
+  editor: EditorView,
+  parent: Group,
+  first: number,
+  count: number,
+  replacements: IObject[]
+) {
+  const candidate = structuredClone(editor.getDocument())
   let siblings = parent === editor.tree ? candidate.children : undefined
-  if (!siblings) visitObjects(candidate.children, node => {
-    if (node.uuid === parent.uuid) siblings = node.children
-  })
-  if (!siblings || siblings[first]?.uuid !== parent.children[first]?.uuid) throw new Error('图层已变化，请重新选择')
+  if (!siblings) {
+    visitObjects(candidate.children, node => {
+      if (node.uuid === parent.uuid) siblings = node.children
+    })
+  }
+  if (!siblings || siblings[first]?.uuid !== parent.children[first]?.uuid) {
+    throw new Error('图层已变化，请重新选择')
+  }
   siblings.splice(first, count, ...replacements)
   assertFileSize(JSON.stringify(candidate))
   normalizeDocument(candidate)
-}
-
-function commit(editor: EditorView, parent: Group, order: Object2D[], targets: Object2D[], historyLabel: string) {
-  // add() sorts ties by insertion order. Restore the replaced slot in case
-  // subsequent siblings had the same index as the new items.
-  parent.children = order
-  editor.selector.select(...targets)
-  editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: targets, historyLabel }))
-  editor.render()
 }
 
 export function groupSelection(editor: EditorView) {
   try {
     if (editor.selector.list.length < 2) throw new Error('请至少选择两个图形进行组合')
     const { parent, first, roots } = selection(editor)
-    const group = new Group({ name: '组合', index: roots[0].index })
-    const raw = group.toJSON()
-    raw.children = roots.map(item => item.toJSON())
-    checkReplacement(editor, parent, first, roots.length, [raw])
-    const order = parent.children.slice()
-    order.splice(first, roots.length, group)
-    parent.remove(...roots)
-    group.add(...roots)
-    parent.add(group)
-    commit(editor, parent, order, [group], '组合图形')
+    const host = getCommandHost(editor)
+    const parentUuid = parent === editor.tree ? null : parent.uuid
+    const draftGroup = new Group({ name: '组合', index: roots[0].index })
+    const emptyGroup = canonicalizeDraftObject(draftGroup)
+    const groupUuid = emptyGroup.uuid
+    draftGroup.destroy()
+    host.transact(
+      '组合图形',
+      tx => {
+        tx.insert(emptyGroup, { parentUuid, index: first })
+        for (let i = 0; i < roots.length; i++) {
+          tx.reorder(roots[i].uuid, i, groupUuid)
+        }
+      },
+      { rethrow: true, focusUuids: [groupUuid] }
+    )
+    const liveGroup = host.getLiveNode(groupUuid)
+    if (liveGroup) editor.selector.select(liveGroup)
+    editor.render?.()
   } catch (error) {
     editor.reportError((error as Error).message)
   }
@@ -100,24 +118,33 @@ export function ungroupSelection(editor: EditorView) {
     checkGroup(group)
     const children = group.children.slice()
     const poses = children.map(item => poseFromMatrix(group.matrix.multiply(item.matrix)))
-    // Keep the old child indices whenever they still fit between the neighbors.
     const lower = parent.children[first - 1]?.index ?? -Infinity
     const upper = parent.children[first + 1]?.index ?? Infinity
     const keep = children[0].index >= lower && children[children.length - 1].index <= upper
-    const raw = children.map((item, i) => ({
-      ...item.toJSON(), ...poses[i], index: keep ? item.index : group.index
-    }))
-    checkReplacement(editor, parent, first, 1, raw)
-    const order = parent.children.slice()
-    order.splice(first, 1, ...children)
-    parent.remove(group)
-    group.clear()
-    children.forEach((item, i) => {
-      item.index = raw[i].index
-      applyPose(item, poses[i])
-    })
-    parent.add(...children)
-    commit(editor, parent, order, children, '取消组合')
+    const nextIndices = children.map(item => (keep ? item.index : group.index))
+    const host = getCommandHost(editor)
+    const parentUuid = parent === editor.tree ? null : parent.uuid
+    const childUuids = children.map(c => c.uuid)
+
+    host.transact(
+      '取消组合',
+      tx => {
+        for (let i = 0; i < children.length; i++) {
+          const pose = poses[i]
+          tx.update(children[i].uuid, {
+            position: [pose.position[0], pose.position[1]],
+            scale: [pose.scale[0], pose.scale[1]],
+            rotate: pose.rotate,
+            index: nextIndices[i]
+          })
+          tx.reorder(children[i].uuid, first + i, parentUuid)
+        }
+        tx.remove(group.uuid)
+      },
+      { rethrow: true, focusUuids: childUuids }
+    )
+    editor.selector.select(...children)
+    editor.render?.()
   } catch (error) {
     editor.reportError((error as Error).message)
   }

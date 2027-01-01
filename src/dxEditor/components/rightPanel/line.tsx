@@ -1,9 +1,9 @@
 import { Collapse, ColorPicker, Select } from 'antd'
 import { useContext } from 'react'
 import type { Line, StandStyleType } from '@/dxCanvas'
+import { updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import EditorContext from '@/dxEditor/context'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'
-import { EditorEvent } from '@/dxEditor/event'
 import { getLineRole } from '@/dxEditor/wireConnections'
 import NumberInput from './components/numberInput'
 import LineVertices from './lineVertices'
@@ -27,9 +27,17 @@ export default function LineSetting({ selectList }: { selectList: Line[] }) {
   const pattern = sharedValue(selectList, line => line.style.lineDash?.some(n => n > 0) ? 'dash' : 'solid')
 
   const change = (style: StandStyleType) => {
-    for (const line of selectList) Object.assign(line.style, style)
-    editor?.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: selectList }))
-    editor?.render()
+    if (!editor) return
+    updateNodesCommand(
+      editor,
+      selectList.map(line => {
+        const nextStyle: Record<string, unknown> = { ...line.style, ...style }
+        if (style.lineDash === undefined && 'lineDash' in style) delete nextStyle.lineDash
+        return { uuid: line.uuid, patch: { style: nextStyle } }
+      }),
+      { label: '修改外观' }
+    )
+    editor.render()
   }
 
   return <>

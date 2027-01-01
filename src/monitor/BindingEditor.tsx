@@ -474,8 +474,16 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
         else delete nextUserData.bindings
 
         assertBindings([{ tag: target.tag, name: target.name, userData: nextUserData }], project)
-        target.userData = nextUserData
-        editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target, historyGroup }))
+        editor.transact(
+          '修改数据绑定',
+          tx => tx.update(target.uuid, { userData: nextUserData }),
+          {
+            rethrow: true,
+            historyGroup,
+            groupTargetKey: target.uuid,
+            focusUuids: [target.uuid]
+          }
+        )
         editor.render()
         return true
       } catch (err) {

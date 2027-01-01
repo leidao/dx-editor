@@ -1,4 +1,4 @@
-import { test, expect, blank, download, load, station, capture, type Page } from './fixtures'
+import { test, expect, blank, download, load, openEngineeringMenu, station, capture, type Page } from './fixtures'
 
 const shape = (page: Page, name: string) => page.getByRole('button',{name,exact:true})
 const canvas = (page: Page) => page.locator('#dx_container')
@@ -119,7 +119,7 @@ test('equipment search supports CT and PT, both have proper snap ports and wire 
 test('the built-in 10 kV feeder is editable, fully connected and runs on local signals only', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 })
   await station(page)
-  await shape(page, '文件').click()
+  await openEngineeringMenu(page, '文件')
   await page.getByRole('menuitem', { name: '打开示例' }).click()
   await page.getByRole('menuitem', { name: '10 kV 馈线 · T 接与图签', exact: true }).click({ timeout: 2000 })
   await expect(page.locator('.dx-project-title')).toContainText('馈线')

@@ -1,4 +1,4 @@
-import { test, expect, blank, download, load, capture, type Page } from './fixtures'
+import { test, expect, blank, download, load, openEngineeringMenu, openLayerPanel, capture, type Page } from './fixtures'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const status = (page: Page) => page.locator('.dx-status')
@@ -41,18 +41,18 @@ test('group a selection with the keyboard, split it in the inspector and undo bo
 
 test('grouping from the Edit menu, renaming and drilling into a group via the inspector', async ({ page }) => {
   await prepare(page)
-  await page.locator('.dx-menu').getByRole('button', { name: '编辑' }).click()
+  await openEngineeringMenu(page, '编辑')
   await page.locator('.ant-popover:visible').getByRole('button', { name: /^组合/ }).click()
   await expect(status(page)).toContainText('3 个图形')
   const name = page.getByRole('textbox', { name: '图形名称' })
   await name.fill('高压柜')
   await name.press('Enter')
-  await page.getByRole('tab', { name: '图层', exact: true }).click()
+  await openLayerPanel(page)
   await page.getByRole('treeitem').filter({ hasText: '图形B' }).last().click()
   await expect(name).toHaveValue('图形B')
   await button(page, '选择上级组合').click()
   await expect(name).toHaveValue('高压柜')
-  await page.locator('.dx-menu').getByRole('button', { name: '编辑' }).click()
+  await openEngineeringMenu(page, '编辑')
   await page.locator('.ant-popover:visible').getByRole('button', { name: /^取消组合/ }).click()
   await expect(status(page)).toContainText('2 个图形')
   await expect(status(page)).toContainText('已选择 2 个')
@@ -67,7 +67,7 @@ test('a failed cut keeps the source and the previous clipboard, including after 
   ] })
   await expect(status(page)).toContainText('3 个图形')
   const original = await download(page)
-  await page.getByRole('tab', { name: '图层', exact: true }).click()
+  await openLayerPanel(page)
   const layer = (name: string) => page.getByRole('treeitem').filter({ hasText: name }).last()
   await layer('先前的副本').click()
   await page.keyboard.press('Control+c')
@@ -90,6 +90,7 @@ test('split and reassemble a ready-made bay using only the inspector', async ({ 
   await blank(page)
   await button(page, '典型间隔').click()
   await button(page, '开始放置').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.locator('#dx_container').click({ position: { x: 260, y: 170 } })
   const before = await download(page)
   const sidebar = page.locator('.dx-inspector')

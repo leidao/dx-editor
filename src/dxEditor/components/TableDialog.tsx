@@ -3,8 +3,8 @@ import { App, Button, Checkbox, Modal } from 'antd'
 import type { Rect } from '@/dxCanvas'
 import { emptyTable, TABLE_LIMITS, type DrawingTable } from '@/dxCanvas/objects/drawingTable'
 import type { EditorView } from '@/dxEditor'
+import { updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'
-import { EditorEvent } from '../event'
 import { registerCells } from '../tableCells'
 import { TablePicker } from './TablePicker'
 import { useTableDraft } from './useTableDraft'
@@ -62,10 +62,12 @@ export default function TableDialog({ editor, request, onClose }: Props) {
         setError('表格尺寸超过工程上限。请减少行列数或先缩小表格。')
         return
       }
-      if (rows !== initial.cells.length) target.height = Math.max(1, height)
-      if (cols !== initial.cells[0].length) target.width = Math.max(1, width)
-      target.userData.table = table
-      editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target, historyLabel:'编辑表格' }))
+      const patch: Record<string, unknown> = {
+        userData: { ...target.userData, table }
+      }
+      if (rows !== initial.cells.length) patch.height = Math.max(1, height)
+      if (cols !== initial.cells[0].length) patch.width = Math.max(1, width)
+      updateNodesCommand(editor, [{ uuid: target.uuid, patch }], { label: '编辑表格' })
       editor.render()
     }
     onClose()

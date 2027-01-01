@@ -1,4 +1,4 @@
-import { test, expect, station, load, download, type Page } from './fixtures'
+import { test, expect, station, load, download, openLayerPanel, type Page } from './fixtures'
 
 const x = 23.456789
 const endpoint = (targetId: string) => ({ targetId, segmentIndex: 0, ratio: x / 180 })
@@ -23,7 +23,7 @@ test.beforeEach(async ({ page }) => {
       style: { lineDash: [8, 3], lineDashOffset: 4, lineWidth: 4, strokeStyle: '#008800' } }
   ] })
   await expect(page.locator('.dx-status')).toContainText('4 个图形')
-  await page.getByRole('tab', { name: '图层', exact: true }).click()
+  await openLayerPanel(page)
   await select(page, '支线甲')
   await expect(panel(page)).toContainText('1●')
 })

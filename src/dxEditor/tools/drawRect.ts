@@ -1,5 +1,12 @@
+import type { StopId } from '#core/doc/types'
 import { IPointerEvent, Rect, Vector2 } from '@/dxCanvas'
-import { DragEvent, EditorEvent, KeyEvent, PointerEvent } from '@/dxEditor/event'
+import {
+  canonicalizeDraftObject,
+  insertRecordsCommand,
+  updateNodesCommand
+} from '../commands/editorCommands'
+import { getCommandHost } from '../commands/runtime'
+import { DragEvent, KeyEvent, PointerEvent } from '@/dxEditor/event'
 import globalConfig from '@/dxEditor/config'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import ToolBase from './toolBase'
@@ -13,6 +20,7 @@ export default class ToolDrawRect extends ToolBase {
   readonly type: string
   private start = new Vector2()
   private rect: Rect | null = null
+  private stop?: StopId
   private placement?: TablePlacement
   private ghost?: Rect
 
@@ -37,10 +45,16 @@ export default class ToolDrawRect extends ToolBase {
 
   onTap = () => {
     if (!this.table || !hasRoom(this.editor)) return
-    const rect = this.createRect()
-    this.defaultSize(rect)
-    this.editor.tree.add(rect)
-    this.commit(rect)
+    const draft = this.createRect()
+    this.defaultSize(draft)
+    const rec = canonicalizeDraftObject(draft)
+    draft.destroy()
+    const host = getCommandHost(this.editor)
+    insertRecordsCommand(host, [rec], { label: '添加' })
+    const live = host.getLiveNode(rec.uuid)
+    this.editor.tree?.render?.()
+    this.editor.tool.setActiveTool('operationGraph')
+    if (this.table && live?.parent === this.editor.tree) this.editor.selector.select(live)
   }
 
   private point(event: PointerEvent | DragEvent) {
@@ -75,37 +89,55 @@ export default class ToolDrawRect extends ToolBase {
 
   onDragStart = (event: DragEvent) => {
     if (!hasRoom(this.editor)) return
-    this.rect = this.createRect()
-    this.editor.tree.add(this.rect)
+    const draft = this.createRect()
+    const rec = canonicalizeDraftObject(draft)
+    draft.destroy()
+    const host = getCommandHost(this.editor)
+    this.stop = host.beginStop()
+    insertRecordsCommand(host, [rec], { label: '添加', interactive: true })
+    const live = host.getLiveNode(rec.uuid)
+    if (!(live instanceof Rect)) {
+      host.rollbackStop(this.stop)
+      this.stop = undefined
+      return
+    }
+    this.rect = live
     this.onDrag(event)
   }
 
   onDrag = (event: DragEvent) => {
     if (!this.rect) return
     const end = this.point(event)
-    this.rect.setRect(end.x - this.start.x, end.y - this.start.y)
-    this.editor.tree.render()
+    const rawW = end.x - this.start.x
+    const rawH = end.y - this.start.y
+    const posX = rawW < 0 ? this.start.x + rawW : this.start.x
+    const posY = rawH < 0 ? this.start.y + rawH : this.start.y
+    const width = Math.abs(rawW)
+    const height = Math.abs(rawH)
+    updateNodesCommand(
+      getCommandHost(this.editor),
+      [{ uuid: this.rect.uuid, patch: { position: [posX, posY], width, height } }],
+      { label: '添加', interactive: true }
+    )
+    this.editor.tree?.render?.()
   }
 
   onDragEnd = (event: DragEvent) => {
     if (!this.rect) return
     this.onDrag(event)
     const rect = this.rect
+    const stop = this.stop
     this.rect = null
+    this.stop = undefined
+    const host = getCommandHost(this.editor)
     if (Math.abs(rect.width) < 1 || Math.abs(rect.height) < 1) {
-      this.editor.tree.remove(rect)
+      if (stop !== undefined) host.rollbackStop(stop)
       this.editor.tool.setActiveTool('operationGraph')
-      this.editor.tree.render()
+      this.editor.tree?.render?.()
       return
     }
-    if (rect.width < 0) { rect.position.x += rect.width; rect.width = -rect.width }
-    if (rect.height < 0) { rect.position.y += rect.height; rect.height = -rect.height }
-    this.commit(rect)
-  }
-
-  private commit(rect: Rect) {
-    this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: rect }))
-    this.editor.tree.render()
+    if (stop !== undefined) host.squashStop(stop, '添加', [rect.uuid])
+    this.editor.tree?.render?.()
     this.editor.tool.setActiveTool('operationGraph')
     if (this.table && rect.parent === this.editor.tree) this.editor.selector.select(rect)
   }
@@ -143,7 +175,10 @@ export default class ToolDrawRect extends ToolBase {
       this.editor.domElement.removeEventListener('pointerleave', this.hideGhost)
       this.editor.removeEventListener(PointerEvent.MOVE, this.onMove)
     }
-    if (this.rect) this.editor.tree.remove(this.rect)
+    if (this.stop !== undefined) {
+      getCommandHost(this.editor).rollbackStop(this.stop)
+      this.stop = undefined
+    }
     this.rect = null
     this.editor.selector.hittable = true
     this.editor.guideline.visible = false

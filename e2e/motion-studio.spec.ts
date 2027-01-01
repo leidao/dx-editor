@@ -109,9 +109,8 @@ test('graphic effects offer safe reduced-motion trial, play without a gateway, a
   await btn(page,'呼吸光晕').click()
   await btn(page,'开始试播').click()
   await page.setViewportSize({width:390,height:780})
-  if ((await btn(page,'属性面板').getAttribute('aria-pressed')) !== 'true') {
-    await btn(page,'属性面板').click()
-  }
+  await expect(btn(page,'属性面板')).toHaveAttribute('aria-pressed','false')
+  await btn(page,'属性面板').click()
   await expect(display(page)).toBeVisible()
   await capture(page,'motion-390')
   const panel=page.locator('.dx-inspector-scroll')

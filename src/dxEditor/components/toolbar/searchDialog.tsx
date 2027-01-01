@@ -23,7 +23,7 @@ const SearchDialog = ({ onLocate }: { onLocate?: Locate }) => {
     const rebuild = () => {
       syncDocKey()
       const seq = ++buildSeqRef.current
-      const doc = editor.getDocument()
+      const doc = editor.docStore.doc
       void import('@/monitor/tagSearch')
         .then(({ buildDrawingDeviceTagIndex }) => {
           if (!active || seq !== buildSeqRef.current) return

@@ -181,10 +181,21 @@ export interface TransactOptions {
   readonly skipDefaultDerive?: boolean
 }
 
+export interface SquashOptions {
+  /** 为 true 时折叠后继续保留该停靠点，供长按方向键或连续滑块调色按步持续归并 */
+  readonly keepStop?: boolean
+}
+
+export interface DocHistoryState {
+  readonly undoStack: readonly Commit[]
+  readonly redoStack: readonly Commit[]
+}
+
 export interface DocStoreOptions {
   readonly freezeDoc?: boolean
   readonly maxHistory?: number
   readonly derive?: DocDeriveHook | readonly DocDeriveHook[]
+  readonly onHistoryTrim?: (droppedCount: number) => void
 }
 
 export type DocCommitListener = (commit: Commit) => void
@@ -198,10 +209,14 @@ export interface DocStore {
   readonly redoDepth: number
   transact(label: string, fn: (tx: Tx) => void, opts?: TransactOptions): Commit | null
   markStop(): StopId
-  squash(stop: StopId, label: string): Commit | null
+  releaseStop(stop: StopId): void
+  squash(stop: StopId, label: string, opts?: SquashOptions): Commit | null
   rollbackToStop(stop: StopId): Commit | null
   undo(): Commit | null
   redo(): Commit | null
+  getHistory(): DocHistoryState
+  exportHistory(): DocHistoryState
+  restoreHistory(state?: DocHistoryState): void
   clearHistory(): void
   resetDoc(nextDoc: Drawing): void
   subscribe(fn: DocCommitListener): () => void

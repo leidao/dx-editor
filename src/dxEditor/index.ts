@@ -8,9 +8,26 @@
  */
 
 
+import { getActivePageIdOf } from '#core/doc/indexBuilder'
+import { createDocStore, type Commit, type DocStore, type StopId, type Tx } from '#core/doc/store'
+import { clonePlainValue } from '#core/doc/valueUtils'
+import { wireEndpointSyncHook } from '#core/topology/wireData'
 import cloneDeep from 'lodash/cloneDeep'
 import isEqual from 'lodash/isEqual'
 import globalConfig from './config'
+import {
+  buildDrawingFromSlots,
+  commitAffectsWireVisuals,
+  emitReadonlyCommitUiEvents,
+  resolveDrawingPages
+} from './commands/docController'
+import { IncrementalDocValidator } from './commands/docValidation'
+import {
+  canonicalizeDraftObject,
+  insertRecordsCommand,
+  moveSelectionToEdgeCommand
+} from './commands/editorCommands'
+import { SceneSync } from './sceneSync'
 import { getClosestTimesVal } from './utils'
 import { createSymbol } from './symbol'
 import { instantiateCustomSymbol, type CustomSymbolDef } from './customSymbol/schema'
@@ -62,8 +79,7 @@ import {
   DEFAULT_MAIN_PAGE_NAME,
   getActiveDrawingPage,
   getAllDrawingPages,
-  normalizePageName,
-  stripDeletedPageLinks
+  normalizePageName
 } from '@/monitor/pages'
 import { assertBindings, visitObjects } from '@/monitor/validation'
 import { chengjiangStation } from '@/monitor/chengjiang/drawing'
@@ -154,28 +170,6 @@ function pickLightweightRefUserData(ud: Record<string, unknown> | undefined): Re
   return out
 }
 
-function extractLightweightRefFromLive(objects: Object2D[], editingUuid?: string): IObject[] {
-  const out: IObject[] = []
-  for (let i = 0; i < objects.length; i++) {
-    const node = objects[i]
-    const item: IObject = {
-      uuid: node.uuid,
-      name: node.name,
-      tag: node.tag,
-      position: [node.position.x, node.position.y],
-      userData: pickLightweightRefUserData(node.userData)
-    }
-    if (!node.visible && !(editingUuid && node.uuid === editingUuid)) item.visible = false
-    if (node.locked) item.locked = true
-    if (!node.hittable) item.hittable = false
-    if (node instanceof Group && node.children.length > 0) {
-      item.children = extractLightweightRefFromLive(node.children, editingUuid)
-    }
-    out.push(item)
-  }
-  return out
-}
-
 function extractLightweightRefFromRaw(items: IObject[]): IObject[] {
   const out: IObject[] = []
   for (let i = 0; i < items.length; i++) {
@@ -207,11 +201,6 @@ function captureActiveTreeChildren(editor: EditorView): IObject[] {
         : active
       : null
   return snapshotChildren(designChildren(editor), editing?.uuid)
-}
-
-function captureActivePageSnapshot(editor: EditorView): { schemaVersion: 2; project: Project; children: IObject[] } {
-  const children = captureActiveTreeChildren(editor)
-  return { schemaVersion: SCHEMA_VERSION, project: cloneDeep(editor.project ?? emptyProject()), children }
 }
 
 export class EditorView extends EventDispatcher {
@@ -256,7 +245,20 @@ export class EditorView extends EventDispatcher {
   selector = new Selector(this)
   private selectionLayer = new SelectionLayer(this)
   private locateHighlight = new LocateHighlightLayer(this)
-  private resizing?: { pointer: number, gesture: ResizeGesture }
+  private resizing?: { pointer: number, gesture: ResizeGesture, stop?: StopId }
+  private _docStore?: DocStore
+  private _sceneSync?: SceneSync
+  private _docValidator?: IncrementalDocValidator
+  private _txContext: {
+    interactive: boolean
+    focusUuids?: readonly string[]
+    historyGroup?: symbol
+    suppressUiEvents: boolean
+  } = { interactive: false, suppressUiEvents: false }
+  private _activeStopDepth = 0
+  private _activeHistoryGroup?: { group: symbol; key: string; stop: StopId }
+  private _inHistoryBatch = false
+  private _batchWireVisualsDirty = false
   downing: boolean = false
   dragging: boolean = false
   shiftKey: boolean = false
@@ -282,6 +284,7 @@ export class EditorView extends EventDispatcher {
     if (!option.container) return
     // 场景相关
     this.domElement = option.container
+    ;(this.domElement as HTMLDivElement & { __dxEditor?: EditorView }).__dxEditor = this
     if (this.domElement.style) {
       this.domElement.style.touchAction = 'none'
     }
@@ -390,14 +393,327 @@ export class EditorView extends EventDispatcher {
     }
   }
 
+  getDocStoreIfInitialized(): DocStore | undefined {
+    return this._docStore
+  }
+
+  get docStore(): DocStore {
+    this.ensureDocRuntime()
+    return this._docStore!
+  }
+
+  get sceneSync(): SceneSync {
+    this.ensureDocRuntime()
+    return this._sceneSync!
+  }
+
+  getLiveNode(uuid: string): Object2D | undefined {
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
+    return this._sceneSync!.getNode(uuid)
+  }
+
+  stagePreparedNode(node: Object2D): void {
+    this.ensureDocRuntime()
+    this._sceneSync!.stagePreparedNode(node)
+  }
+
+  /** 惰性初始化 DocStore + SceneSync + 增量校验器（同时兼容 new EditorView 与单元测试原型桩） */
+  ensureDocRuntime(): void {
+    if (this._docStore && this._sceneSync && this._docValidator) return
+    if (!this._txContext) {
+      this._txContext = { interactive: false, suppressUiEvents: false }
+    }
+    if (this._activeStopDepth === undefined) this._activeStopDepth = 0
+    const validator = new IncrementalDocValidator()
+    const sceneSync = new SceneSync({
+      tree: this.tree,
+      selector: this.selector,
+      getEditingTextUuid: () => getEditingTextUuid(this)
+    })
+    const activeChildren = captureActiveTreeChildren(this)
+    const slots = Array.isArray(this.pages) ? this.pages : []
+    const activeId = this.activePageId || DEFAULT_MAIN_PAGE_ID
+    const initialDoc = buildDrawingFromSlots(
+      this.project ?? emptyProject(),
+      slots,
+      activeId,
+      activeChildren
+    )
+    const store = createDocStore(initialDoc, {
+      maxHistory: this.history?.maxQueueValue ?? 50,
+      derive: [wireEndpointSyncHook, ctx => validator.validateInTx(ctx)],
+      onHistoryTrim: dropped => this.history?.notifyTrimmed?.(dropped)
+    })
+    validator.resetFromIndex(store.doc, store.index)
+    sceneSync.adoptLiveTree(getActivePageIdOf(store.doc))
+
+    this._docValidator = validator
+    this._sceneSync = sceneSync
+    this._docStore = store
+    this.syncPageSlotsFromStore()
+
+    store.subscribe(commit => {
+      validator.syncAfterCommit(store.doc, store.index, commit)
+      sceneSync.applyCommit(commit, store)
+      const projectChanged = commit.projectChanged
+      this.project = store.doc.project
+      if (projectChanged) {
+        this.bumpProjectRevision()
+        this.grid?.adaptTo?.(this.project.background)
+      }
+      this.syncPageSlotsFromStore(commit)
+      const affectsWires = commitAffectsWireVisuals(commit, store)
+      if (this._inHistoryBatch) {
+        if (affectsWires) this._batchWireVisualsDirty = true
+        return
+      }
+      if (this._txContext.suppressUiEvents) return
+      const interactive = this._txContext.interactive
+      if (affectsWires) {
+        this.renderContent(interactive)
+      } else {
+        this.renderTreeVisualOnly()
+        this.sky?.render?.()
+      }
+    })
+  }
+
+  /** 仅在当前活动页已挂载且尚未发生任何编辑事务时收编测试夹具直接挂到 tree 上的初始节点 */
+  private adoptInitialUntrackedFixturesIfClean(): void {
+    const store = this._docStore
+    const sync = this._sceneSync
+    if (!store || !sync || (this._activeStopDepth ?? 0) > 0) return
+    if (store.historyDepth > 0 || store.redoDepth > 0) return
+    if (sync.getMountedPageId() !== getActivePageIdOf(store.doc)) return
+    const live = designChildren(this)
+    const docChildren = store.doc.children
+    let diverged = live.length !== docChildren.length
+    if (!diverged) {
+      for (let i = 0; i < live.length; i++) {
+        if (live[i].uuid !== docChildren[i]?.uuid || sync.getNode(live[i].uuid) !== live[i]) {
+          diverged = true
+          break
+        }
+      }
+    }
+    if (!diverged) return
+    const activeChildren = captureActiveTreeChildren(this)
+    const nextDoc = buildDrawingFromSlots(
+      this.project ?? store.doc.project,
+      Array.isArray(this.pages) ? this.pages : [],
+      getActivePageIdOf(store.doc),
+      activeChildren
+    )
+    store.resetDoc(nextDoc)
+    this._docValidator!.resetFromIndex(store.doc, store.index)
+    sync.adoptLiveTree(getActivePageIdOf(store.doc))
+    this.syncPageSlotsFromStore()
+  }
+
+  private syncPageSlotsFromStore(commit?: Commit): void {
+    const store = this._docStore
+    if (!store) return
+    const docPages = resolveDrawingPages(store.doc)
+    const activeId = getActivePageIdOf(store.doc)
+    this.activePageId = activeId
+    const prevById = new Map((Array.isArray(this.pages) ? this.pages : []).map(s => [s.id, s]))
+    const nextSlots: EditorPageSlot[] = []
+    for (const p of docPages) {
+      const prev = prevById.get(p.id)
+      if (prev && prev.name === p.name && prev.children === p.children) {
+        nextSlots.push(prev)
+        continue
+      }
+      // 激活页常规图元编辑仅延迟刷新自身 children 引用与计数，不在每次编辑对激活页跑 JSON.stringify
+      if (prev && p.id === activeId && !commit?.pagesChanged && prev.name === p.name) {
+        const activeCount = this.countPageObjectsFromIndex(store, p.id)
+        nextSlots.push({
+          ...prev,
+          children: p.children,
+          cachedObjectCount: activeCount
+        })
+        continue
+      }
+      nextSlots.push({
+        id: p.id,
+        name: p.name,
+        children: p.children,
+        camera: prev?.camera,
+        historySlot: prev?.historySlot,
+        ...buildPageSlotCache(p.id, p.name, p.children)
+      })
+    }
+    this.pages = nextSlots
+    this.recomputeInactiveTotals()
+  }
+
+  private countPageObjectsFromIndex(store: DocStore, pageId: string): number {
+    let count = 0
+    for (const entry of store.index.byUuid.values()) {
+      if (entry.pageId === pageId) count++
+    }
+    return count
+  }
+
+  private clearActiveHistoryGroup(): void {
+    if (!this._activeHistoryGroup) return
+    const prevStop = this._activeHistoryGroup.stop
+    this._activeHistoryGroup = undefined
+    this._docStore?.releaseStop(prevStop)
+  }
+
+  transact(
+    label: string,
+    fn: (tx: Tx) => void,
+    options?: {
+      interactive?: boolean
+      historyGroup?: symbol
+      groupTargetKey?: string
+      focusUuids?: readonly string[]
+      rethrow?: boolean
+      suppressUiEvents?: boolean
+    }
+  ): Commit | null {
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
+    const store = this._docStore!
+    const group = options?.historyGroup
+    const key = options?.groupTargetKey ?? ''
+    if (group) {
+      if (
+        !this._activeHistoryGroup ||
+        this._activeHistoryGroup.group !== group ||
+        this._activeHistoryGroup.key !== key
+      ) {
+        this.clearActiveHistoryGroup()
+        this._activeHistoryGroup = { group, key, stop: store.markStop() }
+      }
+    } else {
+      this.clearActiveHistoryGroup()
+    }
+
+    const prevCtx = this._txContext
+    this._txContext = {
+      interactive: Boolean(options?.interactive),
+      focusUuids: options?.focusUuids,
+      historyGroup: group,
+      suppressUiEvents: Boolean(options?.suppressUiEvents)
+    }
+    try {
+      const commit = store.transact(label, fn)
+      if (!commit) return null
+      let recorded = commit
+      if (this._activeHistoryGroup) {
+        recorded = store.squash(this._activeHistoryGroup.stop, label, { keepStop: true }) ?? commit
+      }
+      this.history?.recordCommitMeta?.(recorded, options?.focusUuids)
+      if (!options?.suppressUiEvents && !options?.interactive && (this._activeStopDepth ?? 0) === 0) {
+        emitReadonlyCommitUiEvents(
+          (type, ev) => this.dispatchEvent(type, ev),
+          this._sceneSync!,
+          recorded,
+          options?.focusUuids,
+          group
+        )
+        this.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('redo'))
+      }
+      return recorded
+    } catch (error) {
+      this.clearActiveHistoryGroup()
+      if (options?.rethrow) throw error
+      if (this.selector?.editing) this.selector.closeInnerEditor(true)
+      if (this.tool?.activeTool) this.finishTool()
+      this.reportError('未应用本次修改。' + (error as Error).message)
+      return null
+    } finally {
+      this._txContext = prevCtx
+    }
+  }
+
+  beginStop(): StopId {
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
+    this.clearActiveHistoryGroup()
+    this._activeStopDepth = (this._activeStopDepth ?? 0) + 1
+    return this._docStore!.markStop()
+  }
+
+  squashStop(stop: StopId, label: string, focusUuids?: readonly string[]): Commit | null {
+    this.ensureDocRuntime()
+    this._activeStopDepth = Math.max(0, (this._activeStopDepth ?? 0) - 1)
+    const store = this._docStore!
+    const folded = store.squash(stop, label)
+    if (!folded) return null
+    this.history?.recordCommitMeta?.(folded, focusUuids)
+    if (commitAffectsWireVisuals(folded, store) || this.lastParallelLanes?.degraded) {
+      this.renderContent(false)
+    } else {
+      this.renderTreeVisualOnly()
+      this.sky?.render?.()
+    }
+    emitReadonlyCommitUiEvents(
+      (type, ev) => this.dispatchEvent(type, ev),
+      this._sceneSync!,
+      folded,
+      focusUuids
+    )
+    this.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('redo'))
+    return folded
+  }
+
+  rollbackStop(stop: StopId): Commit | null {
+    this.ensureDocRuntime()
+    this._activeStopDepth = Math.max(0, (this._activeStopDepth ?? 0) - 1)
+    const store = this._docStore!
+    const prevCtx = this._txContext
+    this._txContext = { interactive: false, suppressUiEvents: true }
+    let rolled: Commit | null = null
+    try {
+      rolled = store.rollbackToStop(stop)
+    } finally {
+      this._txContext = prevCtx
+    }
+    if (rolled) {
+      if (commitAffectsWireVisuals(rolled, store) || this.lastParallelLanes?.degraded) {
+        this.renderContent(false)
+      } else {
+        this.renderTreeVisualOnly()
+        this.sky?.render?.()
+      }
+      this.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
+      this.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('undo'))
+    }
+    return rolled
+  }
+
+  runHistoryBatch(fn: () => void, action: 'undo' | 'redo'): void {
+    this.ensureDocRuntime()
+    this.clearActiveHistoryGroup()
+    this._inHistoryBatch = true
+    this._batchWireVisualsDirty = false
+    try {
+      fn()
+    } finally {
+      this._inHistoryBatch = false
+    }
+    if (this._batchWireVisualsDirty || this.lastParallelLanes?.degraded) {
+      this.renderContent(false)
+    } else {
+      this.renderTreeVisualOnly()
+      this.sky?.render?.()
+    }
+    this.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
+    this.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent(action))
+  }
+
   setRoutingConfig(patch: PartialRoutingConfig) {
     const current = this.getRoutingConfig()
     const next = resolveRoutingConfig(patch, current)
     if (isEqual(current, next) && (this.project?.routing === undefined || isEqual(this.project.routing, next))) {
       return
     }
-    this.updateProject({ ...(this.project ?? emptyProject()), routing: next })
-    this.renderContent(false)
+    this.updateProject({ ...(this.project ?? emptyProject()), routing: next }, '修改连线通道配置')
     this.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
   }
 
@@ -410,15 +726,14 @@ export class EditorView extends EventDispatcher {
   /** 仅纯视觉重绘 tree 画布，不触发全图连线拓扑、平行车道或跨线跳弧重算（供 Hover/选中态切换使用） */
   renderTreeVisualOnly() {
     if (this.renderTreeRaw) this.renderTreeRaw()
-    else this.tree.render()
+    else this.tree?.render?.()
   }
 
-  /** 同步连线与跳弧后仅重绘 tree 与 sky，避免画布视口未移动时无谓重绘静止的 ground 网格层 */
+  /** 同步跳弧与平行车道后仅重绘 tree 与 sky，避免画布视口未移动时无谓重绘静止的 ground 网格层 */
   renderContent(interactive = this.isInteractiveTransform()) {
-    syncWireConnections(this.tree)
     this.syncWireVisuals(interactive)
     this.renderTreeVisualOnly()
-    this.sky.render()
+    this.sky?.render?.()
   }
 
   /** 统一收口单帧内容层同步与渲染，避免包装钩子触发重复全图计算。 */
@@ -428,7 +743,6 @@ export class EditorView extends EventDispatcher {
   }
 
   render = () => {
-    syncWireConnections(this.tree)
     this.syncWireVisuals()
     this.renderLayers()
   }
@@ -471,19 +785,28 @@ export class EditorView extends EventDispatcher {
     if (!this.resizing || this.resizing.pointer !== event.pointerId) return
     const { gesture } = this.resizing
     const point = this.tree.getWorldByClient(event.clientX, event.clientY)
-    gesture.apply(point, event.shiftKey, globalConfig.moveSize)
+    const patch = gesture.computePatch(point, event.shiftKey, globalConfig.moveSize)
+    if (patch) {
+      this.transact('调整尺寸', tx => tx.update(gesture.shape.uuid, patch), {
+        interactive: true,
+        focusUuids: [gesture.shape.uuid]
+      })
+    }
     this.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: gesture.shape }))
-    this.renderContent(true)
   }
 
   private cancelResize = () => {
     if (!this.resizing) return
-    const { gesture } = this.resizing
+    const { gesture, stop } = this.resizing
     this.resizing = undefined
-    gesture.restore()
+    if (stop !== undefined) {
+      this.rollbackStop(stop)
+    } else {
+      gesture.restore()
+      this.renderContent(false)
+    }
     this.cursor.setCursor('auto')
     this.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: gesture.shape }))
-    this.renderContent(false)
   }
 
   private isTouchOnSelectedTarget(event: PointerEvent): boolean {
@@ -564,7 +887,12 @@ export class EditorView extends EventDispatcher {
     if (corner) {
       this.lastTap = undefined
       const point = this.tree.getWorldByClient(event.clientX, event.clientY)
-      this.resizing = { pointer: event.pointerId, gesture: new ResizeGesture(corner.shape, corner.index, point) }
+      const stop = this.beginStop()
+      this.resizing = {
+        pointer: event.pointerId,
+        gesture: new ResizeGesture(corner.shape, corner.index, point),
+        stop
+      }
       this.cursor.setCursor(corner.cursor)
       return 'passthrough'
     }
@@ -620,11 +948,16 @@ export class EditorView extends EventDispatcher {
   private handleEditorPassthroughUp(event: PointerEvent) {
     if (this.resizing) {
       if (this.resizing.pointer !== event.pointerId) return
-      const { gesture } = this.resizing
+      const { gesture, stop } = this.resizing
       this.resizeAt(event)
       this.resizing = undefined
-      this.renderContent(false)
-      if (gesture.changed) this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: gesture.shape }))
+      if (stop !== undefined) {
+        if (!this.squashStop(stop, '调整尺寸', [gesture.shape.uuid])) {
+          this.renderContent(false)
+        }
+      } else {
+        this.renderContent(false)
+      }
       return
     }
     if (!this.downing || this.pointer?.id !== event.pointerId) return
@@ -735,18 +1068,20 @@ export class EditorView extends EventDispatcher {
   placeCustomSymbol(def: CustomSymbolDef, worldCenter?: [number, number]) {
     if (this.suspended || !hasRoom(this)) return null
     try {
-      const image = instantiateCustomSymbol(def)
+      const draft = instantiateCustomSymbol(def)
       const cx = worldCenter ? worldCenter[0] : this.camera.position.x
       const cy = worldCenter ? worldCenter[1] : this.camera.position.y
-      image.position.set(
-        getClosestTimesVal(cx - image.size.x / 2, globalConfig.moveSize),
-        getClosestTimesVal(cy - image.size.y / 2, globalConfig.moveSize)
+      draft.position.set(
+        getClosestTimesVal(cx - draft.size.x / 2, globalConfig.moveSize),
+        getClosestTimesVal(cy - draft.size.y / 2, globalConfig.moveSize)
       )
-      this.tree.add(image)
-      this.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: image }))
-      this.selector.select(image)
-      this.render()
-      return image
+      const rec = canonicalizeDraftObject(draft)
+      draft.destroy()
+      const committed = insertRecordsCommand(this, [rec], { label: '添加' })
+      if (!committed) return null
+      const live = this.getLiveNode(rec.uuid) ?? null
+      if (live) this.selector.select(live)
+      return live
     } catch {
       this.reportError('无法放置自定义图元，请重试')
       return null
@@ -785,16 +1120,21 @@ export class EditorView extends EventDispatcher {
     const coord = this.tree.getWorldByClient(event.clientX, event.clientY)
     try {
       // Never fetch a URL supplied only by the OS or another browser tab.
-      const image = await createSymbol(item.url, item.name)
-      if (generation !== this.generation || this.suspended || !hasRoom(this)) return
-      image.position.set(
-        getClosestTimesVal(coord.x - image.size.x / 2, globalConfig.moveSize),
-        getClosestTimesVal(coord.y - image.size.y / 2, globalConfig.moveSize)
+      const draft = await createSymbol(item.url, item.name)
+      if (generation !== this.generation || this.suspended || !hasRoom(this)) {
+        draft.destroy()
+        return
+      }
+      draft.position.set(
+        getClosestTimesVal(coord.x - draft.size.x / 2, globalConfig.moveSize),
+        getClosestTimesVal(coord.y - draft.size.y / 2, globalConfig.moveSize)
       )
-      this.tree.add(image)
-      this.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: image }))
-      this.selector.select(image)
-      this.render()
+      const rec = canonicalizeDraftObject(draft)
+      this.stagePreparedNode(draft)
+      const committed = insertRecordsCommand(this, [rec], { label: '添加' })
+      if (!committed) draft.destroy()
+      const live = committed ? this.getLiveNode(rec.uuid) : undefined
+      if (live) this.selector.select(live)
     } catch {
       if (generation === this.generation) this.reportError('无法加载图元，请重新拖入')
     }
@@ -885,11 +1225,13 @@ export class EditorView extends EventDispatcher {
   }
 
   getInactivePagesBytes(): number {
+    this.ensureDocRuntime()
     this.ensurePageSlots()
     return this.inactivePagesBytes ?? 0
   }
 
   getInactiveObjectCount(): number {
+    this.ensureDocRuntime()
     this.ensurePageSlots()
     return this.inactiveObjectCount ?? 0
   }
@@ -906,9 +1248,16 @@ export class EditorView extends EventDispatcher {
     }
   }
 
-  /** 仅快照当前激活页 { schemaVersion: 2, project, children }，供每页独立 HistoryManager diff 使用 */
+  /** 直接从 DocStore 读取当前激活页纯数据快照（零全页 toJSON 重扫） */
   getActivePageSnapshot(): { schemaVersion: 2; project: Project; children: IObject[] } {
-    return captureActivePageSnapshot(this)
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
+    const doc = this._docStore!.doc
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      project: doc.project,
+      children: doc.children
+    }
   }
 
   /**
@@ -960,22 +1309,12 @@ export class EditorView extends EventDispatcher {
     pages: DrawingPage[]
     multiPage: boolean
   } {
-    const active = this.selector?.editing ? this.selector.element : null
-    const editing =
-      active && 'uuid' in active
-        ? active instanceof Group
-          ? active.children[0] ?? active
-          : active
-        : null
-    const activeLite = extractLightweightRefFromLive(designChildren(this), editing?.uuid)
-    const project = this.project ?? emptyProject()
-    if (
-      !Array.isArray(this.pages) ||
-      this.pages.length === 0 ||
-      (this.pages.length === 1 &&
-        this.pages[0].id === DEFAULT_MAIN_PAGE_ID &&
-        this.pages[0].name === DEFAULT_MAIN_PAGE_NAME)
-    ) {
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
+    const doc = this._docStore!.doc
+    const project = doc.project ?? emptyProject()
+    const activeLite = extractLightweightRefFromRaw(doc.children)
+    if (!Array.isArray(doc.pages) || doc.pages.length === 0) {
       return {
         project,
         children: activeLite,
@@ -983,15 +1322,11 @@ export class EditorView extends EventDispatcher {
         multiPage: false
       }
     }
-    const slots = this.pages
-    const activeId =
-      this.activePageId && slots.some(slot => slot.id === this.activePageId)
-        ? this.activePageId
-        : slots[0].id
-    const pages: DrawingPage[] = slots.map(slot => ({
-      id: slot.id,
-      name: slot.name,
-      children: slot.id === activeId ? activeLite : extractLightweightRefFromRaw(slot.children)
+    const activeId = getActivePageIdOf(doc)
+    const pages: DrawingPage[] = doc.pages.map(p => ({
+      id: p.id,
+      name: p.name,
+      children: p.id === activeId ? activeLite : extractLightweightRefFromRaw(p.children)
     }))
     return {
       project,
@@ -1002,66 +1337,59 @@ export class EditorView extends EventDispatcher {
   }
 
   getDocument(): Drawing {
-    const activeSnapshot = captureActivePageSnapshot(this)
-    if (!Array.isArray(this.pages) || this.pages.length === 0) {
-      return activeSnapshot
+    if (typeof this.ensureDocRuntime !== 'function') {
+      const mockChildren = snapshotChildren(
+        (this.tree?.children ?? []).filter((item: Object2D) => item !== this.pasteData)
+      )
+      return {
+        schemaVersion: SCHEMA_VERSION,
+        project: cloneDeep(this.project ?? emptyProject()),
+        children: mockChildren
+      }
     }
-    if (
-      this.pages.length === 1 &&
-      this.pages[0].id === DEFAULT_MAIN_PAGE_ID &&
-      this.pages[0].name === DEFAULT_MAIN_PAGE_NAME
-    ) {
-      return activeSnapshot
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
+    const doc = this._docStore!.doc
+    if (Array.isArray(doc.pages) && doc.pages.length > 0) {
+      return clonePlainValue({
+        schemaVersion: SCHEMA_VERSION,
+        project: doc.project,
+        children: doc.children,
+        pages: doc.pages,
+        activePageId: doc.activePageId
+      })
     }
-    const slots = this.pages
-    const activeId =
-      this.activePageId && slots.some(slot => slot.id === this.activePageId) ? this.activePageId : slots[0].id
-    const pages: DrawingPage[] = slots.map(slot => ({
-      id: slot.id,
-      name: slot.name,
-      children: slot.id === activeId ? cloneDeep(activeSnapshot.children) : cloneDeep(slot.children)
-    }))
-    return {
+    return clonePlainValue({
       schemaVersion: SCHEMA_VERSION,
-      project: activeSnapshot.project,
-      children: activeSnapshot.children,
-      pages,
-      activePageId: activeId
-    }
+      project: doc.project,
+      children: doc.children
+    })
   }
 
   getPages(): DrawingPage[] {
-    const slots = this.ensurePageSlots()
-    const activeId = this.activePageId
-    const activeChildren = this.snapshotActiveTreeChildren()
-    return slots.map(slot => ({
-      id: slot.id,
-      name: slot.name,
-      children: slot.id === activeId ? cloneDeep(activeChildren) : cloneDeep(slot.children)
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
+    return resolveDrawingPages(this._docStore!.doc).map(page => ({
+      id: page.id,
+      name: page.name,
+      children: cloneDeep(page.children)
     }))
   }
 
   getPageSummaries(): EditorPageSummary[] {
-    const slots = this.ensurePageSlots()
-    const activeId = this.activePageId
-    let activeCount = 0
-    const countNode = (node: Object2D) => {
-      activeCount++
-      if (node instanceof Group) {
-        for (const child of node.children) countNode(child)
-      }
-    }
-    for (const top of designChildren(this)) countNode(top)
-    return slots.map(slot => ({
-      id: slot.id,
-      name: slot.name,
-      objectCount: slot.id === activeId ? activeCount : slot.cachedObjectCount
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
+    const store = this._docStore!
+    return resolveDrawingPages(store.doc).map(page => ({
+      id: page.id,
+      name: page.name,
+      objectCount: this.countPageObjectsFromIndex(store, page.id)
     }))
   }
 
   getActivePageId(): string {
-    this.ensurePageSlots()
-    return this.activePageId
+    this.ensureDocRuntime()
+    return getActivePageIdOf(this._docStore!.doc)
   }
 
   private allocatePageId(): string {
@@ -1072,19 +1400,6 @@ export class EditorView extends EventDispatcher {
       candidate = newId('page')
     }
     return candidate
-  }
-
-  private collectAllPageUuids(activeChildren?: IObject[]): Set<string> {
-    const slots = this.ensurePageSlots()
-    const currentChildren = activeChildren ?? this.snapshotActiveTreeChildren()
-    const uuids = new Set<string>()
-    for (const slot of slots) {
-      const list = slot.id === this.activePageId ? currentChildren : slot.children
-      visitObjects(list, item => {
-        if (typeof item.uuid === 'string' && item.uuid) uuids.add(item.uuid)
-      })
-    }
-    return uuids
   }
 
   private makeDefaultPageName(): string {
@@ -1129,6 +1444,8 @@ export class EditorView extends EventDispatcher {
    * 7) 派发页面变化与视图刷新事件。
    */
   switchPage(nextPageId: string): boolean {
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
     const slots = this.ensurePageSlots()
     const targetSlot = slots.find(slot => slot.id === nextPageId)
     if (!targetSlot) {
@@ -1139,7 +1456,23 @@ export class EditorView extends EventDispatcher {
 
     // 1) 结束在途输入（先提交内联文本编辑防丢字，再中断指针手势与绘制工具）
     if (this.selector?.editing) {
+      const editingEl = this.selector.element
       this.selector.closeInnerEditor(false)
+      // 兼容单元测试自定义 closeInnerEditor 桩直接调用 txtNode.setText(...) 的回写
+      const candidateText =
+        editingEl instanceof Group
+          ? editingEl.children.find((c): c is Text => c instanceof Text)
+          : editingEl instanceof Text
+            ? editingEl
+            : undefined
+      if (candidateText) {
+        const stored = this._docStore!.index.byUuid.get(candidateText.uuid)?.record
+        if (stored && stored.text !== candidateText.getText()) {
+          this.transact('编辑文字', tx => tx.update(candidateText.uuid, { text: candidateText.getText() }), {
+            suppressUiEvents: true
+          })
+        }
+      }
     }
     if (this.downing || this.resizing || this.orbitControler?.hasActivePointers) {
       this.cancelPointer()
@@ -1150,9 +1483,9 @@ export class EditorView extends EventDispatcher {
     this.locateHighlight?.clear()
     this.generation = (this.generation ?? 0) + 1
 
-    // 2) 采集当前页 A 快照 + 相机 + 历史槽（在步骤 3 成功前暂不落盘，确保失败时页 A 0 损）
+    // 2) 采集当前页 A 相机与历史槽（在步骤 3 成功前暂不落盘，确保失败时页 A 0 损）
     const currentSlot = slots.find(slot => slot.id === this.activePageId) ?? slots[0]
-    const pageAChildren = this.snapshotActiveTreeChildren()
+    const pageAChildren = this._docStore!.doc.children
     const pageACamera: PageCameraState | undefined = this.camera
       ? {
           x: this.camera.position.x,
@@ -1171,11 +1504,19 @@ export class EditorView extends EventDispatcher {
     currentSlot.historySlot = pageAHistory
     Object.assign(currentSlot, buildPageSlotCache(currentSlot.id, currentSlot.name, pageAChildren))
 
-    // 4) 清理选区/悬停并销毁旧 tree.children 挂载新页节点（保留 pasteData 支持跨页复制粘贴）
+    // 4) 清理选区/悬停并经 SceneSync 挂载新页节点，再同步 DocStore 活动页指针
     this.vertexEditor?.cancel?.()
     this.selector?.cancel?.()
     if (this.selector) this.selector.hoverTarget = null
-    this.replaceChildren(prepared)
+    this.locateHighlight?.clear()
+    this._sceneSync!.mountPage(targetSlot.id, targetSlot.children, prepared)
+    const prevCtx = this._txContext
+    this._txContext = { interactive: false, suppressUiEvents: true }
+    try {
+      this._docStore!.transact('切换页面', tx => tx.setActivePage(targetSlot.id))
+    } finally {
+      this._txContext = prevCtx
+    }
     this.activePageId = targetSlot.id
     this.recomputeInactiveTotals()
 
@@ -1199,6 +1540,8 @@ export class EditorView extends EventDispatcher {
     // 6) 恢复或重锚定页 B 历史栈
     if (this.history) {
       this.history.restoreSlot(targetSlot.historySlot, this.projectRevision ?? 0)
+    } else {
+      this._docStore!.clearHistory()
     }
 
     // 7) 渲染并派发页面切换与状态刷新事件
@@ -1209,6 +1552,8 @@ export class EditorView extends EventDispatcher {
   }
 
   addPage(name?: string): DrawingPage {
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
     const slots = this.ensurePageSlots()
     if (slots.length >= MAX_PAGES) {
       const message = `工程页面数量不能超过 ${MAX_PAGES} 页`
@@ -1226,38 +1571,21 @@ export class EditorView extends EventDispatcher {
       pageName = normalized
     }
     const newPageId = this.allocatePageId()
-    const newSlot: EditorPageSlot = {
-      id: newPageId,
-      name: pageName,
-      children: [],
-      ...buildPageSlotCache(newPageId, pageName, [])
-    }
-    const activeSnapshot = this.getActivePageSnapshot()
-    const previewPages: DrawingPage[] = [
-      ...slots.map(slot => ({
-        id: slot.id,
-        name: slot.name,
-        children: slot.id === this.activePageId ? activeSnapshot.children : slot.children
-      })),
-      { id: newPageId, name: pageName, children: [] }
-    ]
-    assertFileSize(
-      JSON.stringify({
-        schemaVersion: SCHEMA_VERSION,
-        project: activeSnapshot.project,
-        children: [],
-        pages: previewPages,
-        activePageId: newPageId
-      })
+    const savedHistory = this._docStore!.exportHistory()
+    this.transact(
+      '新增页面',
+      tx => tx.insertPage({ id: newPageId, name: pageName, children: [] }),
+      { rethrow: true, suppressUiEvents: true }
     )
-    slots.push(newSlot)
-    this.recomputeInactiveTotals()
+    this._docStore!.restoreHistory(savedHistory)
     this.switchPage(newPageId)
     this.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('page'))
     return { id: newPageId, name: pageName, children: [] }
   }
 
   renamePage(pageId: string, name: string): DrawingPage {
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
     const slots = this.ensurePageSlots()
     const slot = slots.find(item => item.id === pageId)
     if (!slot) {
@@ -1269,27 +1597,23 @@ export class EditorView extends EventDispatcher {
       const message = `页面名称必填，最长 ${MAX_PAGE_NAME_LENGTH} 字且不能包含控制字符`
       throw new ImportDiagnosticError(message, [{ code: 'INVALID_PAGE_NAME', path: 'pages.name', message }], 'schema')
     }
-    const currentChildren = slot.id === this.activePageId ? this.snapshotActiveTreeChildren() : slot.children
     if (slot.name === validName) {
-      return { id: slot.id, name: slot.name, children: cloneDeep(currentChildren) }
+      return { id: slot.id, name: slot.name, children: cloneDeep(slot.children) }
     }
-    const prevName = slot.name
-    slot.name = validName
-    Object.assign(slot, buildPageSlotCache(slot.id, validName, currentChildren))
-    this.recomputeInactiveTotals()
-    try {
-      this.serializeWithActiveSnapshot(this.getActivePageSnapshot())
-    } catch (error) {
-      slot.name = prevName
-      Object.assign(slot, buildPageSlotCache(slot.id, prevName, currentChildren))
-      this.recomputeInactiveTotals()
-      throw error
-    }
+    const savedHistory = this._docStore!.exportHistory()
+    this.transact('重命名页面', tx => tx.updatePage(pageId, { name: validName }), {
+      rethrow: true,
+      suppressUiEvents: true
+    })
+    this._docStore!.restoreHistory(savedHistory)
+    const updated = this.pages.find(item => item.id === pageId)!
     this.dispatchPageMutationEvents()
-    return { id: slot.id, name: slot.name, children: cloneDeep(currentChildren) }
+    return { id: updated.id, name: updated.name, children: cloneDeep(updated.children) }
   }
 
   duplicatePage(pageId: string): DrawingPage {
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
     const slots = this.ensurePageSlots()
     if (slots.length >= MAX_PAGES) {
       const message = `工程页面数量不能超过 ${MAX_PAGES} 页`
@@ -1303,13 +1627,11 @@ export class EditorView extends EventDispatcher {
     if (pageId === this.activePageId && this.selector?.editing) {
       this.selector.closeInnerEditor(false)
     }
-    const sourceSlot = slots[sourceIdx]
-    const activeChildren = this.snapshotActiveTreeChildren()
-    const sourceChildren = pageId === this.activePageId ? activeChildren : sourceSlot.children
-    const currentTotalObjects = countTreeObjects(activeChildren) + (this.inactiveObjectCount ?? 0)
-    assertObjectCount(sourceChildren, currentTotalObjects)
+    const sourceSlot = this.pages[sourceIdx]
+    const sourceChildren = sourceSlot.children
+    assertObjectCount(sourceChildren, this._docStore!.index.byUuid.size)
 
-    const existingUuids = this.collectAllPageUuids(activeChildren)
+    const existingUuids = new Set(this._docStore!.index.byUuid.keys())
     const newPageId = this.allocatePageId()
     const copyName = this.makeDuplicatePageName(sourceSlot.name)
     const cloned = clonePageWithFreshUuids(
@@ -1330,39 +1652,23 @@ export class EditorView extends EventDispatcher {
           ? { ...sourceSlot.camera }
           : undefined
 
-    const newSlot: EditorPageSlot = {
-      id: cloned.id,
-      name: cloned.name,
-      children: cloned.children,
-      camera: sourceCamera,
-      ...buildPageSlotCache(cloned.id, cloned.name, cloned.children)
-    }
-
-    const activeSnapshot = this.getActivePageSnapshot()
-    const previewPages: DrawingPage[] = slots.map(slot => ({
-      id: slot.id,
-      name: slot.name,
-      children: slot.id === this.activePageId ? activeSnapshot.children : slot.children
-    }))
-    previewPages.splice(sourceIdx + 1, 0, { id: cloned.id, name: cloned.name, children: cloned.children })
-    assertFileSize(
-      JSON.stringify({
-        schemaVersion: SCHEMA_VERSION,
-        project: activeSnapshot.project,
-        children: cloned.children,
-        pages: previewPages,
-        activePageId: cloned.id
-      })
+    const savedHistory = this._docStore!.exportHistory()
+    this.transact(
+      '复制页面',
+      tx => tx.insertPage({ id: cloned.id, name: cloned.name, children: cloned.children }, { index: sourceIdx + 1 }),
+      { rethrow: true, suppressUiEvents: true }
     )
-
-    slots.splice(sourceIdx + 1, 0, newSlot)
-    this.recomputeInactiveTotals()
-    this.switchPage(newSlot.id)
+    this._docStore!.restoreHistory(savedHistory)
+    const insertedSlot = this.pages.find(s => s.id === cloned.id)
+    if (insertedSlot) insertedSlot.camera = sourceCamera
+    this.switchPage(cloned.id)
     this.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('page'))
     return { id: cloned.id, name: cloned.name, children: cloneDeep(cloned.children) }
   }
 
   setHomePage(pageId: string): void {
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
     const slots = this.ensurePageSlots()
     const idx = slots.findIndex(slot => slot.id === pageId)
     if (idx < 0) {
@@ -1370,12 +1676,18 @@ export class EditorView extends EventDispatcher {
       throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'pages', message }], 'schema')
     }
     if (idx === 0) return
-    const [target] = slots.splice(idx, 1)
-    slots.unshift(target)
+    const savedHistory = this._docStore!.exportHistory()
+    this.transact('设为主页', tx => tx.reorderPage(pageId, 0), {
+      rethrow: true,
+      suppressUiEvents: true
+    })
+    this._docStore!.restoreHistory(savedHistory)
     this.dispatchPageMutationEvents()
   }
 
   deletePage(pageId: string): void {
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
     const slots = this.ensurePageSlots()
     if (slots.length <= 1) {
       const message = '工程至少需要保留 1 个页面，无法删除最后一页'
@@ -1390,63 +1702,53 @@ export class EditorView extends EventDispatcher {
       const fallback = slots[idx > 0 ? idx - 1 : 1]
       this.switchPage(fallback.id)
     }
-    const removeIdx = this.pages.findIndex(slot => slot.id === pageId)
-    if (removeIdx >= 0) {
-      this.pages.splice(removeIdx, 1)
-    }
 
-    // 清理其余所有页面（含当前激活画布与历史基线）中指向被删页面的 pageLink
-    let activeStripped = false
-    if (typeof this.tree?.traverse === 'function') {
-      this.tree.traverse(node => {
-        if (node === this.tree) return
-        const rawLink = node.userData?.pageLink
-        if (rawLink && typeof rawLink === 'object' && rawLink.targetPageId === pageId) {
-          const nextUserData = { ...node.userData }
-          delete nextUserData.pageLink
-          node.userData = nextUserData
-          activeStripped = true
+    const savedHistory = this._docStore!.exportHistory()
+    const strippedPages = new Set<string>()
+    this.transact(
+      '删除页面',
+      tx => {
+        tx.removePage(pageId)
+        for (const [uuid, entry] of tx.index.byUuid.entries()) {
+          const rawLink = entry.record.userData?.pageLink
+          if (rawLink && typeof rawLink === 'object' && rawLink.targetPageId === pageId) {
+            const nextUd = { ...entry.record.userData }
+            delete nextUd.pageLink
+            tx.update(uuid, { userData: nextUd })
+            strippedPages.add(entry.pageId)
+          }
         }
-      })
-    }
-    const activeChildrenNow = this.snapshotActiveTreeChildren()
+      },
+      { rethrow: true, suppressUiEvents: true }
+    )
     for (const slot of this.pages) {
-      if (slot.id === this.activePageId) {
-        slot.children = activeChildrenNow
-        Object.assign(slot, buildPageSlotCache(slot.id, slot.name, activeChildrenNow))
-      } else {
-        const stripped = stripDeletedPageLinks(slot.children, pageId)
-        if (stripped !== slot.children) {
-          slot.children = stripped
-          slot.historySlot = undefined
-          Object.assign(slot, buildPageSlotCache(slot.id, slot.name, stripped))
-        }
-      }
+      if (strippedPages.has(slot.id)) slot.historySlot = undefined
     }
-    this.recomputeInactiveTotals()
-    if (activeStripped) {
+    if (strippedPages.has(this.activePageId)) {
       this.history?.reset()
+    } else {
+      this._docStore!.restoreHistory(savedHistory)
     }
     this.render?.()
     this.dispatchPageMutationEvents()
   }
 
-  updateProject(next: Project) {
+  updateProject(next: Project, label = '修改工程信息') {
+    this.ensureDocRuntime()
+    this.adoptInitialUntrackedFixturesIfClean()
     const project = copyProject(next)
-    if (isEqual(project, this.project)) return
-    const activeSnapshot = this.getActivePageSnapshot()
-    const slots = this.ensurePageSlots()
-    const multi = slots.length > 1
-    const activeSlot = slots.find(slot => slot.id === this.activePageId) ?? slots[0]
-    assertBindings(activeSnapshot.children, project, multi ? activeSlot?.name : undefined)
-    for (const slot of slots) {
-      if (slot.id === activeSlot?.id) continue
-      assertBindings(slot.children, project, slot.name)
-    }
-    this.serializeWithActiveSnapshot({ ...activeSnapshot, project })
-    this.project = project
-    this.projectRevision = (this.projectRevision ?? 0) + 1
-    this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+    if (isEqual(project, this._docStore!.doc.project)) return
+    this.transact(
+      label,
+      tx =>
+        tx.updateProject({
+          ...project,
+          ...(project.routing === undefined && tx.doc.project.routing !== undefined
+            ? { routing: undefined }
+            : {})
+        }),
+      { rethrow: true }
+    )
   }
 
   private prepareChildren(children: IObject[]): Object2D[] {
@@ -1468,15 +1770,29 @@ export class EditorView extends EventDispatcher {
 
   private replaceChildren(children: Object2D[]) {
     this.locateHighlight?.clear()
-    const previous = [...this.tree.children]
-    this.tree.clear()
-    for (const node of previous) node.destroy()
-    this.tree.add(...children)
+    this.ensureDocRuntime()
+    const canonical = snapshotChildren(children)
+    this._sceneSync!.mountPage(this.activePageId, canonical, children)
     this.renderTree(false)
   }
 
   exportJson(children: IObject[]) {
-    this.replaceChildren(this.prepareChildren(children))
+    const prepared = this.prepareChildren(children)
+    const canonical = snapshotChildren(prepared)
+    this.ensureDocRuntime()
+    const activeId = getActivePageIdOf(this._docStore!.doc)
+    const nextDoc = buildDrawingFromSlots(
+      this.project ?? this._docStore!.doc.project,
+      Array.isArray(this.pages) ? this.pages : [],
+      activeId,
+      canonical
+    )
+    this._docStore!.resetDoc(nextDoc)
+    this._docValidator!.resetFromIndex(this._docStore!.doc, this._docStore!.index)
+    this.locateHighlight?.clear()
+    this._sceneSync!.mountPage(activeId, canonical, prepared)
+    this.syncPageSlotsFromStore()
+    this.renderTree(false)
   }
 
   async openFile(file: File, signal: AbortSignal) {
@@ -1618,7 +1934,14 @@ export class EditorView extends EventDispatcher {
     }
     this.recomputeInactiveTotals()
 
-    this.replaceChildren(prepared)
+    this.ensureDocRuntime()
+    const nextDoc = buildDrawingFromSlots(project, this.pages, this.activePageId, activeChildren)
+    this._docStore!.resetDoc(nextDoc)
+    this._docValidator!.resetFromIndex(this._docStore!.doc, this._docStore!.index)
+    this._sceneSync!.mountPage(this.activePageId, activeChildren, prepared)
+    this.syncPageSlotsFromStore()
+    this.renderTree(false)
+
     this.documentSession?.markSaved()
     this.history.reset()
     if (this.keybord) {
@@ -1635,25 +1958,8 @@ export class EditorView extends EventDispatcher {
   }
 
   moveSelectionToEdge(edge: 'top' | 'bottom') {
-    const selected = new Set(this.selector.list)
-    const parents = new Set(this.selector.list.map(item => item.parent).filter(Boolean))
-    let changed = false
-    for (const parent of parents) {
-      if (!parent) continue
-      const moving = parent.children.filter(item => selected.has(item))
-      const remaining = parent.children.filter(item => !selected.has(item))
-      if (moving.length === 0 || remaining.length === 0) continue
-      const order = edge === 'top' ? [...remaining, ...moving] : [...moving, ...remaining]
-      if (order.every((item, index) => item === parent.children[index])) continue
-      parent.children = order
-      order.forEach((item, index) => { item.index = index })
-      parent.getScene()?.['_markSpatialStructureDirty']?.()
-      changed = true
-    }
-    if (changed) {
-      this.renderTree(false)
-      this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-    }
+    const selectedUuids = (this.selector?.list ?? []).map(item => item.uuid)
+    moveSelectionToEdgeCommand(this, selectedUuids, edge)
   }
 
   findAll(query: string): Object2D[] {
@@ -1825,6 +2131,12 @@ export class EditorView extends EventDispatcher {
     return true
   }
 
+  onWindowBlur = () => {
+    if (this.downing || this.resizing || this.orbitControler?.hasActivePointers) {
+      this.cancelPointer()
+    }
+  }
+
   listen() {
     /* 视口滚轮、双指捏合与指针手势监听统一挂载至 ViewportController */
     this.orbitControler.attach(this.domElement)
@@ -1837,6 +2149,7 @@ export class EditorView extends EventDispatcher {
     this.domElement.addEventListener('contextmenu', this.onContextMenu)
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
+    window.addEventListener('blur', this.onWindowBlur)
 
     this.addEventListener(MyPointerEvent.MOVE, (event) => {
       if (!this.guideline.visible) return
@@ -1915,6 +2228,7 @@ export class EditorView extends EventDispatcher {
     this.domElement.removeEventListener('contextmenu', this.onContextMenu)
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
+    window.removeEventListener('blur', this.onWindowBlur)
     this.selector.destroy()
     this.pasteData?.destroy()
     this.selectionLayer?.destroy()
@@ -1930,6 +2244,7 @@ export class EditorView extends EventDispatcher {
     this.sky.destroy()
     this.guideline.destroy()
     this.ruler.destroy()
+    delete (this.domElement as HTMLDivElement & { __dxEditor?: EditorView }).__dxEditor
 
     this.removeAllListeners()
   }

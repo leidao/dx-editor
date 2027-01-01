@@ -42,11 +42,6 @@
     },
     {
       "rule": "DX-DEP-002",
-      "from": "src/monitor/MotionEditor.tsx",
-      "target": "src/dxEditor/event"
-    },
-    {
-      "rule": "DX-DEP-002",
       "from": "src/monitor/PageLinkSection.tsx",
       "target": "src/dxEditor/event"
     },
@@ -149,11 +144,6 @@
       "rule": "DX-DEP-002",
       "from": "src/monitor/widgets.ts",
       "target": "src/dxEditor/design"
-    },
-    {
-      "rule": "DX-DEP-002",
-      "from": "src/monitor/widgets.ts",
-      "target": "src/dxEditor/event"
     },
     {
       "rule": "DX-DEP-002",

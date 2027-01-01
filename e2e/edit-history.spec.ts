@@ -89,13 +89,20 @@ for (const mode of ['导线','曲线']) test(mode+' drawing undo and redo use cl
   await btn(page,'母线').click()
   await tap(70,60)
   await tap(320,60)
+  if (mode === '曲线') await btn(page,'更多工具').click()
   await btn(page,mode).click()
   await tap(100,130)
   await tap(240,130)
   await tap(300,250)
   await page.keyboard.press('Control+z')
   await expect(page.locator('.dx-status')).toContainText('1 个图形',{timeout:800})
-  await expect(btn(page,mode)).toHaveAttribute('aria-pressed','true')
+  if (mode === '曲线') {
+    await btn(page,'更多工具').click()
+    await expect(btn(page,mode)).toHaveAttribute('aria-pressed','true')
+    await btn(page,'更多工具').click()
+  } else {
+    await expect(btn(page,mode)).toHaveAttribute('aria-pressed','true')
+  }
   await btn(page,'重做').click()
   await btn(page,'撤销').click()
   await tap(240,300)

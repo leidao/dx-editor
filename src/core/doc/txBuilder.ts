@@ -12,7 +12,8 @@ import {
   deepFreezeDoc,
   diffRecordChanges,
   hasExplicitPages,
-  shouldUseExplicitPages
+  shouldUseExplicitPages,
+  stripTransientFieldsInPlace
 } from '#core/doc/patchOps'
 import type {
   Commit,
@@ -113,11 +114,25 @@ export function executeTransaction(
         (parentUuid ? mIndex.byUuid.get(parentUuid)?.pageId : undefined) ??
         getActivePageIdOf(workingDoc)
       const targetChildren = getContainerChildren(workingDoc, mIndex, pageId, parentUuid)
+      let defaultSlot = targetChildren.length
+      if (insertOpts?.index === undefined) {
+        const nodeLayerIdx =
+          typeof rawNode.index === 'number' && Number.isFinite(rawNode.index) ? rawNode.index : 0
+        for (let k = 0; k < targetChildren.length; k++) {
+          const sibIdx = targetChildren[k].index
+          const sibLayerIdx = typeof sibIdx === 'number' && Number.isFinite(sibIdx) ? sibIdx : 0
+          if (sibLayerIdx > nodeLayerIdx) {
+            defaultSlot = k
+            break
+          }
+        }
+      }
       const index =
         insertOpts?.index === undefined
-          ? targetChildren.length
+          ? defaultSlot
           : Math.max(0, Math.min(insertOpts.index, targetChildren.length))
-      const node = freeze ? deepFreezeDoc(clonePlainValue(rawNode)) : clonePlainValue(rawNode)
+      const cloned = stripTransientFieldsInPlace(clonePlainValue(rawNode))
+      const node = freeze ? deepFreezeDoc(cloned) : cloned
       step(
         { op: 'insert', pageId, parentUuid, index, node },
         { op: 'remove', pageId, parentUuid, index, node }

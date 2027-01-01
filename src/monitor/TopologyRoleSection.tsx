@@ -146,8 +146,11 @@ export const TopologyRoleSection: React.FC<TopologyRoleSectionProps> = ({
     } else {
       delete nextUserData.topologyRole
     }
-    target.userData = nextUserData
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target }))
+    editor.transact(
+      '修改拓扑角色',
+      tx => tx.update(target.uuid, { userData: nextUserData }),
+      { focusUuids: [target.uuid] }
+    )
     editor.render()
   }
 

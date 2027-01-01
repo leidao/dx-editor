@@ -9,12 +9,12 @@ import { EditorView } from '@/dxEditor'
 import ToolBase from './toolBase'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import globalConfig from '@/dxEditor/config'
-import { IPointerEvent, Vector2 } from '@/dxCanvas'
+import { IPointerEvent, Vector2, type Object2D } from '@/dxCanvas'
+import { canonicalizeDraftObjects, insertRecordsCommand } from '../commands/editorCommands'
+import { getCommandHost } from '../commands/runtime'
 import { EditorEvent, KeyEvent, PointerEvent } from '../event'
 import { remapWireConnections } from '../wireConnections'
-import { renderEditorTree } from '../wireTopology'
 import { assertAppend } from '@/monitor/document'
-import { snapshotChildren } from '../design'
 /** 放置剪贴板图形 */
 export default class ToolPasteGraph extends ToolBase {
   readonly type = 'pasteGraph'
@@ -36,18 +36,22 @@ export default class ToolPasteGraph extends ToolBase {
       return element
     })
     remapWireConnections(children, placed)
+    const records = canonicalizeDraftObjects(placed)
+    for (const draft of placed) draft.destroy()
     try {
-      assertAppend(this.editor.getDocument(), snapshotChildren(placed))
+      const host = getCommandHost(this.editor)
+      assertAppend(this.editor.docStore ? this.editor.docStore.doc : this.editor.getDocument(), records)
+      insertRecordsCommand(host, records, { label: '添加' })
+      const liveNodes = records
+        .map(r => host.getLiveNode(r.uuid))
+        .filter((n): n is Object2D => Boolean(n))
+      this.editor.selector.select(...liveNodes)
     } catch (error) {
       this.editor.tool.setActiveTool('operationGraph')
-      this.editor.reportError('无法粘贴，请检查原图并重新复制。' + (error as Error).message)
+      this.editor.reportError?.('无法粘贴，请检查原图并重新复制。' + (error as Error).message)
       return
     }
-    this.editor.tree.add(...placed)
-    this.editor.selector.select(...placed)
-    renderEditorTree(this.editor, false)
-    this.editor.dispatchEvent(EditorEvent.PASTE_CHANGE,new EditorEvent('paste'))
-    this.editor.dispatchEvent(EditorEvent.ADD,new EditorEvent('add',{target: placed}))
+    this.editor.dispatchEvent(EditorEvent.PASTE_CHANGE, new EditorEvent('paste'))
     this.editor.tool.setActiveTool('operationGraph')
   }
   onMove = (event: PointerEvent) => {

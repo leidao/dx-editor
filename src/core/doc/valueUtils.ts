@@ -137,6 +137,27 @@ export function applyRecordChanges(
   return next
 }
 
+export function stripTransientFieldsInPlace<T>(node: T): T {
+  if (!isPlainObject(node)) return node
+  if (node.tag === 'Line' && isPlainObject(node.userData)) {
+    delete (node.userData as Record<string, unknown>)._points
+    delete (node.userData as Record<string, unknown>)._movePoints
+  }
+  if (Array.isArray(node.children)) {
+    for (let i = 0; i < node.children.length; i++) stripTransientFieldsInPlace(node.children[i])
+  }
+  return node
+}
+
+function stripLineTransientUserData(val: unknown): unknown {
+  if (!isPlainObject(val) || (!('_points' in val) && !('_movePoints' in val))) return val
+  const copy: Record<string, unknown> = {}
+  for (const k of Object.keys(val)) {
+    if (k !== '_points' && k !== '_movePoints') copy[k] = val[k]
+  }
+  return copy
+}
+
 export function diffRecordChanges(
   prev: Record<string, unknown>,
   rawPatch: Record<string, unknown>,
@@ -146,11 +167,12 @@ export function diffRecordChanges(
   const inverse: Record<string, unknown> = {}
   let count = 0
 
-  for (const [key, val] of Object.entries(rawPatch)) {
+  for (const [key, rawVal] of Object.entries(rawPatch)) {
     if (UNSAFE_KEYS.has(key)) throw new TypeError(`禁止写入不安全保留属性 "${key}"`)
     if (forbidStructuralNodeKeys && STRUCTURAL_NODE_KEYS.has(key)) {
       throw new Error(`禁止通过 update 直接覆写结构字段 "${key}"，请使用 insert/remove/reorder`)
     }
+    const val = prev.tag === 'Line' && key === 'userData' ? stripLineTransientUserData(rawVal) : rawVal
     const hadKey = Object.prototype.hasOwnProperty.call(prev, key) && prev[key] !== undefined
     if (val === undefined) {
       if (!hadKey) continue

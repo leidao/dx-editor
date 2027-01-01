@@ -1,4 +1,4 @@
-import { test, expect, blank, download, load, capture, type Page } from './fixtures'
+import { test, expect, blank, download, load, openEngineeringMenu, capture, type Page } from './fixtures'
 
 async function loadLabels(page: Page) {
   await blank(page)
@@ -53,7 +53,7 @@ for (const action of ['剪切', '复制']) {
     await canvas.dblclick({ position: { x: box.width / 2 + (label ? 220 : -180), y: box.height / 2 } })
     const input = canvas.locator('[contenteditable]')
     await input.fill('馈线 101')
-    await page.locator('.dx-menu').getByRole('button', { name: '编辑', exact: true }).click()
+    await openEngineeringMenu(page, '编辑')
     await page.locator('.ant-popover:visible').getByRole('button', { name: action, exact: true }).click()
     await page.locator('.dx-tool-buttons').getByRole('button', { name: '粘贴', exact: true }).click()
     await canvas.click({ position: { x: 380, y: 250 } })
@@ -80,6 +80,7 @@ test('inline command rotation finishes new text before recording its own history
   await page.locator('#dx_container').click({ position: { x: 180, y: 160 } })
   const input = page.getByRole('textbox', { name: '编辑图形文字' })
   await input.fill('进线 A')
+  await openEngineeringMenu(page, '格式')
   await button('顺时针旋转90度').click()
   await expect(input).toHaveCount(0, { timeout: 1000 })
   const draft = () => page.evaluate(() => {

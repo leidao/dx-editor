@@ -1,4 +1,4 @@
-import { capture, download, expect, load, station, test, type Page } from './fixtures'
+import { capture, download, expect, load, openLayerPanel, station, test, type Page } from './fixtures'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const layer = (page: Page, name: string) => page.getByRole('tree').getByTitle(name, { exact: true })
@@ -22,8 +22,7 @@ async function openLines(page: Page, width: number) {
     { tag: 'Line', uuid: 'b', name: '短母线', points: points.slice(0, 12), userData: { role: 'busbar' } }
   ] })
   await expect(page.locator('.dx-status')).toContainText('4 个图形')
-  if (width === 390) await button(page, '图元库').click()
-  await page.getByRole('tab', { name: '图层', exact: true }).click()
+  await openLayerPanel(page)
 }
 
 test('a thousand vertices mount twelve coordinate pairs and retain the last page through zoom, save and edit', async ({ page }) => {
@@ -136,16 +135,22 @@ test('the off-page endpoint is drawn, draggable and can snap to a port while the
   ] })
   await expect(page.locator('.dx-status')).toContainText('2 个图形')
   const original = await download(page)
-  await page.getByRole('tab', { name: '图层', exact: true }).click()
+  await openLayerPanel(page)
   await layer(page, '长导线').click()
   await expect(coordinate(page, 1000)).toHaveCount(0)
   const stage = page.locator('#dx_container')
-  await expect.poll(() => stage.locator('canvas').last().evaluate((canvas: HTMLCanvasElement) =>
-    canvas.getContext('2d')!.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data[3]
+  const originPagePt = await stage.evaluate((el: HTMLElement) => {
+    const ed = (el as HTMLElement & { __dxEditor?: { tree: { getPageByWorld: (x: number, y: number) => { x: number; y: number } } } }).__dxEditor!
+    const pt = ed.tree.getPageByWorld(0, 0)
+    return { x: pt.x, y: pt.y, dpr: window.devicePixelRatio || 1 }
+  })
+  await expect.poll(() => stage.locator('canvas').last().evaluate((canvas: HTMLCanvasElement, pt) =>
+    canvas.getContext('2d')!.getImageData(Math.round(pt.x * pt.dpr), Math.round(pt.y * pt.dpr), 1, 1).data[3],
+    originPagePt
   )).toBeGreaterThan(128)
   const area = (await stage.boundingBox())!
-  const x = area.x + area.width / 2
-  const y = area.y + area.height / 2
+  const x = area.x + originPagePt.x
+  const y = area.y + originPagePt.y
   const zoom = parseFloat(await button(page, '缩放比例').innerText()) / 100
   await page.mouse.move(x, y)
   await page.mouse.down()

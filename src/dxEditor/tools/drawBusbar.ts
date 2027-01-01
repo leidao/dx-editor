@@ -10,9 +10,10 @@ import ToolBase from './toolBase'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import globalConfig from '@/dxEditor/config'
 import { IPointerEvent, Line } from '@/dxCanvas'
-import { EditorEvent, KeyEvent, PointerEvent } from '@/dxEditor/event'
+import { canonicalizeDraftObject, insertRecordsCommand } from '../commands/editorCommands'
+import { getCommandHost } from '../commands/runtime'
+import { KeyEvent, PointerEvent } from '@/dxEditor/event'
 import { hasRoom } from '../design'
-import { renderEditorTree } from '../wireTopology'
 /** 绘制母线 */
 export default class ToolDrawBusbar extends ToolBase {
   readonly = 'm'
@@ -66,10 +67,10 @@ export default class ToolDrawBusbar extends ToolBase {
       const finished = this.busbar
       this.busbar = null
       this.editor.sky.remove(finished)
-      this.editor.tree.add(finished)
-      renderEditorTree(this.editor, false)
+      const rec = canonicalizeDraftObject(finished)
+      finished.destroy()
+      insertRecordsCommand(getCommandHost(this.editor), [rec], { label: '添加' })
       this.editor.sky.render()
-      this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: finished }))
     }
   }
   onMove = (event: PointerEvent) => {

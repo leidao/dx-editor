@@ -661,7 +661,7 @@ export default function App() {
 
   // The editor mutates in place. Reinspect on history revisions, not on every selection or pan.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const inspection = useMemo(() => editor && inspectDrawing(editor.getDocument()), [editor, revision])
+  const inspection = useMemo(() => editor && inspectDrawing(editor.docStore.doc), [editor, revision])
   const blocked = !!(manager || preview || nodemapOpen || checking || bayOpen || table || symbolMaker || dslModalOpen || deliveryOpen)
   useLayoutEffect(() => {
     editor?.setSuspended(blocked)
@@ -762,7 +762,7 @@ export default function App() {
     if (!editor) return
     let target = editor.tree.getObjectById(uuid)
     if (!target) {
-      const targetPage = findObjectPage(editor.getDocument(), uuid)
+      const targetPage = findObjectPage(editor.docStore.doc, uuid)
       if (targetPage && targetPage.id !== editor.getActivePageId()) {
         editor.switchPage(targetPage.id)
         target = editor.tree.getObjectById(uuid)

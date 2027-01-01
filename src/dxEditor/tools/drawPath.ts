@@ -1,7 +1,9 @@
 import { Line, type IPointerEvent } from '@/dxCanvas'
 import { drawingNames, MAX_CURVE_KNOTS, type PathKind, type PathPoint } from '@/dxCanvas/objects/drawingPath'
 import type { EditorView } from '@/dxEditor'
-import { DragEvent, EditorEvent, KeyEvent, PointerEvent } from '../event'
+import { canonicalizeDraftObject, insertRecordsCommand } from '../commands/editorCommands'
+import { getCommandHost } from '../commands/runtime'
+import { DragEvent, KeyEvent, PointerEvent } from '../event'
 import { hasRoom } from '../design'
 import { getClosestTimesVal } from '../utils'
 import config from '../config'
@@ -110,10 +112,13 @@ export default class ToolDrawPath extends ToolBase {
     this.show(points)
     this.editor.sky.remove(line)
     this.preview = undefined
+    const rec = canonicalizeDraftObject(line)
+    line.destroy()
     this.editor.tool.setActiveTool('operationGraph')
-    this.editor.tree.add(line)
-    this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: line }))
-    if (line.parent === this.editor.tree) this.editor.selector.select(line)
+    const host = getCommandHost(this.editor)
+    insertRecordsCommand(host, [rec], { label: '添加' })
+    const live = host.getLiveNode(rec.uuid)
+    if (live && live.parent === this.editor.tree) this.editor.selector.select(live)
     this.editor.render()
   }
 

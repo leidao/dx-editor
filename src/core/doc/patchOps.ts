@@ -9,7 +9,8 @@ import {
   deepFreezeDoc,
   diffRecordChanges,
   hasExplicitPages,
-  shouldUseExplicitPages
+  shouldUseExplicitPages,
+  stripTransientFieldsInPlace
 } from '#core/doc/valueUtils'
 
 export {
@@ -20,7 +21,8 @@ export {
   deepFreezeDoc,
   diffRecordChanges,
   hasExplicitPages,
-  shouldUseExplicitPages
+  shouldUseExplicitPages,
+  stripTransientFieldsInPlace
 }
 
 function buildAncestorChain(index: DocIndex, parentUuid: string | null): DocNodeEntry[] {

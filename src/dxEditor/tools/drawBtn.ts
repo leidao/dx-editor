@@ -8,8 +8,10 @@
 import { EditorView } from '@/dxEditor'
 import ToolBase from './toolBase'
 import globalConfig from '@/dxEditor/config'
+import { canonicalizeDraftObject, insertRecordsCommand } from '../commands/editorCommands'
+import { getCommandHost } from '../commands/runtime'
 import { getClosestTimesVal } from '@/dxEditor/utils'
-import { EditorEvent, KeyEvent, PointerEvent } from '@/dxEditor/event'
+import { KeyEvent, PointerEvent } from '@/dxEditor/event'
 import { Group, IPointerEvent, Text } from '@/dxCanvas'
 import { Box } from '@/dxCanvas/objects/Box'
 import { hasRoom } from '../design'
@@ -56,9 +58,12 @@ export default class ToolDrawBtn extends ToolBase {
       hittable: false,
     })
     this.btn.add(text)
-    this.editor.tree.add(this.btn)
-    this.editor.tree.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('add'))
+    const rec = canonicalizeDraftObject(this.btn)
+    this.btn.destroy()
+    const host = getCommandHost(this.editor)
+    insertRecordsCommand(host, [rec], { label: '添加' })
+    this.btn = (host.getLiveNode(rec.uuid) as Group | undefined) ?? null
+    this.editor.tree?.render?.()
   }
 
   onKeydown = (event: KeyEvent) => {

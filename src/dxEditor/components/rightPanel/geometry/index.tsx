@@ -1,8 +1,8 @@
 import { Checkbox, Collapse } from 'antd'
 import { useContext, useState } from 'react'
 import { degToRad, Ellipse, getSymbolPorts, Img, radToDeg, Rect } from '@/dxCanvas'
+import { updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import EditorContext from '@/dxEditor/context'
-import { EditorEvent } from '@/dxEditor/event'
 import { aspectScale } from '@/dxEditor/selector/resize'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'
 import NumberInput from '../components/numberInput'
@@ -51,26 +51,35 @@ const GeometrySetting = ({ selectList, title }: { selectList: Graphic[]; title: 
       if (sizes.some(({ width, height }) => width > MAX_DRAWING_NUMBER || height > MAX_DRAWING_NUMBER)) {
         return editor.reportError('图形尺寸超出工程范围，请减小宽度或高度。')
       }
-      for (const { item, width, height } of sizes) {
+      const entries = sizes.map(({ item, width, height }) => {
         if (item instanceof Img) {
+          const patch: Record<string, unknown> = { size: [width, height] }
           if (getSymbolPorts(item).length && !item.userData.portSize && item.size.x > 0 && item.size.y > 0) {
-            item.userData.portSize = item.size.toArray()
+            patch.userData = { ...item.userData, portSize: item.size.toArray() }
           }
-          item.size.set(width, height)
-        } else {
-          item.width = width
-          item.height = height
+          return { uuid: item.uuid, patch }
         }
-      }
+        return { uuid: item.uuid, patch: { width, height } }
+      })
+      updateNodesCommand(editor, entries, { label: '调整尺寸' })
     } else {
-      for (const item of selectList) {
-        if (dimension(item, field) === value) continue
-        if (field === 'rotation') item.rotate = degToRad(value)
-        else item.position[field] = value
-      }
+      const entries = selectList
+        .filter(item => dimension(item, field) !== value)
+        .map(item => {
+          if (field === 'rotation') {
+            return { uuid: item.uuid, patch: { rotate: degToRad(value) } }
+          }
+          return {
+            uuid: item.uuid,
+            patch: {
+              position: field === 'x' ? [value, item.position.y] : [item.position.x, value]
+            }
+          }
+        })
+      if (!entries.length) return
+      updateNodesCommand(editor, entries, { label: field === 'rotation' ? '旋转' : '移动' })
     }
-    refresh(value => value + 1)
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+    refresh(v => v + 1)
     editor.render()
   }
 

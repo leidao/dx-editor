@@ -1,4 +1,4 @@
-import { test, expect, openEditor, blank, download, load, fileMenu, type Page } from './fixtures'
+import { test, expect, openEditor, blank, download, load, fileMenu, openEngineeringMenu, openLayerPanel, type Page } from './fixtures'
 
 const btn = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const canvas = (page: Page) => page.locator('#dx_container')
@@ -74,7 +74,7 @@ test('空白工程交叉导线渲染跨线跳弧且归属不同网络，显式 T
 
   // (c) 选中底层水平导线置顶后，跳弧切换至水平线上拱：左上肩 (255, 235) 出现像素，原竖线右下肩 (265, 245) 清零
   await tap(page, 160, 240)
-  await page.locator('.dx-menu').getByRole('button', { name: '格式' }).click()
+  await openEngineeringMenu(page, '格式')
   await page.getByRole('button', { name: /移到顶层/ }).click()
   await expect.poll(() => sampleCanvasAlpha(page, 255, 235, 2)).toBeGreaterThan(80)
   await expect.poll(() => sampleCanvasAlpha(page, 265, 235, 2)).toBeGreaterThan(80)
@@ -145,7 +145,7 @@ test('带测点绑定的已连线设备移动保连线，单步撤销重做保�
 
   // 通过图层面板选中 1号断路器，避免坐标缩放偏差
   const box = (await canvas(page).boundingBox())!
-  await page.getByRole('tab', { name: '图层' }).click()
+  await openLayerPanel(page)
   await page.locator('.dx-library-layer-row', { hasText: '1号断路器' }).click()
   await expect(page.getByRole('textbox', { name: '图形名称' })).toHaveValue('1号断路器')
 
@@ -228,7 +228,7 @@ test('多次反复切换内置案例与空白工程零报错且状态干净', as
 
   for (let round = 0; round < 2; round++) {
     for (const [menuItem, title] of examples) {
-      await page.locator('.dx-menu').getByRole('button', { name: '文件' }).click()
+      await openEngineeringMenu(page, '文件')
       await page.getByRole('menuitem', { name: '打开示例' }).click()
       await page.getByRole('menuitem', { name: menuItem, exact: true }).click()
       await expect(page.locator('.dx-project-title')).toContainText(title)

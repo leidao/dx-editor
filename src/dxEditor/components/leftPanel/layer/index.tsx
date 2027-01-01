@@ -3,6 +3,7 @@ import { SearchOutlined } from '@ant-design/icons'
 import { useContext, useLayoutEffect, useMemo, useReducer, useState } from 'react'
 import { Group, Object2D } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
+import { moveLayerAfterTargetCommand, updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
 import { blockedLayer, type LayerFocus, type Locate } from '@/dxEditor/layerAccess'
@@ -88,7 +89,12 @@ const Layer: React.FC<Props> = ({ editor: editorProp, focus, onLocate, onClear }
 
   const change = (obj: Object2D, attr: 'visible' | 'locked' | 'hittable') => {
     if (!editor) return
-    obj[attr] = !obj[attr]
+    const nextVal = !obj[attr]
+    updateNodesCommand(
+      editor,
+      [{ uuid: obj.uuid, patch: { [attr]: nextVal } }],
+      { label: attr === 'locked' ? '切换锁定' : attr === 'visible' ? '切换显隐' : '编辑图形' }
+    )
     if (!obj.visible || obj.locked || !obj.hittable) {
       const selection = editor.selector.list
       const remaining = selection.filter(canSelect)
@@ -96,7 +102,6 @@ const Layer: React.FC<Props> = ({ editor: editorProp, focus, onLocate, onClear }
     }
     editor.pruneHiddenOverlays?.()
     editor.render()
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: obj }))
   }
 
   const canSelect = (obj: Object2D) => !!editor && !blockedLayer(obj, editor.tree)
@@ -105,21 +110,15 @@ const Layer: React.FC<Props> = ({ editor: editorProp, focus, onLocate, onClear }
     setRenaming(null)
     const next = value.trim()
     if (!editor || !next || next === obj.name) return
-    obj.name = next
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: obj }))
+    updateNodesCommand(editor, [{ uuid: obj.uuid, patch: { name: next } }], { label: '重命名' })
   }
 
   const moveBefore = (target: Object2D) => {
     const source = dragged
     setDragged(null)
     if (!editor || !source || source === target || source.parent !== target.parent || !target.parent) return
-    const siblings = target.parent.children
-    siblings.splice(siblings.indexOf(source), 1)
-    siblings.splice(siblings.indexOf(target) + 1, 0, source)
-    siblings.forEach((item, index) => { item.index = index })
-    target.parent.getScene()?.['_markSpatialStructureDirty']?.()
+    moveLayerAfterTargetCommand(editor, source.uuid, target.uuid)
     editor.render()
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: source }))
   }
 
   const renderRow = (index: number) => {

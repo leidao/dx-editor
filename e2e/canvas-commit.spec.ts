@@ -1,4 +1,4 @@
-import { test, expect, station, load, download, type Page } from './fixtures'
+import { test, expect, station, load, download, openLayerPanel, type Page } from './fixtures'
 import { createBinding, createPoint, emptyProject } from '../src/monitor/model'
 
 function buildProject() {
@@ -70,7 +70,7 @@ const nameInput = (page: Page) => page.locator('.dx-appearance input[aria-label=
 const lineWidthInput = (page: Page) => page.locator('.dx-property-section input[aria-label="形状线宽"]')
 
 async function selectLayer(page: Page, name: string) {
-  await page.getByRole('tab', { name: '图层', exact: true }).click()
+  await openLayerPanel(page)
   const item = page.getByRole('treeitem').filter({ has: page.getByTitle(name, { exact: true }) }).last()
   await expect(item).toBeVisible()
   await item.click()

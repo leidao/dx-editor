@@ -55,6 +55,13 @@ export async function openEngineeringMenu(page: Page, category = '文件') {
   await page.locator('.dx-menu').getByRole('button', { name: category, exact: true }).click()
 }
 
+export async function openLayerPanel(page: Page) {
+  const btn = page.getByRole('button', { name: '图层', exact: true })
+  if ((await btn.getAttribute('aria-pressed')) !== 'true') {
+    await btn.click()
+  }
+}
+
 export async function fileMenu(page: Page, label: string) {
   await openEngineeringMenu(page, '文件')
   await page.getByRole('menuitem', { name: label, exact: true }).click()

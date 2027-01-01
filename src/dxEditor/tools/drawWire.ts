@@ -10,6 +10,8 @@ import ToolBase from './toolBase'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import globalConfig from '@/dxEditor/config'
 import { IPointerEvent, Img, Line, OrbitEvent, radToDeg, Vector2 } from '@/dxCanvas'
+import { canonicalizeDraftObject, insertRecordsCommand } from '../commands/editorCommands'
+import { getCommandHost } from '../commands/runtime'
 import { WireSnapMarker } from '../selector/selectionLayer'
 import { EditorEvent, KeyEvent, PointerEvent } from '../event'
 import {
@@ -19,12 +21,10 @@ import {
   getPortWorldDirection,
   isPortConnection,
   isSameConnection,
-  syncWireConnections,
   type PortDir,
   type WirePort,
   type WirePortIndex
 } from '../wireConnections'
-import { renderEditorTree } from '../wireTopology'
 import { hasRoom } from '../design'
 
 function appendUniquePoint(points: { x: number; y: number }[], next: { x: number; y: number }) {
@@ -123,14 +123,10 @@ export default class ToolDrawWire extends ToolBase {
     this.invalidatePortIndex()
     if (finished.parent) finished.parent.remove(finished)
     else this.editor.sky.remove(finished)
-    this.editor.tree.add(finished)
-    if (typeof this.editor.tree?.traverse === 'function') {
-      syncWireConnections(this.editor.tree)
-    }
-    renderEditorTree(this.editor, false)
+    const rec = canonicalizeDraftObject(finished)
+    finished.destroy()
+    insertRecordsCommand(getCommandHost(this.editor), [rec], { label: '添加' })
     this.editor.sky.render()
-    /** 触发撤销回退栈的收集 */
-    this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: finished }))
   }
 
   // One click may commit both an automatic elbow and the chosen point.

@@ -1,12 +1,11 @@
 import { Ellipse, Object2D, Rect, Text } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
-import { EditorEvent } from '@/dxEditor/event'
 import type { WidgetKind } from '@/dxEditor/components/leftPanel'
 import globalConfig from '@/dxEditor/config'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import { createBinding, type Point } from './model'
 import { formatValue } from './rules'
-import { hasRoom } from '@/dxEditor/design'
+import { hasRoom, snapshotChildren } from '@/dxEditor/design'
 
 const titles = { readout: '实时数值', lamp: '指示灯', bar: '进度条', trend: '实时趋势' }
 
@@ -50,8 +49,10 @@ export function insertWidget(editor: EditorView, kind: WidgetKind, point?: Point
     offset += 20
   }
   node.position.set(x + offset, y + offset)
-  editor.tree.add(node)
-  editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: node }))
-  editor.selector.select(node)
+  const rec = snapshotChildren([node])[0]
+  node.destroy()
+  const committed = editor.transact('添加', tx => tx.insert(rec), { focusUuids: [rec.uuid] })
+  const live = committed ? editor.getLiveNode(rec.uuid) : undefined
+  if (live) editor.selector.select(live)
   editor.render()
 }

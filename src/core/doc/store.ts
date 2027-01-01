@@ -13,9 +13,11 @@ import type {
   Commit,
   DocCommitListener,
   DocDeriveHook,
+  DocHistoryState,
   DocStore,
   DocStoreOptions,
   Patch,
+  SquashOptions,
   StopId,
   TransactOptions,
   Tx
@@ -26,11 +28,13 @@ export type {
   DocCommitListener,
   DocDeriveContext,
   DocDeriveHook,
+  DocHistoryState,
   DocIndex,
   DocNodeEntry,
   DocStore,
   DocStoreOptions,
   Patch,
+  SquashOptions,
   StopId,
   TransactOptions,
   Tx
@@ -59,7 +63,7 @@ export function createDocStore(initialDoc: Drawing, options: DocStoreOptions = {
   let undoStack: Commit[] = []
   let redoStack: Commit[] = []
   let nextStopSeq = 1
-  const activeStops = new Map<StopId, number>()
+  const activeStops = new Map<StopId, { depth: number; savedRedo: Commit[] }>()
   const listeners = new Set<DocCommitListener>()
   let inTransaction = false
 
@@ -69,22 +73,23 @@ export function createDocStore(initialDoc: Drawing, options: DocStoreOptions = {
 
   const trimHistoryRespectingStops = (): void => {
     let minProtectedIdx = undoStack.length
-    for (const depth of activeStops.values()) {
-      if (depth < minProtectedIdx) minProtectedIdx = depth
+    for (const info of activeStops.values()) {
+      if (info.depth < minProtectedIdx) minProtectedIdx = info.depth
     }
     const overflow = undoStack.length - maxHistory
     if (overflow <= 0 || minProtectedIdx === 0) return
     const dropCount = Math.min(overflow, minProtectedIdx)
     if (dropCount <= 0) return
     undoStack.splice(0, dropCount)
-    for (const [stopId, depth] of activeStops.entries()) {
-      activeStops.set(stopId, depth - dropCount)
+    for (const [stopId, info] of activeStops.entries()) {
+      activeStops.set(stopId, { depth: info.depth - dropCount, savedRedo: info.savedRedo })
     }
+    options.onHistoryTrim?.(dropCount)
   }
 
   const invalidateStopsAbove = (maxValidDepth: number): void => {
-    for (const [stopId, depth] of activeStops.entries()) {
-      if (depth > maxValidDepth) activeStops.delete(stopId)
+    for (const [stopId, info] of activeStops.entries()) {
+      if (info.depth > maxValidDepth) activeStops.delete(stopId)
     }
   }
 
@@ -141,16 +146,26 @@ export function createDocStore(initialDoc: Drawing, options: DocStoreOptions = {
     markStop(): StopId {
       if (inTransaction) throw new Error('禁止在事务回调内调用 markStop')
       const id = nextStopSeq++ as StopId
-      activeStops.set(id, undoStack.length)
+      activeStops.set(id, { depth: undoStack.length, savedRedo: [...redoStack] })
       return id
     },
-    squash(stop: StopId, label: string): Commit | null {
+    releaseStop(stop: StopId): void {
+      if (inTransaction) throw new Error('禁止在事务回调内调用 releaseStop')
+      if (activeStops.delete(stop)) {
+        trimHistoryRespectingStops()
+      }
+    },
+    squash(stop: StopId, label: string, squashOpts?: SquashOptions): Commit | null {
       if (inTransaction) throw new Error('禁止在事务回调内调用 squash')
-      const depth = activeStops.get(stop)
-      if (depth === undefined) throw new Error('无效或已失效的历史停靠点')
-      invalidateStopsAbove(depth - 1)
-      if (undoStack.length <= depth) return null
-      const slice = undoStack.splice(depth)
+      const info = activeStops.get(stop)
+      if (info === undefined) throw new Error('无效或已失效的历史停靠点')
+      if (squashOpts?.keepStop) {
+        invalidateStopsAbove(info.depth)
+      } else {
+        invalidateStopsAbove(info.depth - 1)
+      }
+      if (undoStack.length <= info.depth) return null
+      const slice = undoStack.splice(info.depth)
       const folded = coalesceCommits(slice, label)
       if (folded) {
         undoStack.push(folded)
@@ -160,18 +175,23 @@ export function createDocStore(initialDoc: Drawing, options: DocStoreOptions = {
     },
     rollbackToStop(stop: StopId): Commit | null {
       if (inTransaction) throw new Error('禁止在事务回调内调用 rollbackToStop')
-      const depth = activeStops.get(stop)
-      if (depth === undefined) throw new Error('无效或已失效的历史停靠点')
-      invalidateStopsAbove(depth - 1)
-      if (undoStack.length <= depth) return null
-      const slice = undoStack.splice(depth)
+      const info = activeStops.get(stop)
+      if (info === undefined) throw new Error('无效或已失效的历史停靠点')
+      invalidateStopsAbove(info.depth - 1)
+      if (undoStack.length <= info.depth) {
+        redoStack = [...info.savedRedo]
+        return null
+      }
+      const slice = undoStack.splice(info.depth)
       const folded = coalesceCommits(slice, '回滚停靠点')
       if (!folded) {
         for (let i = slice.length - 1; i >= 0; i--) applyPatchSequence(slice[i].inverse)
+        redoStack = [...info.savedRedo]
         return null
       }
       const rollbackCommit = invertCommit(folded, '回滚停靠点')
       applyPatchSequence(rollbackCommit.patches)
+      redoStack = [...info.savedRedo]
       trimHistoryRespectingStops()
       emit(rollbackCommit)
       return rollbackCommit
@@ -196,6 +216,21 @@ export function createDocStore(initialDoc: Drawing, options: DocStoreOptions = {
       trimHistoryRespectingStops()
       emit(commit)
       return commit
+    },
+    getHistory(): DocHistoryState {
+      return { undoStack, redoStack }
+    },
+    exportHistory(): DocHistoryState {
+      if (inTransaction) throw new Error('禁止在事务回调内调用 exportHistory')
+      activeStops.clear()
+      return { undoStack: [...undoStack], redoStack: [...redoStack] }
+    },
+    restoreHistory(state?: DocHistoryState): void {
+      if (inTransaction) throw new Error('禁止在事务回调内调用 restoreHistory')
+      activeStops.clear()
+      undoStack = state ? [...state.undoStack] : []
+      redoStack = state ? [...state.redoStack] : []
+      trimHistoryRespectingStops()
     },
     clearHistory(): void {
       if (inTransaction) throw new Error('禁止在事务回调内调用 clearHistory')

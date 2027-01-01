@@ -3,6 +3,7 @@ import { Button, ColorPicker } from 'antd'
 import { AppstoreAddOutlined, GroupOutlined, UngroupOutlined, ArrowUpOutlined } from '@ant-design/icons'
 import { Text, Line, Img, Box, Rect, Ellipse, Object2D, Group } from '@/dxCanvas'
 import { inspectSelectionForSymbol } from '@/dxEditor/customSymbol/selectionInspect'
+import { updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import { groupSelection, ungroupSelection } from '@/dxEditor/grouping'
 import { EditorEvent } from '@/dxEditor/event'
 import { useShortcutHint } from '@/dxEditor/components/toolbar/useShortcuts'
@@ -26,10 +27,6 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
   const makeSymbolHint = hint('制作自定义图元') || '⌘⌥K'
   const parent = selected[0].parent
   const sameGroup = parent?.tag === 'Group' && selected.every(item => item.parent === parent)
-  const changed = () => {
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: selected }))
-    editor.render()
-  }
   const properties = () => {
     const [first] = selected
     if (selected.length === 1 && first instanceof Group && first.tag === 'Group') {
@@ -61,8 +58,15 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
             showText={value ? true : () => value === null ? '无' + label : '混合'}
             onChangeComplete={color => {
               const next = color.toRgbString()
-              for (const shape of shapes) shape.style[key] = next
-              changed()
+              updateNodesCommand(
+                editor,
+                shapes.map(shape => ({
+                  uuid: shape.uuid,
+                  patch: { style: { ...shape.style, [key]: next } }
+                })),
+                { label: '修改外观' }
+              )
+              editor.render()
             }} />
         </div>
       }
@@ -86,8 +90,15 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
             <NumberInput aria-label="形状线宽" resetKey={shapes.map(s => s.uuid).join(',')} min={0.1} max={100} className="dx-prop-control"
               disabled={!stroked.length} value={width} placeholder={stroked.length ? '混合' : '无描边'}
               onChange={next => {
-                for (const shape of stroked) shape.style.lineWidth = next
-                changed()
+                updateNodesCommand(
+                  editor,
+                  stroked.map(shape => ({
+                    uuid: shape.uuid,
+                    patch: { style: { ...shape.style, lineWidth: next } }
+                  })),
+                  { label: '修改外观' }
+                )
+                editor.render()
               }} />
           </div>
           {stroked.length < shapes.length && <p className="dx-helper">
@@ -102,8 +113,8 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
     <section className="dx-property-section">
       {selected.length === 1 ? <label className="dx-prop-label">图形名称
         <CommitInput key={selected[0].uuid} label="图形名称" value={selected[0].name} commit={name => {
-          selected[0].name = name
-          changed()
+          updateNodesCommand(editor, [{ uuid: selected[0].uuid, patch: { name } }], { label: '重命名' })
+          editor.render()
         }} />
       </label> : <div className="dx-prop-row">已选择 {selected.length} 个图形
         <Button size="small" icon={<GroupOutlined />} aria-label="组合" onClick={() => groupSelection(editor)}>组合</Button>

@@ -8,7 +8,9 @@
 
 import { EditorView } from '@/dxEditor'
 import ToolBase from './toolBase'
-import { EditorEvent, KeyEvent, PointerEvent } from '@/dxEditor/event'
+import { canonicalizeDraftObject, insertRecordsCommand } from '../commands/editorCommands'
+import { getCommandHost } from '../commands/runtime'
+import { KeyEvent, PointerEvent } from '@/dxEditor/event'
 import { IPointerEvent } from '@/dxCanvas/event'
 import { getClosestTimesVal } from '../utils'
 import { createSymbol } from '../symbol'
@@ -61,11 +63,15 @@ export default class ToolAddPic extends ToolBase {
     this.editor.sky.remove(image)
     this.image = undefined
     image.position.set(x, y)
-    this.editor.tree.add(image)
-    this.editor.tree.render()
-    this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: image }))
+    const rec = canonicalizeDraftObject(image)
+    const host = getCommandHost(this.editor)
+    host.stagePreparedNode?.(image)
+    const committed = insertRecordsCommand(host, [rec], { label: '添加' })
+    if (!committed) image.destroy()
+    const live = committed ? host.getLiveNode(rec.uuid) : undefined
+    this.editor.tree?.render?.()
     this.editor.tool.setActiveTool('operationGraph')
-    this.editor.selector?.select?.(image)
+    if (live) this.editor.selector?.select?.(live)
   }
   onMove = (event: PointerEvent) => {
     if (!this.image) return

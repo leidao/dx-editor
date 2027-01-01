@@ -5,17 +5,17 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-05 17:30:52
  */
-import { applyPose, translateWorld } from '../transform'
+import { applyPose } from '../transform'
 import { transformedPose, worldPose, type Pose } from '../affine'
+import { applyPosesCommand, removeNodesCommand, translateNodesInTx } from '../commands/editorCommands'
+import { getCommandHost } from '../commands/runtime'
 import { assertEditGeometry } from '@/monitor/document'
 import { designChildren, pendingShape, snapshotChildren } from '../design'
-import { Bounds, Group, Img, type Object2D } from '@/dxCanvas'
+import { Bounds, Group, type Object2D } from '@/dxCanvas'
 import { EditorView } from "@/dxEditor";
 import { EditorEvent } from "../event";
-import { healDeletedJunctions } from '../junction';
 import { collectVisibleBoundsNodes, getEditingTextUuid, isVisibleInTree, visibleBounds } from '../visibility';
-import { remapWireConnections, syncWireConnections } from '../wireConnections';
-import { renderEditorTree } from '../wireTopology';
+import { remapWireConnections } from '../wireConnections';
 
 export default class Hotkeys {
   constructor(public editor: EditorView) { }
@@ -51,34 +51,14 @@ export default class Hotkeys {
 
   /** 删除选中 */
   deleteSelected = () => {
-    const list = this.selectedRoots()
+    const list = this.selectedRoots().filter(item => Boolean(item.parent))
     if (!list.length) return
     this.editor.selector.cancel()
-    const removedJunctions: Img[] = []
-    const collectJunctions = (item: Object2D) => {
-      if (item instanceof Img && item.userData?.junction === true) {
-        removedJunctions.push(item)
-      } else if (item instanceof Group) {
-        for (const child of item.children) collectJunctions(child)
-      }
-    }
-    const batches = new Map<Group, Object2D[]>()
-    for (const item of list) {
-      if (!item.parent) continue
-      collectJunctions(item)
-      const batch = batches.get(item.parent)
-      if (batch) batch.push(item)
-      else batches.set(item.parent, [item])
-    }
-    for (const [parent, batch] of batches) parent.remove(...batch)
-    if (removedJunctions.length && typeof this.editor.tree?.traverse === 'function') {
-      healDeletedJunctions(this.editor.tree, removedJunctions)
-    }
-    if (typeof this.editor.tree?.traverse === 'function') {
-      syncWireConnections(this.editor.tree)
-    }
-    renderEditorTree(this.editor, false)
-    this.editor.dispatchEvent(EditorEvent.REMOVE, new EditorEvent('remove', { target: list }))
+    removeNodesCommand(
+      getCommandHost(this.editor),
+      list.map(item => item.uuid),
+      '删除'
+    )
   }
   /** 全选 */
   selectAll = () => {
@@ -173,7 +153,7 @@ export default class Hotkeys {
     const scale = 2 / this.editor.camera.zoom
     this.editor.orbitControler.zoom(scale)
   }
-  /** 旋转 */
+  /** 旋转 / 翻转 */
   private transformEach(change: { rotate: number } | { flip: 'x' | 'y' }) {
     this.finishText()
     const list = this.visibleSelection()
@@ -185,20 +165,15 @@ export default class Hotkeys {
       this.editor.reportError((error as Error).message)
       return
     }
-    list.forEach((item, index) => applyPose(item, poses[index]))
-    this.commit()
+    applyPosesCommand(
+      getCommandHost(this.editor),
+      list.map((item, index) => ({ uuid: item.uuid, pose: poses[index] })),
+      'rotate' in change ? '旋转' : '调整尺寸'
+    )
   }
 
   rotate = (angle: number) => this.transformEach({ rotate: angle })
   flip = (axis: 'x' | 'y') => this.transformEach({ flip: axis })
-
-  private commit() {
-    if (typeof this.editor.tree?.traverse === 'function') {
-      syncWireConnections(this.editor.tree)
-    }
-    renderEditorTree(this.editor, false)
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
-  }
 
   /** 隐藏/显示标尺 */
   setRulerVisible = () => {
@@ -213,11 +188,17 @@ export default class Hotkeys {
     const union = new Bounds()
     for (const entry of entries) union.include(entry.bounds)
     const target = union[anchor]
-    for (const { item, bounds } of entries) {
-      const distance = target - bounds[anchor]
-      translateWorld(item, axis === 'x' ? distance : 0, axis === 'y' ? distance : 0)
-    }
-    this.commit()
+    const focusUuids = entries.map(e => e.item.uuid)
+    getCommandHost(this.editor).transact(
+      '移动',
+      tx => {
+        for (const { item, bounds } of entries) {
+          const distance = target - bounds[anchor]
+          translateNodesInTx(tx, [item.uuid], axis === 'x' ? distance : 0, axis === 'y' ? distance : 0)
+        }
+      },
+      { focusUuids }
+    )
   }
 
   alignLeft = () => this.align('x', 'minX')
@@ -243,12 +224,20 @@ export default class Hotkeys {
     const origin = sorted[0].bounds[start]
     const gap = (sorted[sorted.length - 1].bounds[end] - origin - used) / (sorted.length - 1)
     let edge = origin
+    const moves: Array<{ uuid: string; dx: number; dy: number }> = []
     for (const { item, bounds } of sorted.slice(0, -1)) {
       const delta = edge - bounds[start]
-      translateWorld(item, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
+      moves.push({ uuid: item.uuid, dx: axis === 'x' ? delta : 0, dy: axis === 'y' ? delta : 0 })
       edge += bounds[size] + gap
     }
-    this.commit()
+    const focusUuids = sorted.map(e => e.item.uuid)
+    getCommandHost(this.editor).transact(
+      '移动',
+      tx => {
+        for (const m of moves) translateNodesInTx(tx, [m.uuid], m.dx, m.dy)
+      },
+      { focusUuids }
+    )
   }
 
   horizontalEquidistance = () => this.distribute('x')

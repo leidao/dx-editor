@@ -4,7 +4,7 @@ import path from 'node:path'
 import { createServer } from 'vite'
 
 let server, Group, Img
-let EditorView, EditorEvent
+let EditorView
 let fileProblem, emptyProject, createPoint, createBinding
 let MonitorRuntime, Presentation, chengjiangStation, chengjiangProject, chengjiangSampler, stationExample
 
@@ -103,7 +103,6 @@ before(async () => {
 
   ;({ Group, Img } = await server.ssrLoadModule('/src/dxCanvas/index.ts'))
   ;({ EditorView } = await server.ssrLoadModule('/src/dxEditor/index.ts'))
-  ;({ EditorEvent } = await server.ssrLoadModule('/src/dxEditor/event/index.ts'))
   ;({ fileProblem } = await server.ssrLoadModule('/src/monitor/openFile.ts'))
   ;({ emptyProject, createPoint, createBinding } = await server.ssrLoadModule('/src/monitor/model.ts'))
   ;({ MonitorRuntime } = await server.ssrLoadModule('/src/monitor/runtime.ts'))
@@ -206,9 +205,7 @@ test('AC1: 拖拽与连续调色单手势单步原子撤销，100% 保留图元 
     const dev = editor.tree.getObjectById('dev-qf1')
     const wire = editor.tree.getObjectById('wire-1')
     const originalSnap = editor.getDocument()
-    dev.position.set(160, 140)
-    dev.computeBoundsBox()
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: [dev] }))
+    editor.transact('移动', tx => tx.update(dev.uuid, { position: [160, 140] }), { focusUuids: [dev.uuid] })
     assert.equal(editor.history.current, 0, '单次拖拽仅产生 1 条撤销记录')
     assert.equal(wire.userData.connections.start.targetId, 'dev-qf1')
     assert.equal(wire.userData.connections.start.portIndex, 1)
@@ -216,11 +213,17 @@ test('AC1: 拖拽与连续调色单手势单步原子撤销，100% 保留图元 
     // 2. 模拟拾色器连续拖动（带同一个 historyGroup）归并为 1 条撤销记录
     const group = Symbol('color-drag')
     for (const color of ['#112233', '#223344', '#334455', '#445566']) {
-      dev.userData = {
-        ...dev.userData,
-        bindings: [{ ...dev.userData.bindings[0], activeColor: color }]
-      }
-      editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: dev, historyGroup: group }))
+      editor.transact(
+        '修改数据绑定',
+        tx =>
+          tx.update(dev.uuid, prev => ({
+            userData: {
+              ...prev.userData,
+              bindings: [{ ...prev.userData.bindings[0], activeColor: color }]
+            }
+          })),
+        { historyGroup: group, groupTargetKey: dev.uuid, focusUuids: [dev.uuid] }
+      )
     }
     assert.equal(editor.history.current, 1, '同手势连续改色仅产生 1 条撤销记录')
 
@@ -268,19 +271,31 @@ test('AC1: 拖拽与连续调色单手势单步原子撤销，100% 保留图元 
         bindings: [createBinding('pt-qf1-ia', 'color', { when: 'positive', activeColor: '#008879' })]
       }
     })
-    editor.tree.add(dev2)
-    editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: dev2 }))
+    editor.stagePreparedNode(dev2)
+    editor.transact('添加', tx => tx.insert(dev2.toJSON()))
     const baseStep = editor.history.current
 
     const sharedGroup = Symbol('shared-color-group')
     const curDev1 = editor.tree.getObjectById('dev-qf1')
-    curDev1.userData = { ...curDev1.userData, bindings: [{ ...curDev1.userData.bindings[0], activeColor: '#AA1122' }] }
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: curDev1, historyGroup: sharedGroup }))
+    editor.transact(
+      '修改数据绑定',
+      tx =>
+        tx.update(curDev1.uuid, prev => ({
+          userData: { ...prev.userData, bindings: [{ ...prev.userData.bindings[0], activeColor: '#AA1122' }] }
+        })),
+      { historyGroup: sharedGroup, groupTargetKey: curDev1.uuid, focusUuids: [curDev1.uuid] }
+    )
     assert.equal(editor.history.current, baseStep + 1)
 
     const curDev2 = editor.tree.getObjectById('dev-qf2')
-    curDev2.userData = { ...curDev2.userData, bindings: [{ ...curDev2.userData.bindings[0], activeColor: '#33BB44' }] }
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: curDev2, historyGroup: sharedGroup }))
+    editor.transact(
+      '修改数据绑定',
+      tx =>
+        tx.update(curDev2.uuid, prev => ({
+          userData: { ...prev.userData, bindings: [{ ...prev.userData.bindings[0], activeColor: '#33BB44' }] }
+        })),
+      { historyGroup: sharedGroup, groupTargetKey: curDev2.uuid, focusUuids: [curDev2.uuid] }
+    )
     assert.equal(editor.history.current, baseStep + 2, '不同目标设备绝不得合并进同一撤销步')
 
     // 撤销 1 步只还原 dev-qf2，dev-qf1 颜色保持不变
@@ -305,12 +320,10 @@ test('AC2: 拖拽/缩放中途触发 Escape 或 pointercancel 回滚状态且绝
     // 选中并模拟拖拽中途按 Esc
     editor.selector.select(dev)
     editor.selector.dragging = true
-    editor.selector.dragStart = [{ node: dev, x: dev.position.x, y: dev.position.y }]
+    editor.selector.dragStop = editor.beginStop()
     editor.downing = true
     editor.dragging = true
-    dev.position.set(250, 220)
-    dev.computeBoundsBox()
-    editor.render()
+    editor.transact('移动', tx => tx.update(dev.uuid, { position: [250, 220] }), { interactive: true })
     assert.equal(wire.pointAt(0).x, 270)
 
     editor.onKeyDown({
@@ -343,9 +356,7 @@ test('AC3: 6 类损坏/恶意文件全部被沙箱拦截并给出可读错误，
     editor.importJson(boundDrawing())
     // 产生 1 条有效撤销历史和本地草稿，用于验证导入坏文件后它们零受损
     const dev = editor.tree.getObjectById('dev-qf1')
-    dev.position.x = 125
-    dev.computeBoundsBox()
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: dev }))
+    editor.transact('移动', tx => tx.update(dev.uuid, { position: [125, dev.position.y] }))
     // 写入草稿模拟正在编辑的本地草稿
     const draftRaw = JSON.stringify({ version: 1, document: editor.getDocument() })
     localStorage.setItem('dx-editor-draft-v1', draftRaw)
@@ -484,19 +495,26 @@ test('AC4: 反复切图/撤销重做/取消导入显式销毁旧节点与离屏�
   }
   assert.equal(destroyedImgs, totalClearedImgs, '每次切图都应 100% 显式销毁旧 Img 节点')
 
-  // 3. 验证选中 Img 编辑并撤销后，被淘汰的旧 Img 节点彻底保持 src === ''，不会被 onUnSelect 回写触发无用解码
-  const dev = editor.tree.getObjectById('dev-qf1')
+  // 3. 验证选中 Img 新增并撤销淘汰后，被淘汰的旧 Img 节点彻底保持 src === ''，不会被 onUnSelect 回写触发无用解码
+  const dev = new Img({
+    uuid: 'dev-evict-test',
+    name: '待撤销选中图元',
+    position: [220, 140],
+    size: [40, 40],
+    src: VALID_SVG
+  })
+  editor.stagePreparedNode(dev)
+  editor.transact('添加', tx => tx.insert(dev.toJSON()))
   editor.selector.select(dev)
-  dev.position.x += 10
-  editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: dev }))
   editor.history.undo()
   assert.equal(dev.parent, undefined, '撤销后旧选中 Img 应脱离场景树')
   assert.equal(dev.src, '', '撤销后旧选中 Img 的 src 不应被 onUnSelect 回写')
 
   // 4. 验证取消 openFile 丢弃确认时，沙箱预加载对象也被显式释放（不会泄漏）
   const activeDev = editor.tree.getObjectById('dev-qf1')
-  activeDev.position.x += 10
-  editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: activeDev }))
+  editor.transact('移动', tx =>
+    tx.update(activeDev.uuid, { position: [activeDev.position.x + 10, activeDev.position.y] })
+  )
   const rawValid = JSON.stringify(boundDrawing())
   const file = {
     size: Buffer.byteLength(rawValid, 'utf8'),

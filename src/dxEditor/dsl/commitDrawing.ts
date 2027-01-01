@@ -5,7 +5,6 @@ import {
   type CustomSymbolDef
 } from '@/dxEditor/customSymbol/schema'
 import { listCustomSymbols } from '@/dxEditor/customSymbol/store'
-import { EditorEvent } from '@/dxEditor/event'
 import { assertFileSize, assertObjectCount, normalizeDocument } from '@/monitor/document'
 import {
   MAX_PAGE_NAME_LENGTH,
@@ -145,9 +144,13 @@ export function commitCompiledDrawingToEditor(
 
       editor.finishTool()
       editor.addPage(nextPageName)
-      editor.exportJson(freshPage.children)
-      editor.history.change(
-        new EditorEvent('add', { historyLabel: `${tag} 生成 · ${nextPageName}` })
+      const label = `${tag} 生成 · ${nextPageName}`
+      editor.transact(
+        label,
+        tx => {
+          for (const rec of freshPage.children) tx.insert(rec)
+        },
+        { rethrow: true, focusUuids: freshPage.children.map(c => c.uuid) }
       )
       editor.keybord.hotkeys.showAll()
       editor.render()
@@ -210,14 +213,18 @@ export function commitCompiledDrawingToEditor(
 
     editor.finishTool()
     editor.selector.cancel()
-    editor.exportJson(freshPage.children)
-    editor.history.change(
-      new EditorEvent('add', {
-        historyLabel:
-          targetMode === 'replace'
-            ? `${tag} 替换当前页 · ${cleanDesiredName}`
-            : `${tag} 生成 · ${cleanDesiredName}`
-      })
+    const historyLabel =
+      targetMode === 'replace'
+        ? `${tag} 替换当前页 · ${cleanDesiredName}`
+        : `${tag} 生成 · ${cleanDesiredName}`
+    editor.transact(
+      historyLabel,
+      tx => {
+        const prevTopIds = tx.doc.children.map(c => c.uuid)
+        for (const oldId of prevTopIds) tx.remove(oldId)
+        for (const rec of freshPage.children) tx.insert(rec)
+      },
+      { rethrow: true, focusUuids: freshPage.children.map(c => c.uuid) }
     )
     editor.keybord.hotkeys.showAll()
     editor.render()

@@ -1,5 +1,7 @@
+import type { StopId } from '#core/doc/types'
 import { Line, OrbitEvent, Vector2, type Object2D } from '@/dxCanvas'
 import { MAX_CURVE_KNOTS } from '@/dxCanvas/objects/drawingPath'
+import { getCommandHost } from './commands/runtime'
 import { WireSnapMarker } from './selector/selectionLayer'
 import { DragEvent, EditorEvent, PointerEvent } from './event'
 import type { EditorView } from './index'
@@ -11,14 +13,13 @@ import {
   getLineRole,
   isBusbar,
   isSameConnection,
-  remapBusbarSegments,
-  syncWireConnections,
+  remapBusbarSegmentsInTx,
   WireConnection,
   WireConnections,
-  WirePort,
+  WirePort
 } from './wireConnections'
 
-type Vertex = { line: Line, index: number, original: [number, number][], data: Line['userData'] }
+type Vertex = { line: Line; index: number; stop: StopId; initialUserData: Line['userData'] }
 
 /** Editable vertex handles for the selected wire or busbar. */
 export default class LineVertexEditor {
@@ -90,7 +91,10 @@ export default class LineVertexEditor {
       }
     })
     if (hit < 0) return false
-    this.pending = { line, index: hit, original: line.getPoints(), data: structuredClone(line.userData) }
+    // 捕获起点时仅拷贝 1 次顶点快照，后续每帧拖拽与坐标微调直接基于 DocStore 增量演进
+    void line.getPoints()
+    const stop = getCommandHost(this.editor).beginStop()
+    this.pending = { line, index: hit, stop, initialUserData: structuredClone(line.userData) }
     return true
   }
 
@@ -98,16 +102,13 @@ export default class LineVertexEditor {
 
   cancel() {
     const vertex = this.pending
-    const wasChanged = this.changed
     this.pending = null
     this.changed = false
     this.updateSnapIndicator(null)
     if (!vertex) return
-    if (wasChanged) {
-      vertex.line.userData = vertex.data
-      vertex.line.setPoints(vertex.original)
-      if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
-      else this.editor.render()
+    const rolled = getCommandHost(this.editor).rollbackStop(vertex.stop)
+    vertex.line.userData = vertex.initialUserData
+    if (rolled) {
       this.refresh()
     } else if (this.editor.lastParallelLanes?.degraded) {
       if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
@@ -149,27 +150,27 @@ export default class LineVertexEditor {
     sky.render()
   }
 
-  private updateEndpointConnection(
+  private computeNextConnections(
     line: Line,
     index: number,
     pointCount: number,
     connection?: WireConnection
-  ): boolean {
-    if (index !== 0 && index !== pointCount - 1) return false
+  ): { changed: boolean; nextConnections?: WireConnections } {
+    if (index !== 0 && index !== pointCount - 1) return { changed: false }
     const end = index === 0 ? 'start' : 'end'
-    const connections = line.userData.connections as WireConnections | undefined
-    const prev = connections?.[end]
+    const current = (line.userData.connections as WireConnections | undefined) ?? {}
+    const prev = current[end]
     if (connection && connection.targetId !== line.uuid) {
-      if (isSameConnection(prev, connection)) return false
-      if (!line.userData.connections || typeof line.userData.connections !== 'object') {
-        line.userData.connections = {}
+      if (isSameConnection(prev, connection)) return { changed: false }
+      return {
+        changed: true,
+        nextConnections: { ...current, [end]: { ...connection } }
       }
-      ;(line.userData.connections as WireConnections)[end] = connection
-      return true
     }
-    if (!prev) return false
-    delete connections![end]
-    return true
+    if (!prev) return { changed: false }
+    const nextConnections: WireConnections = { ...current }
+    delete nextConnections[end]
+    return { changed: true, nextConnections }
   }
 
   private setWorldPoint(
@@ -181,28 +182,42 @@ export default class LineVertexEditor {
   ): boolean {
     const point = line.pointAt(index)
     if (!point) return false
-    const local = world.clone().applyMatrix3(line.worldMatrix.clone().invert())
+    const matrix = line.worldMatrix
+    const local = world.clone().applyMatrix3(matrix.clone().invert())
     const pointChanged = !point.equals(local)
-    const connectionChanged = this.updateEndpointConnection(line, index, line.pointCount, connection)
-    if (!pointChanged && !connectionChanged) return false
-    if (pointChanged) line.replacePoints(index, 1, local.toArray() as [number, number])
-    this.updatePointCache(line)
-    if (isBusbar(line) && typeof this.editor.tree?.traverse === 'function') {
-      syncWireConnections(this.editor.tree)
-    }
+    const connUpdate = this.computeNextConnections(line, index, line.pointCount, connection)
+    if (!pointChanged && !connUpdate.changed) return false
+
+    getCommandHost(this.editor).transact(
+      connUpdate.changed ? '修改接线' : '调整折点',
+      tx =>
+        tx.update(line.uuid, prev => {
+          const patch: Record<string, unknown> = {}
+          if (pointChanged) {
+            const pts = Array.isArray(prev.points) ? prev.points.slice() : []
+            pts[index] = [local.x, local.y]
+            patch.points = pts
+          }
+          if (connUpdate.changed) {
+            const nextUd = { ...(prev.userData ?? {}), connections: connUpdate.nextConnections }
+            delete nextUd._points
+            delete nextUd._movePoints
+            patch.userData = nextUd
+          }
+          return patch
+        }),
+      { interactive: !commit, focusUuids: [line.uuid] }
+    )
+    this.updatePointCache(line, matrix)
     this.refresh()
-    if (typeof this.editor.renderContent === 'function') this.editor.renderContent(!commit)
-    else this.editor.render()
-    if (commit) this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: line }))
     return true
   }
 
-  private updatePointCache(line: Line) {
-    const matrix = line.worldMatrix
+  private updatePointCache(line: Line, precomputedMatrix = line.worldMatrix) {
     const point = new Vector2()
-    const points: { x: number, y: number }[] = []
+    const points: { x: number; y: number }[] = []
     line.forEachPoint((x, y) => {
-      point.set(x, y).applyMatrix3(matrix)
+      point.set(x, y).applyMatrix3(precomputedMatrix)
       points.push({ x: point.x, y: point.y })
     })
     line.userData._points = points
@@ -225,30 +240,38 @@ export default class LineVertexEditor {
     if (!line || index < 0 || index >= line.pointCount - 1) return
     if (getLineRole(line) === 'drawing' && (line.userData.pathKind !== 'curve' || line.pointCount >= MAX_CURVE_KNOTS)) return
     const a = line.pointAt(index), b = line.pointAt(index + 1)
-    line.replacePoints(index + 1, 0, [(a.x + b.x) / 2, (a.y + b.y) / 2])
+    const nextPoints = line.getPoints()
+    nextPoints.splice(index + 1, 0, [(a.x + b.x) / 2, (a.y + b.y) / 2])
+    const bus = isBusbar(line)
+    getCommandHost(this.editor).transact(
+      '调整折点',
+      tx => {
+        tx.update(line.uuid, { points: nextPoints })
+        if (bus) remapBusbarSegmentsInTx(tx, line.uuid, { type: 'insert', index: index + 1 })
+      },
+      { focusUuids: [line.uuid] }
+    )
     this.updatePointCache(line)
-    if (isBusbar(line) && typeof this.editor.tree?.traverse === 'function') {
-      remapBusbarSegments(this.editor.tree, line, { type: 'insert', index: index + 1 })
-      syncWireConnections(this.editor.tree)
-    }
     this.refresh()
-    this.editor.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: line }))
   }
 
   remove(index: number) {
     const line = this.selectedLine
     if (!line || index <= 0 || index >= line.pointCount - 1) return
     if (getLineRole(line) === 'drawing' && line.userData.pathKind !== 'curve') return
-    line.replacePoints(index, 1)
+    const nextPoints = line.getPoints()
+    nextPoints.splice(index, 1)
+    const bus = isBusbar(line)
+    getCommandHost(this.editor).transact(
+      '调整折点',
+      tx => {
+        tx.update(line.uuid, { points: nextPoints })
+        if (bus) remapBusbarSegmentsInTx(tx, line.uuid, { type: 'remove', index })
+      },
+      { focusUuids: [line.uuid] }
+    )
     this.updatePointCache(line)
-    if (isBusbar(line) && typeof this.editor.tree?.traverse === 'function') {
-      remapBusbarSegments(this.editor.tree, line, { type: 'remove', index })
-      syncWireConnections(this.editor.tree)
-    }
     this.refresh()
-    this.editor.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: line }))
   }
 
   private onDragStart = (event: DragEvent) => this.onDrag(event)
@@ -278,13 +301,15 @@ export default class LineVertexEditor {
 
   private onDragEnd = (event: DragEvent) => {
     if (!this.pending) return
+    const { line, stop } = this.pending
     this.onDrag(event)
-    const line = this.pending.line
     this.pending = null
     this.updateSnapIndicator(null)
-    if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
-    else this.editor.render()
-    if (this.changed) this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: line }))
+    const folded = getCommandHost(this.editor).squashStop(stop, '调整折点', [line.uuid])
+    if (!folded) {
+      if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
+      else this.editor.render()
+    }
     this.changed = false
   }
 

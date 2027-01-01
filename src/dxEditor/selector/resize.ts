@@ -89,7 +89,7 @@ export class ResizeGesture {
       : undefined
   }
 
-  apply(pointer: Vector2, keepAspect: boolean, step: number) {
+  computeDimensions(pointer: Vector2, keepAspect: boolean, step: number): [number, number] | null {
     const delta = pointer.clone().applyMatrix3(this.inverse).sub(this.start)
     const { x: w, y: h } = this.size
     const snap = (amount: number) => {
@@ -118,8 +118,48 @@ export class ResizeGesture {
       width = w * ratio
       height = h * ratio
     }
-    if (![width, height].every(Number.isFinite)) return
-    this.write(width, height)
+    if (![width, height].every(Number.isFinite)) return null
+    return [width, height]
+  }
+
+  /** 计算纯数据补丁字段（供 EditorView.transact + SceneSync 单一真源缩放消费） */
+  computePatch(pointer: Vector2, keepAspect: boolean, step: number): Record<string, unknown> | null {
+    const nextSize = this.computeDimensions(pointer, keepAspect, step)
+    if (!nextSize) return null
+    const [width, height] = nextSize
+    const { shape, size, position } = this
+    const current = dimensions(shape)
+    if (width === current.x && height === current.y) return null
+    const dx = width - size.x
+    const dy = height - size.y
+    this.changed = dx !== 0 || dy !== 0
+    const centered = shape instanceof Ellipse
+    const factorX = centered ? this.xAxis * 0.5 : (this.xAxis - 1) * 0.5
+    const factorY = centered ? this.yAxis * 0.5 : (this.yAxis - 1) * 0.5
+    const shiftX = dx * factorX
+    const shiftY = dy * factorY
+    const [a, b, , c, d] = this.axes
+    const nextPos: [number, number] = [position.x + a * shiftX + c * shiftY, position.y + b * shiftX + d * shiftY]
+    if (shape instanceof Img) {
+      const patch: Record<string, unknown> = { position: nextPos, size: [width, height] }
+      if (this.changed) {
+        if (getSymbolPorts(shape).length && !this.hadPortSize && size.x > 0 && size.y > 0) {
+          patch.userData = { ...shape.userData, portSize: [size.x, size.y] }
+        }
+      } else if (!this.hadPortSize && Object.prototype.hasOwnProperty.call(shape.userData, 'portSize')) {
+        const nextUd = { ...shape.userData }
+        delete nextUd.portSize
+        patch.userData = nextUd
+      }
+      return patch
+    }
+    return { position: nextPos, width, height }
+  }
+
+  apply(pointer: Vector2, keepAspect: boolean, step: number) {
+    const nextSize = this.computeDimensions(pointer, keepAspect, step)
+    if (!nextSize) return
+    this.write(nextSize[0], nextSize[1])
   }
 
   restore() {

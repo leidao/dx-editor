@@ -1,4 +1,4 @@
-import { blank, download, expect, load, openEditor, test, type Page, restoreAtStartup } from './fixtures'
+import { blank, download, expect, load, openEditor, openLayerPanel, test, type Page, restoreAtStartup } from './fixtures'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const draft = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('dx-editor-draft-v1') ?? 'null')?.document)
@@ -113,7 +113,7 @@ test('accepting a reload during a wire edit recovers its committed bus connectio
   await expect(page.locator('.dx-draft-status')).toHaveText('草稿已暂存')
   const previous = await draft(page)
   expect(previous.children[1].userData.connections).toEqual({ start })
-  await page.getByRole('tab', { name: '图层', exact: true }).click()
+  await openLayerPanel(page)
   await page.getByRole('tree').getByTitle('出线', { exact: true }).click()
   await expect(page.getByLabel('折点 1 X', { exact: true })).toHaveValue('0')
   const box = (await page.locator('#dx_container').boundingBox())!

@@ -199,7 +199,9 @@ test('拖拽停靠点生命周期：60 帧 transact -> squash 折叠为 1 条记
   store.redo()
   assert.equal(JSON.stringify(store.doc), endJson)
 
-  // Escape / pointercancel 中断回滚：20 帧中间修改一键无损清空且不污染 redo 栈
+  // Escape / pointercancel 中断回滚：即便处于 undo 后的可重做态，中断回滚也无损保留原 redo 栈
+  store.undo()
+  assert.equal(store.canRedo, true)
   const cancelStop = store.markStop()
   for (let frame = 1; frame <= 20; frame++) {
     store.transact('中断拖拽帧', tx => {
@@ -208,9 +210,30 @@ test('拖拽停靠点生命周期：60 帧 transact -> squash 折叠为 1 条记
   }
   const rolled = store.rollbackToStop(cancelStop)
   assert.ok(rolled)
+  assert.equal(JSON.stringify(store.doc), startJson)
+  assert.equal(store.historyDepth, 0)
+  assert.equal(store.canRedo, true)
+  store.redo()
   assert.equal(JSON.stringify(store.doc), endJson)
-  assert.equal(store.historyDepth, 1)
-  assert.equal(store.canRedo, false)
+
+  // keepStop + releaseStop：连续 55 组独立归并步在释放旧停靠点后精准裁剪至 maxHistory=50
+  let trimmedTotal = 0
+  const trimStore = createDocStore(makeBenchmark2500WithWires(), {
+    maxHistory: 50,
+    onHistoryTrim: n => {
+      trimmedTotal += n
+    }
+  })
+  let prevGroupStop = trimStore.markStop()
+  for (let step = 1; step <= 55; step++) {
+    trimStore.releaseStop(prevGroupStop)
+    prevGroupStop = trimStore.markStop()
+    trimStore.transact('微调', tx => tx.update('dev-a', { position: [100 + step, 120] }))
+    trimStore.squash(prevGroupStop, '微调', { keepStop: true })
+  }
+  trimStore.releaseStop(prevGroupStop)
+  assert.equal(trimStore.historyDepth, 50)
+  assert.equal(trimmedTotal, 5)
 })
 
 test('冻结保护与 2,500 图元单次编辑 + 导线增量同步性能基准（比 W1 基线 3.44ms 下降 >= 80%）', () => {

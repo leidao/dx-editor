@@ -8,8 +8,8 @@
 import { Collapse, ColorPicker, Select } from 'antd'
 import { useContext } from 'react'
 import { type Box, type Text, TextStyle, type TextStyleType } from '@/dxCanvas'
+import { updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import EditorContext from '@/dxEditor/context'
-import { EditorEvent } from '@/dxEditor/event'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'
 import NumberInput from '../components/numberInput'
 import { sharedValue } from '../sharedValue'
@@ -43,15 +43,17 @@ export default function TextSetting({ texts, labels }: Props) {
   const radius = labels && sharedValue(labels, box => box.cornerRadius)
 
   const selectionKey = (labels ?? texts).map(item => item.uuid).join(',')
-  const finish = () => {
-    editor?.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: labels ?? texts }))
-    editor?.render()
-  }
   const update = (patch: TextStyleType) => {
-    for (const text of texts) {
-      text.setOption({ style: { ...text.style, ...patch } })
-    }
-    finish()
+    if (!editor) return
+    updateNodesCommand(
+      editor,
+      texts.map(text => ({
+        uuid: text.uuid,
+        patch: { style: { ...text.style, ...patch } }
+      })),
+      { label: '修改外观' }
+    )
+    editor.render()
   }
 
   return <Collapse defaultActiveKey={['text']} ghost expandIconPosition="end" items={[{
@@ -61,15 +63,32 @@ export default function TextSetting({ texts, labels }: Props) {
         <div className="dx-prop-row">背景颜色
           <ColorPicker className="dx-prop-control" size="small" value={background}
             showText={() => background || '混合'} onChangeComplete={next => {
-              for (const box of labels) box.style.fillStyle = next.toHexString()
-              finish()
+              if (!editor) return
+              const hex = next.toHexString()
+              updateNodesCommand(
+                editor,
+                labels.map(box => ({
+                  uuid: box.uuid,
+                  patch: { style: { ...box.style, fillStyle: hex } }
+                })),
+                { label: '修改外观' }
+              )
+              editor.render()
             }} />
         </div>
         <div className="dx-prop-row">圆角大小
           <NumberInput aria-label="圆角大小" resetKey={selectionKey} className="dx-prop-control" min={0} max={MAX_DRAWING_NUMBER}
             value={radius} placeholder="混合" onChange={value => {
-              for (const box of labels) box.cornerRadius = value
-              finish()
+              if (!editor) return
+              updateNodesCommand(
+                editor,
+                labels.map(box => ({
+                  uuid: box.uuid,
+                  patch: { cornerRadius: value }
+                })),
+                { label: '修改外观' }
+              )
+              editor.render()
             }} />
         </div>
       </>}

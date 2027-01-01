@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 
 let server
 let Group, Img, Line, Rect, Text, Vector2, OrbitEvent
-let EditorView, EditorEvent, HistoryManager, DocumentSession
+let EditorView, HistoryManager, DocumentSession
 let ToolDrawWire, ToolDrawBusbar, Selector, LineVertexEditor
 let emptyProject
 
@@ -50,7 +50,6 @@ before(async () => {
 
   ;({ Group, Img, Line, Rect, Text, Vector2, OrbitEvent } = await server.ssrLoadModule('/src/dxCanvas/index.ts'))
   ;({ EditorView } = await server.ssrLoadModule('/src/dxEditor/index.ts'))
-  ;({ EditorEvent } = await server.ssrLoadModule('/src/dxEditor/event/editorEvent.ts'))
   ;({ default: HistoryManager } = await server.ssrLoadModule('/src/dxEditor/history/historyManager.ts'))
   ;({ default: DocumentSession } = await server.ssrLoadModule('/src/dxEditor/documentSession.ts'))
   ;({ default: ToolDrawWire } = await server.ssrLoadModule('/src/dxEditor/tools/drawWire.ts'))
@@ -268,10 +267,8 @@ test('DX-20261223-01: 节点移动后端口吸附索引自动失效，绝不命�
   assert.ok(tool.activePort)
   assert.equal(tool.activePort.position.x, 140)
 
-  // 模拟外部移动设备并派发 UPDATE 或相机变更 -> 索引必须失效
-  dev.position.set(220, 100)
-  dev.computeBoundsBox(true)
-  editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: dev }))
+  // 模拟移动设备触发文档提交或相机变更 -> 索引必须失效
+  editor.transact('移动', tx => tx.update(dev.uuid, { position: [220, 100] }))
 
   // 旧坐标 (140, 120) 绝不能再命中
   tool.onMove({ origin: { clientX: 140, clientY: 120 } })

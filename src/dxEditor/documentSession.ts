@@ -340,8 +340,8 @@ export default class DocumentSession {
 
   private restoreDocument(document: unknown, previous: string, source?: { draft: string } | LocalEntry): boolean {
     const history = this.editor.history
-    const queue = history?.queue
-    const current = history?.current
+    const savedRev = this.editor.projectRevision ?? 0
+    const savedSlot = history?.exportSlot?.(savedRev)
     // importJson marks a normal file saved and resets history. Neither may clear the recovery source.
     this.restoring = true
     try {
@@ -353,9 +353,9 @@ export default class DocumentSession {
       } catch {
         this.warn('恢复工程失败，原图未能完整还原。请保留本地草稿和备份。', 'restore')
       } finally {
-        if (history) {
-          history.queue = queue
-          history.current = current
+        if (history && savedSlot) {
+          this.editor.projectRevision = savedRev
+          history.restoreSlot(savedSlot, savedRev)
         }
       }
       this.warn(`恢复工程失败，${error instanceof Error ? error.message : '请检查本地备份'}`, 'restore')

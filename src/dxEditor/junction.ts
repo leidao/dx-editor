@@ -1,11 +1,11 @@
 import isEqual from 'lodash/isEqual'
 import { Group, Img, Line, Vector2, type IObject, type Object2D } from '@/dxCanvas'
 import type { EditorView } from './index'
-import { assertFileSize, normalizeDocument } from '@/monitor/document'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'
-import { visitObjects } from '@/monitor/validation'
+import { assertProject } from '@/monitor/validation'
+import { canonicalizeDraftObject } from './commands/editorCommands'
+import { getCommandHost } from './commands/runtime'
 import globalConfig from './config'
-import { checkReplacement } from './grouping'
 import { getClosestTimesVal, toURL } from './utils'
 import {
   findWirePort,
@@ -224,67 +224,82 @@ function isCrossingPlacement(target: Placement): target is CrossingPlacement {
   return 'splices' in target && Array.isArray(target.splices)
 }
 
-function findSiblingsInSnapshot(candidate: { children: IObject[] }, editor: EditorView, parent: Group): IObject[] | undefined {
-  if (parent === editor.tree) return candidate.children
-  let siblings: IObject[] | undefined
-  visitObjects(candidate.children, node => {
-    if (node.uuid === parent.uuid) siblings = node.children
-  })
-  return siblings
-}
-
-export function insertJunction(editor: EditorView, target: Placement) {
+export function insertJunction(editor: EditorView, target: Placement): Img {
   if (isCrossingPlacement(target)) {
     return insertCrossingJunction(editor, target)
   }
+  const host = getCommandHost(editor)
   const { wire, point } = target
   const parent = wire?.parent ?? editor.tree
+  const parentUuid = parent === editor.tree ? null : parent.uuid
   const center = point.clone().applyMatrix3(parent.worldMatrix.invert())
-  const dot = new Img({
-    name: '连接点', src: source, size: [12, 12], offset: [-6, -6],
-    position: [center.x, center.y], index: Math.min(MAX_DRAWING_NUMBER, Math.max(1, (wire?.index ?? 0) + 1)),
+  const draftDot = new Img({
+    name: '连接点',
+    src: source,
+    size: [12, 12],
+    offset: [-6, -6],
+    position: [center.x, center.y],
+    index: Math.min(MAX_DRAWING_NUMBER, Math.max(1, (wire?.index ?? 0) + 1)),
     userData: { junction: true, ellipseData: [{ x: 6, y: 6 }], portSize: [12, 12] }
   })
+  const dotRec = canonicalizeDraftObject(draftDot)
+  draftDot.destroy()
+
   if (!wire) {
-    checkReplacement(editor, parent, parent.children.length, 0, [dot.toJSON()])
-    parent.add(dot)
-    return dot
+    host.transact(
+      '添加',
+      tx => {
+        if (editor.project) assertProject(editor.project)
+        tx.insert(dotRec, { parentUuid })
+      },
+      { rethrow: true, focusUuids: [dotRec.uuid] }
+    )
+    return host.getLiveNode(dotRec.uuid) as Img
   }
 
   const first = parent.children.indexOf(wire)
   if (first < 0 || getLineRole(wire) !== 'wire') throw new Error('导线已变化，请重新选择')
   const { head, tail } = divide(target)
   const outer: WireConnections = wire.userData.connections ?? {}
-  const link = { targetId: dot.uuid, portIndex: 0 }
-  const raw = wire.toJSON()
-  delete raw.userData._points
-  delete raw.userData._movePoints
-  let other: Line | undefined
+  const link = { targetId: dotRec.uuid, portIndex: 0 }
+  const nextWireUd: Record<string, unknown> = { ...wire.userData }
+  delete nextWireUd._points
+  delete nextWireUd._movePoints
+  let otherRec: IObject | undefined
+  let nextWirePoints: [number, number][] | undefined
+
   if (head.length < 2 || tail.length < 2) {
     const side = head.length < 2 ? 'start' : 'end'
     if (outer[side]) throw new Error('导线此端已有连接，请选择其他位置')
-    raw.userData.connections = { ...outer, [side]: link }
+    nextWireUd.connections = { ...outer, [side]: link }
   } else {
-    raw.points = head
-    raw.userData.connections = { ...(outer.start && { start: outer.start }), end: link }
-    other = wire.clone()
-    other.setPoints(tail)
-    other.userData.connections = { start: { ...link }, ...(outer.end && { end: outer.end }) }
-    delete other.userData._points
-    delete other.userData._movePoints
+    nextWirePoints = head
+    nextWireUd.connections = { ...(outer.start && { start: outer.start }), end: link }
+    const draftOther = wire.clone()
+    draftOther.setPoints(tail)
+    draftOther.userData.connections = { start: { ...link }, ...(outer.end && { end: outer.end }) }
+    delete draftOther.userData._points
+    delete draftOther.userData._movePoints
+    otherRec = canonicalizeDraftObject(draftOther)
+    draftOther.destroy()
   }
-  // Check object count, file budget and every link with the original tree intact.
-  const additions = other ? [other, dot] : [dot]
-  checkReplacement(editor, parent, first, 1, [raw, ...additions.map(item => item.toJSON())])
-  wire.setPoints(raw.points)
-  wire.userData = raw.userData
-  parent.add(...additions)
-  if (other) {
-    // Keep both parts at the same stacking position relative to other wires.
-    parent.children.splice(parent.children.indexOf(other), 1)
-    parent.children.splice(first + 1, 0, other)
-  }
-  return dot
+
+  host.transact(
+    '添加',
+    tx => {
+      if (editor.project) assertProject(editor.project)
+      tx.update(wire.uuid, {
+        ...(nextWirePoints ? { points: nextWirePoints } : {}),
+        userData: nextWireUd
+      })
+      if (otherRec) {
+        tx.insert(otherRec, { parentUuid, index: first + 1 })
+      }
+      tx.insert(dotRec, { parentUuid })
+    },
+    { rethrow: true, focusUuids: [dotRec.uuid] }
+  )
+  return host.getLiveNode(dotRec.uuid) as Img
 }
 
 function insertCrossingJunction(editor: EditorView, target: CrossingPlacement): Img {
@@ -299,15 +314,19 @@ function insertCrossingJunction(editor: EditorView, target: CrossingPlacement): 
     maxIndex = Math.max(maxIndex, s.wire.index ?? 0)
   }
 
-  let dot: Img
-  let dotParent: Group | undefined
+  const host = getCommandHost(editor)
+  let dotUuid: string
+  let dotRec: IObject | undefined
+  let dotParentUuid: string | null | undefined
+
   if (existingJunction) {
     if (!existingJunction.parent) throw new Error('连接点已不存在，请重新选择')
-    dot = existingJunction
+    dotUuid = existingJunction.uuid
   } else {
-    dotParent = parents.size === 1 ? Array.from(parents)[0] : editor.tree
+    const dotParent = parents.size === 1 ? Array.from(parents)[0] : editor.tree
+    dotParentUuid = dotParent === editor.tree ? null : dotParent.uuid
     const center = point.clone().applyMatrix3(dotParent.worldMatrix.invert())
-    dot = new Img({
+    const draftDot = new Img({
       name: '连接点',
       src: source,
       size: [12, 12],
@@ -316,80 +335,74 @@ function insertCrossingJunction(editor: EditorView, target: CrossingPlacement): 
       index: Math.min(MAX_DRAWING_NUMBER, Math.max(1, maxIndex + 1)),
       userData: { junction: true, ellipseData: [{ x: 6, y: 6 }], portSize: [12, 12] }
     })
+    dotRec = canonicalizeDraftObject(draftDot)
+    dotUuid = dotRec.uuid
+    draftDot.destroy()
   }
 
-  const link = { targetId: dot.uuid, portIndex: 0 }
+  const link = { targetId: dotUuid, portIndex: 0 }
   type PlannedSplice = {
-    wire: Line
-    parent: Group
-    raw: IObject
-    other?: Line
+    wireUuid: string
+    parentUuid: string | null
+    nextPoints?: [number, number][]
+    nextUserData: Record<string, unknown>
+    otherRec?: IObject
   }
   const plans: PlannedSplice[] = []
   for (const s of splices) {
     const parent = s.wire.parent!
+    const parentUuid = parent === editor.tree ? null : parent.uuid
     const { head, tail } = divide(s)
     const outer: WireConnections = s.wire.userData.connections ?? {}
-    const raw = s.wire.toJSON()
-    delete raw.userData._points
-    delete raw.userData._movePoints
-    let other: Line | undefined
+    const nextUd: Record<string, unknown> = { ...s.wire.userData }
+    delete nextUd._points
+    delete nextUd._movePoints
+    let otherRec: IObject | undefined
+    let nextPoints: [number, number][] | undefined
+
     if (head.length < 2 || tail.length < 2) {
       const side = head.length < 2 ? 'start' : 'end'
-      if (outer[side] && outer[side]?.targetId !== dot.uuid) {
+      if (outer[side] && outer[side]?.targetId !== dotUuid) {
         throw new Error('导线此端已有连接，请选择其他位置')
       }
-      raw.userData.connections = { ...outer, [side]: { ...link } }
+      nextUd.connections = { ...outer, [side]: { ...link } }
     } else {
-      raw.points = head
-      raw.userData.connections = { ...(outer.start && { start: outer.start }), end: { ...link } }
-      other = s.wire.clone()
-      other.setPoints(tail)
-      other.userData.connections = { start: { ...link }, ...(outer.end && { end: outer.end }) }
-      delete other.userData._points
-      delete other.userData._movePoints
+      nextPoints = head
+      nextUd.connections = { ...(outer.start && { start: outer.start }), end: { ...link } }
+      const draftOther = s.wire.clone()
+      draftOther.setPoints(tail)
+      draftOther.userData.connections = { start: { ...link }, ...(outer.end && { end: outer.end }) }
+      delete draftOther.userData._points
+      delete draftOther.userData._movePoints
+      otherRec = canonicalizeDraftObject(draftOther)
+      draftOther.destroy()
     }
-    plans.push({ wire: s.wire, parent, raw, other })
+    plans.push({ wireUuid: s.wire.uuid, parentUuid, nextPoints, nextUserData: nextUd, otherRec })
   }
 
-  // 在完整克隆文档上执行原子预检（对象上限、16MB 体积预算、连接与 Schema 一致性），失败时原树零改动
-  const candidate = editor.getDocument()
-  for (const plan of plans) {
-    const siblings = findSiblingsInSnapshot(candidate, editor, plan.parent)
-    if (!siblings) throw new Error('图层已变化，请重新选择')
-    const idx = siblings.findIndex(item => item.uuid === plan.wire.uuid)
-    if (idx < 0) throw new Error('导线已变化，请重新选择')
-    const replacement = plan.other ? [plan.raw, plan.other.toJSON()] : [plan.raw]
-    siblings.splice(idx, 1, ...replacement)
-  }
-  if (dotParent) {
-    const dotSiblings = findSiblingsInSnapshot(candidate, editor, dotParent)
-    if (!dotSiblings) throw new Error('图层已变化，请重新选择')
-    dotSiblings.push(dot.toJSON())
-  }
-  assertFileSize(JSON.stringify(candidate))
-  normalizeDocument(candidate)
-
-  // 预检通过后一次性提交到场景树
-  for (const plan of plans) {
-    const { wire, parent, raw, other } = plan
-    wire.setPoints(raw.points)
-    wire.userData = raw.userData
-    if (other) {
-      const idx = parent.children.indexOf(wire)
-      parent.add(other)
-      const currentIdx = parent.children.indexOf(other)
-      if (currentIdx >= 0) {
-        parent.children.splice(currentIdx, 1)
-        const insertAt = Math.min(parent.children.length, idx + 1)
-        parent.children.splice(insertAt, 0, other)
+  host.transact(
+    '添加',
+    tx => {
+      if (editor.project) assertProject(editor.project)
+      if (dotRec && dotParentUuid !== undefined) {
+        tx.insert(dotRec, { parentUuid: dotParentUuid })
       }
-    }
-  }
-  if (dotParent) {
-    dotParent.add(dot)
-  }
-  return dot
+      for (const plan of plans) {
+        const currentEntry = tx.getEntry(plan.wireUuid)
+        if (!currentEntry) throw new Error('导线已变化，请重新选择')
+        tx.update(plan.wireUuid, {
+          ...(plan.nextPoints ? { points: plan.nextPoints } : {}),
+          userData: plan.nextUserData
+        })
+        if (plan.otherRec) {
+          tx.insert(plan.otherRec, { parentUuid: plan.parentUuid, index: currentEntry.index + 1 })
+        }
+      }
+    },
+    { rethrow: true, focusUuids: [dotUuid] }
+  )
+
+  return host.getLiveNode(dotUuid) as Img
 }
 
 type WireIncident = {
@@ -526,7 +539,7 @@ function mergeWirePair(a: WireIncident, b: WireIncident): boolean {
   if (mergedLocal.length < 2) return false
 
   keep.setPoints(mergedLocal)
-  const nextConnections: WireConnections = {}
+  const nextConnections: { start?: WireConnection; end?: WireConnection } = {}
   if (farFirst) nextConnections.start = farFirst
   if (farSecond) nextConnections.end = farSecond
   keep.userData = {

@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import path from 'node:path'
 import { createServer } from 'vite'
 
-let vite, Vector2, Group, Line, model, inspectDrawing, normalizeDocument, getPortWorldPoint, syncWireConnections, syncWireJumpArcs, Hotkeys, HistoryManager, EditorView, EditorEvent
+let vite, Vector2, Group, Line, model, inspectDrawing, normalizeDocument, getPortWorldPoint, syncWireConnections, syncWireJumpArcs, Hotkeys, HistoryManager, EditorView
 before(async () => {
   globalThis.document = { createElement: () => ({ getContext: () => ({}) }) }
   globalThis.Image = class {
@@ -31,7 +31,6 @@ before(async () => {
   ;({ default: Hotkeys } = await vite.ssrLoadModule('/src/dxEditor/keybord/hotkeys.ts'))
   ;({ default: HistoryManager } = await vite.ssrLoadModule('/src/dxEditor/history/historyManager.ts'))
   ;({ EditorView } = await vite.ssrLoadModule('/src/dxEditor/index.ts'))
-  ;({ EditorEvent } = await vite.ssrLoadModule('/src/dxEditor/event/index.ts'))
   model = await vite.ssrLoadModule('/src/monitor/model.ts')
 })
 after(() => vite?.close())
@@ -194,8 +193,7 @@ test('DX-20261224-02 (A2+B2): Shift+点击十字交点一步连通4段成同网�
   assert.ok(Array.isArray(crossingTarget.splices) && crossingTarget.splices.length === 2)
   assert.ok(crossingTarget.point.distanceTo(new Vector2(100, 100)) < 1e-6)
 
-  const dot = insertJunction(editor, crossingTarget)
-  editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: dot }))
+  insertJunction(editor, crossingTarget)
 
   let wires = editor.tree.children.filter(n => n instanceof Line)
   assert.equal(wires.length, 4, '十字交叉双线切分后应产生 4 段导线')
@@ -285,7 +283,7 @@ test('DX-20261224-02 (B2): 2度直通删点自动愈合、异色线不误合并�
   // 2. 异色导线（红线 vs 蓝线）删点绝不误合并
   const dot2 = insertJunction(editor, branchTarget(editor.tree, new Vector2(100, 100), 8))
   wires = editor.tree.children.filter(n => n instanceof Line)
-  wires[1].style = { ...wires[1].style, strokeStyle: '#d52324' }
+  editor.transact('修改外观', tx => tx.update(wires[1].uuid, { style: { ...wires[1].style, strokeStyle: '#d52324' } }))
   editor.selector.select(dot2)
   hotkeys.deleteSelected()
   assert.equal(editor.tree.children.filter(n => n instanceof Line).length, 2, '异色导线不应被自动合并')
@@ -298,7 +296,8 @@ test('DX-20261224-02 (B2): 2度直通删点自动愈合、异色线不误合并�
     uuid: 'tb', points: [[50, 300], [50, 380]], style: { strokeStyle: '#254F82', lineWidth: 2 },
     userData: { role: 'wire', connections: { start: { targetId: teeDot.uuid, portIndex: 0 } } }
   })
-  teeEd.tree.add(wBranch)
+  teeEd.stagePreparedNode(wBranch)
+  teeEd.transact('添加', tx => tx.insert(wBranch.toJSON()))
   teeEd.selector.select(teeDot)
   teeHk.deleteSelected()
   assert.equal(teeEd.tree.children.filter(n => n instanceof Line).length, 3, '单独删除 3 度 T 型连接点应保持 3 段解绑')

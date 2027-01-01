@@ -1,9 +1,20 @@
+import type { Tx } from '#core/doc/types'
+import {
+  applyAffineToPoint,
+  getAnchorWorldMatrix,
+  type Affine2D
+} from '#core/geometry/transform2d'
 import { getEffectiveLineRole, isEffectiveBusbar, type LineRole } from '#core/topology/lineRole'
+import {
+  isBusbarConnection as coreIsBusbarConnection,
+  isPortConnection as coreIsPortConnection,
+  isSameWireConnection
+} from '#core/topology/wireData'
+import type { SymbolPortDir } from '#core/types'
 import { getSymbolPorts, Group, Img, Line, Object2D, Vector2 } from '@/dxCanvas'
 
 export { isEffectiveBusbar, type LineRole }
-export type PortDir = 'up' | 'right' | 'down' | 'left'
-
+export type PortDir = SymbolPortDir
 export type PortConnection = { targetId: string; portIndex: number }
 export type BusbarConnection = { targetId: string; segmentIndex: number; ratio: number }
 export type BusbarSegmentChange = { type: 'insert' | 'remove'; index: number }
@@ -33,34 +44,15 @@ export function isBusbar(item: Object2D): item is Line {
 }
 
 export function isPortConnection(connection: unknown): connection is PortConnection {
-  if (!connection || typeof connection !== 'object') return false
-  const candidate = connection as Record<string, unknown>
-  return typeof candidate.targetId === 'string' &&
-    typeof candidate.portIndex === 'number' &&
-    Number.isInteger(candidate.portIndex) &&
-    candidate.portIndex >= 0
+  return coreIsPortConnection(connection)
 }
 
 export function isBusbarConnection(connection: unknown): connection is BusbarConnection {
-  if (!connection || typeof connection !== 'object') return false
-  const candidate = connection as Record<string, unknown>
-  return typeof candidate.targetId === 'string' &&
-    typeof candidate.segmentIndex === 'number' &&
-    Number.isInteger(candidate.segmentIndex) &&
-    candidate.segmentIndex >= 0 &&
-    typeof candidate.ratio === 'number' &&
-    Number.isFinite(candidate.ratio) &&
-    candidate.ratio >= 0 &&
-    candidate.ratio <= 1
+  return coreIsBusbarConnection(connection)
 }
 
 export function isSameConnection(a?: WireConnection, b?: WireConnection): boolean {
-  if (!a || !b || a.targetId !== b.targetId) return false
-  if (isPortConnection(a) && isPortConnection(b)) return a.portIndex === b.portIndex
-  if (isBusbarConnection(a) && isBusbarConnection(b)) {
-    return a.segmentIndex === b.segmentIndex && Math.abs(a.ratio - b.ratio) < 1e-6
-  }
-  return false
+  return isSameWireConnection(a, b)
 }
 
 export function formatWireTerminalLabel(link: WireConnection, target?: Object2D): string {
@@ -94,12 +86,16 @@ export function portDirToAngle(dir: PortDir): number {
   return PORT_DIR_ANGLES[dir]
 }
 
+function matrix3ToAffine(elements: readonly number[]): Affine2D {
+  return [elements[0], elements[1], elements[3], elements[4], elements[6], elements[7]]
+}
+
 /** 计算端口在当前世界变换（含旋转、镜像与嵌套父组）下量化后的屏幕正交出线方向 */
 export function getPortWorldDirection(target: Img, portIndex: number): PortDir | undefined {
   const dir = getSymbolPorts(target)[portIndex]?.dir
   if (!isPortDir(dir)) return undefined
   const [dx, dy] = PORT_DIR_VECTORS[dir]
-  const [a, b, , c, d] = target.worldMatrix.elements
+  const [a, b, c, d] = matrix3ToAffine(target.worldMatrix.elements)
   const sx = target.size.x < 0 ? -1 : 1
   const sy = target.size.y < 0 ? -1 : 1
   const wx = a * (dx * sx) + c * (dy * sy)
@@ -113,7 +109,7 @@ export function getPortWorldDirection(target: Img, portIndex: number): PortDir |
 /** 计算端口在当前世界变换下的屏幕正交出线角度（right=0, down=90, left=180, up=270） */
 export function getPortWorldAngle(target: Img, portIndex: number): number | undefined {
   const dir = getPortWorldDirection(target, portIndex)
-  return dir ? PORT_DIR_ANGLES[dir] : undefined
+  return dir ? portDirToAngle(dir) : undefined
 }
 
 export function getPortWorldPoint(target: Img, portIndex: number): Vector2 | null {
@@ -399,5 +395,105 @@ export function remapBusbarSegments(
         connection.ratio = ratio
       }
     })
+  }
+}
+
+/** 纯数据事务版母线段索引重映射：利用 DocIndex.wiresByBusbar 仅更新关联导线，零全树扫描 */
+export function remapBusbarSegmentsInTx(
+  tx: Tx,
+  busbarUuid: string,
+  change: BusbarSegmentChange
+): void {
+  const busEntry = tx.getEntry(busbarUuid)
+  if (!busEntry || !isEffectiveBusbar(busEntry.record)) return
+  const points = Array.isArray(busEntry.record.points) ? busEntry.record.points : []
+  const { type, index } = change
+  if (!Number.isInteger(index) || index <= 0) return
+  const incidentWires = [...(tx.index.wiresByBusbar.get(busbarUuid) ?? [])]
+  if (incidentWires.length === 0) return
+
+  if (type === 'insert') {
+    if (index >= points.length - 1) return
+    const splitSegment = index - 1
+    for (const wireId of incidentWires) {
+      if (wireId === busbarUuid) continue
+      const wireRec = tx.get(wireId)
+      const rawConn = wireRec?.userData?.connections
+      if (!wireRec || !rawConn || typeof rawConn !== 'object') continue
+      let mutated = false
+      const nextConn: WireConnections = { ...(rawConn as WireConnections) }
+      for (const end of ['start', 'end'] as const) {
+        const c = nextConn[end]
+        if (!isBusbarConnection(c) || c.targetId !== busbarUuid) continue
+        if (c.segmentIndex < splitSegment) continue
+        if (c.segmentIndex > splitSegment) {
+          nextConn[end] = { ...c, segmentIndex: c.segmentIndex + 1 }
+          mutated = true
+        } else if (c.ratio <= 0.5) {
+          nextConn[end] = {
+            ...c,
+            segmentIndex: splitSegment,
+            ratio: Math.max(0, Math.min(1, c.ratio * 2))
+          }
+          mutated = true
+        } else {
+          nextConn[end] = {
+            ...c,
+            segmentIndex: index,
+            ratio: Math.max(0, Math.min(1, (c.ratio - 0.5) * 2))
+          }
+          mutated = true
+        }
+      }
+      if (mutated) {
+        tx.update(wireId, { userData: { ...wireRec.userData, connections: nextConn } })
+      }
+    }
+    return
+  }
+
+  if (type === 'remove') {
+    if (index >= points.length) return
+    const mergedSegment = index - 1
+    const busAnchor = getAnchorWorldMatrix(tx.index, busbarUuid)
+    if (!busAnchor) return
+    const a = applyAffineToPoint(busAnchor, Number(points[mergedSegment][0]), Number(points[mergedSegment][1]))
+    const b = applyAffineToPoint(busAnchor, Number(points[mergedSegment + 1][0]), Number(points[mergedSegment + 1][1]))
+    const dx = b[0] - a[0]
+    const dy = b[1] - a[1]
+    const lenSq = dx * dx + dy * dy
+
+    for (const wireId of incidentWires) {
+      if (wireId === busbarUuid) continue
+      const wireRec = tx.get(wireId)
+      const rawConn = wireRec?.userData?.connections
+      if (!wireRec || !rawConn || typeof rawConn !== 'object') continue
+      const wirePts = Array.isArray(wireRec.points) ? wireRec.points : []
+      const wireAnchor = getAnchorWorldMatrix(tx.index, wireId)
+      let mutated = false
+      const nextConn: WireConnections = { ...(rawConn as WireConnections) }
+      for (const end of ['start', 'end'] as const) {
+        const c = nextConn[end]
+        if (!isBusbarConnection(c) || c.targetId !== busbarUuid) continue
+        if (c.segmentIndex < mergedSegment) continue
+        if (c.segmentIndex > index) {
+          nextConn[end] = { ...c, segmentIndex: c.segmentIndex - 1 }
+          mutated = true
+          continue
+        }
+        let ratio = 0
+        if (lenSq > 0 && Number.isFinite(lenSq) && wirePts.length >= 2 && wireAnchor) {
+          const ep = wirePts[end === 'start' ? 0 : wirePts.length - 1]
+          const world = applyAffineToPoint(wireAnchor, Number(ep[0]), Number(ep[1]))
+          const projected = ((world[0] - a[0]) * dx + (world[1] - a[1]) * dy) / lenSq
+          ratio = Number.isNaN(projected) ? 0 : Math.max(0, Math.min(1, projected))
+        }
+        nextConn[end] = { targetId: busbarUuid, segmentIndex: mergedSegment, ratio }
+        mutated = true
+      }
+      if (mutated) {
+        tx.update(wireId, { userData: { ...wireRec.userData, connections: nextConn } })
+      }
+    }
   }
 }

@@ -79,10 +79,14 @@ export default class TextEditInner extends EditTool {
     })
   }
 
-  closeInnerEditor(cancel = false) {
+  closeInnerEditor(cancel = false): { uuid: string; nextText: string; changed: boolean } | null {
     const { text, editDom } = this
-    if (!text || !editDom) return
-    if (cancel) text.setText(this.original)
+    if (!text || !editDom) return null
+    const draftText = editDom.innerText.replace(/\r\n?/g, '\n')
+    const nextText = cancel ? this.original : draftText
+    const changed = !cancel && nextText !== this.original
+    // 先将画布节点复位回进入内联编辑前的原值与可见态，实际文档修改统一由命令层派发 SceneSync 更新
+    text.setText(this.original)
     text.visible = this.wasVisible
     this.editor.orbitControler.removeEventListener(OrbitEvent.CHANGE, this.onUpdate)
     editDom.removeEventListener('input', this.onInput)
@@ -92,5 +96,6 @@ export default class TextEditInner extends EditTool {
     this.editDom = undefined
     this.text = undefined
     this.editor.tree.render()
+    return { uuid: text.uuid, nextText, changed }
   }
 }

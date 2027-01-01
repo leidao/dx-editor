@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Button, Select } from 'antd'
 import { CaretRightOutlined, PauseOutlined, CheckOutlined, DeleteOutlined } from '@ant-design/icons'
-import { EditorEvent } from '@/dxEditor/event'
 import { assertBindings, assertProject } from './validation'
 import { CONDITIONS, getAllowedConditions, type Binding, type Point, type Sample } from './model'
 import { sourceLabels, matches } from './rules'
@@ -176,10 +175,15 @@ export default function MotionEditor({ target, editor, initialEffect, onManage, 
       const nextProject = addPoint ? trial.project : project
       if (addPoint) assertProject(nextProject)
       assertBindings([{tag:target.tag, name:target.name, userData:config}], nextProject)
-      editor.project = nextProject
-      target.userData = config
       const historyLabel = (remove ? '移除' : currentSaved ? '修改' : '添加') + (remove && currentSaved ? presetFor(currentSaved)?.label : selected?.label)
-      editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target, historyLabel }))
+      editor.transact(
+        historyLabel,
+        tx => {
+          if (addPoint) tx.updateProject(nextProject)
+          tx.update(target.uuid, { userData: config })
+        },
+        { rethrow: true, focusUuids: [target.uuid] }
+      )
       editor.render()
       setDraft(undefined)
       setThreshold(undefined)

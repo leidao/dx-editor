@@ -2,9 +2,10 @@ import { Ellipse, Group, type IPointerEvent } from '@/dxCanvas'
 import { bayDiagram } from '@/monitor/bays/diagram'
 import { planBay, type BayInput } from '@/monitor/bays/model'
 import type { Position } from '@/monitor/diagram'
-import { assertFileSize, normalizeDocument } from '@/monitor/document'
-import { snapshotChildren } from '../design'
-import { EditorEvent, PointerEvent } from '../event'
+import { copyProject } from '@/monitor/document'
+import { canonicalizeDraftObject } from '../commands/editorCommands'
+import { getCommandHost } from '../commands/runtime'
+import { PointerEvent } from '../event'
 import { findWirePort, isBusbarConnection } from '../wireConnections'
 import { getClosestTimesVal } from '../utils'
 import globalConfig from '../config'
@@ -80,28 +81,33 @@ export default class ToolPlaceBay extends ToolBase {
     const anchor = this.anchor(event)
     if (!anchor) return
     const { position, ref } = anchor
-    let group: Group
+    let groupUuid = ''
     try {
-      const next = editor.getDocument()
-      const plan = planBay(next.project, input)
-      next.project.entities.push(plan.entity)
-      next.project.points.push(...plan.points)
-      group = Group.one(bayDiagram(input.kind, plan, position, ref))
-      // Include the canvas defaults in the byte budget. Check external links in
-      // the context of the full drawing, never a detached staging group.
-      next.children.push(...snapshotChildren([group]))
-      assertFileSize(JSON.stringify(next))
-      normalizeDocument(next)
-      editor.tree.add(group)
-      editor.project = next.project
+      const nextProject = copyProject(editor.project)
+      const plan = planBay(nextProject, input)
+      nextProject.entities.push(plan.entity)
+      nextProject.points.push(...plan.points)
+      const draftGroup = Group.one(bayDiagram(input.kind, plan, position, ref))
+      const groupRec = canonicalizeDraftObject(draftGroup)
+      groupUuid = groupRec.uuid
+      draftGroup.destroy()
+
+      getCommandHost(editor).transact(
+        '添加',
+        tx => {
+          tx.updateProject(nextProject)
+          tx.insert(groupRec)
+        },
+        { rethrow: true, focusUuids: [groupUuid] }
+      )
     } catch (error) {
       editor.finishTool()
       editor.reportError('未放置间隔。' + (error as Error).message)
       return
     }
     editor.finishTool()
-    editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: group }))
-    if (group.parent === editor.tree) editor.selector.select(group)
+    const liveGroup = getCommandHost(editor).getLiveNode(groupUuid)
+    if (liveGroup && liveGroup.parent === editor.tree) editor.selector.select(liveGroup)
     editor.render()
   }
 

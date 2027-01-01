@@ -18,7 +18,7 @@ function createMemoryStorage() {
 let server
 let model, pagesMod, docMod, refsMod, inspectMod, tagSearchMod, importDiagMod
 let chengjiangStation, stationExample
-let EditorView, EditorEvent, Rect, ToolPasteGraph, ToolOperationGraph
+let EditorView, Rect, ToolPasteGraph, ToolOperationGraph
 
 const VALID_SVG =
   'data:image/svg+xml,' +
@@ -122,7 +122,6 @@ before(async () => {
   ;({ chengjiangStation } = await server.ssrLoadModule('/src/monitor/chengjiang/drawing.ts'))
   ;({ stationExample } = await server.ssrLoadModule('/src/monitor/example.ts'))
   ;({ EditorView } = await server.ssrLoadModule('/src/dxEditor/index.ts'))
-  ;({ EditorEvent } = await server.ssrLoadModule('/src/dxEditor/event/index.ts'))
   ;({ Rect } = await server.ssrLoadModule('/src/dxCanvas/index.ts'))
   ;({ default: ToolPasteGraph } = await server.ssrLoadModule('/src/dxEditor/tools/pasteGraph.ts'))
   ;({ default: ToolOperationGraph } = await server.ssrLoadModule('/src/dxEditor/tools/operationGraph.ts'))
@@ -705,8 +704,8 @@ test('T1-4 EditorView 跨页隔离、相机记忆、独立历史栈、全页台�
 
   // 1) 在页 1 新增图形并设置页 1 专属相机
   const rectP1 = new Rect({ uuid: 'rect-p1', name: '页1矩形', position: [120, 90], width: 80, height: 50 })
-  editor.tree.add(rectP1)
-  editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: rectP1 }))
+  editor.stagePreparedNode(rectP1)
+  editor.transact('添加', tx => tx.insert(rectP1.toJSON()))
   assert.equal(editor.history.current, 0)
 
   editor.fitToWindow = false
@@ -730,8 +729,8 @@ test('T1-4 EditorView 跨页隔离、相机记忆、独立历史栈、全页台�
     height: 60,
     userData: { entityId: 'ent-2', pageLink: { targetPageId: pagesMod.DEFAULT_MAIN_PAGE_ID } }
   })
-  editor.tree.add(rectP2)
-  editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: rectP2 }))
+  editor.stagePreparedNode(rectP2)
+  editor.transact('添加', tx => tx.insert(rectP2.toJSON()))
   assert.equal(editor.history.current, 0)
 
   editor.fitToWindow = false
@@ -767,8 +766,11 @@ test('T1-4 EditorView 跨页隔离、相机记忆、独立历史栈、全页台�
   editor.history.redo()
   const restoredRectP1 = editor.tree.getObjectById('rect-p1')
   assert.ok(restoredRectP1)
-  restoredRectP1.userData = { ...restoredRectP1.userData, pageLink: { targetPageId: page2.id } }
-  editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: restoredRectP1 }))
+  editor.transact('修改页面跳转', tx =>
+    tx.update(restoredRectP1.uuid, {
+      userData: { ...restoredRectP1.userData, pageLink: { targetPageId: page2.id } }
+    })
+  )
 
   // 5) 跨页复制粘贴：在页 1 复制图形，切到页 2 后剪贴板 pasteData 完好保留，在页 2 粘贴生成全新 UUID
   editor.selector.select(restoredRectP1)
@@ -904,8 +906,7 @@ test('T1-5 安全切页防丢字与异常零损 + 后台页 16MB 字节预算 O(
 
   // 当前页单独看只有 ~7MB（未超 16MB），但加上后台页 10.2MB 超过 16MB，必须被拦截并还原！
   const activeRect = editor.tree.getObjectById('r-light')
-  activeRect.name = '图'.repeat(2_400_000) // ~7.2 MB UTF-8
-  editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: activeRect }))
+  editor.transact('重命名', tx => tx.update(activeRect.uuid, { name: '图'.repeat(2_400_000) }))
   assert.ok(errors.some(msg => /16 MB/.test(msg)))
   assert.equal(editor.tree.getObjectById('r-light').name, '正常名称')
   assert.deepEqual(editor.getDocument(), beforeOversize)
@@ -991,8 +992,8 @@ test('T1-7 多页草稿恢复、后台页损坏位图拦截与跨页历史撤销
   editor.importJson(demo)
   editor.switchPage(demo.pages[1].id)
   const added = new Rect({ uuid: 'p2-extra-box', name: '新增监测框', position: [80, 80], width: 50, height: 30 })
-  editor.tree.add(added)
-  editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: added }))
+  editor.stagePreparedNode(added)
+  editor.transact('添加', tx => tx.insert(added.toJSON()))
 
   // 验证 O(1) 拼接序列化与 getDocument() 全量序列化字符串严格一致
   const fastSerialized = editor.serializeWithActiveSnapshot(editor.getActivePageSnapshot())
@@ -1070,8 +1071,8 @@ test('T1-7 多页草稿恢复、后台页损坏位图拦截与跨页历史撤销
     height: 10,
     userData: { widget: 'bar', bindings: [model.createBinding('pt-extra', 'bar')] }
   })
-  editor.tree.add(boundOnP2)
-  editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: boundOnP2 }))
+  editor.stagePreparedNode(boundOnP2)
+  editor.transact('添加', tx => tx.insert(boundOnP2.toJSON()))
 
   editor.switchPage('p-1')
   assert.equal(editor.history.current, 0)

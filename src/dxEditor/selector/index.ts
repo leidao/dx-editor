@@ -5,7 +5,10 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-07 10:29:55
  */
+import type { StopId } from '#core/doc/types'
 import { EditorView } from "../index"
+import { translateNodesCommand, updateNodesCommand } from '../commands/editorCommands'
+import { getCommandHost } from '../commands/runtime'
 import { pendingShape } from '../design'
 import { getClosestTimesVal } from "../utils"
 import globalConfig from '../config'
@@ -46,7 +49,7 @@ export default class Selector {
   private downHit = false
   private beforeMarquee?: LeafList
   private childOnTap?: Object2D
-  private dragStart: { node: Object2D, x: number, y: number }[] = []
+  private dragStop?: StopId
   downData?: IPointerEvent
   selectArea!: SelectArea
   // 组件
@@ -257,7 +260,7 @@ export default class Selector {
     this.needRemoveItem = null
     this.downData ??= event.origin as IPointerEvent
     if (this.dragging) {
-      this.dragStart = this.list.map(node => ({ node, x: node.position.x, y: node.position.y }))
+      this.dragStop = getCommandHost(this.editor).beginStop()
       this.list.forEach(element => {
         const tag = element.editOuter as string
         const editTool = this.editToolList[tag] = this.editToolList[tag] || EditToolCreator.get(tag, this.editor)
@@ -288,14 +291,15 @@ export default class Selector {
       event.moveY = y - y2
       if (event.moveX === 0 && event.moveY === 0) return
       this.downData = event.origin as IPointerEvent
-      this.list.forEach(element => {
-        const tag = element.editOuter as string
-        const editTool = this.editToolList[tag] = this.editToolList[tag] || EditToolCreator.get(tag, this.editor)
-        editTool?.onDrag && editTool.onDrag({ ...event, target: element })
-      })
+      const coord = this.editor.tree.getWorldLenByPage(event.moveX, event.moveY)
+      translateNodesCommand(
+        getCommandHost(this.editor),
+        this.list.map(el => el.uuid),
+        coord.x,
+        coord.y,
+        { label: '移动', interactive: true }
+      )
       this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: this.list }))
-      if (typeof this.editor.renderContent === 'function') this.editor.renderContent()
-      else this.editor.render()
     } else {
       const { clientX, clientY } = event.origin as IPointerEvent
       const worldPoint = this.editor.sky.getPageByClient(clientX, clientY)
@@ -308,6 +312,7 @@ export default class Selector {
     if (this.editor.vertexEditor?.capturing) return
     const wasDragging = this.dragging
     const dragged = wasDragging ? this.list.slice() : []
+    const stop = this.dragStop
     if (wasDragging) {
       dragged.forEach(element => {
         const tag = element.editOuter as string
@@ -319,25 +324,38 @@ export default class Selector {
     }
     this.resetDrag()
     if (wasDragging) {
-      // 拖拽结束后立刻执行非交互终态路由与跳弧渲染，避免交互降级后残留未分离线段
-      if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
-      else this.editor.render()
-      this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: dragged }))
+      if (stop !== undefined) {
+        const folded = getCommandHost(this.editor).squashStop(
+          stop,
+          '移动',
+          dragged.map(n => n.uuid)
+        )
+        if (!folded) {
+          if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
+          else this.editor.render()
+        }
+      } else if (typeof this.editor.renderContent === 'function') {
+        this.editor.renderContent(false)
+      } else {
+        this.editor.render()
+      }
     }
   }
 
   cancelDrag() {
     const wasDragging = this.dragging
-    const dragStart = this.dragStart
+    const stop = this.dragStop
     const beforeMarquee = this.beforeMarquee
-    // 先复位拖拽态再还原几何与渲染，确保中断取消时以非交互态完整恢复平行通道与跳弧
+    // 先复位拖拽态再回滚停靠点，确保中断取消时恢复至起点并重绘非交互态完整跳弧
     this.resetDrag()
     if (wasDragging) {
-      for (const { node, x, y } of dragStart) {
-        node.position.set(x, y)
+      if (stop !== undefined) {
+        getCommandHost(this.editor).rollbackStop(stop)
+      } else if (typeof this.editor.renderContent === 'function') {
+        this.editor.renderContent(false)
+      } else {
+        this.editor.render()
       }
-      if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
-      else this.editor.render()
       this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: this.list }))
     } else if (beforeMarquee) {
       this.selectArea.clear()
@@ -347,7 +365,7 @@ export default class Selector {
 
   private resetDrag() {
     this.beforeMarquee = undefined
-    this.dragStart = []
+    this.dragStop = undefined
     this.childOnTap = undefined
     this.needRemoveItem = null
     this.dragging = false
@@ -397,9 +415,16 @@ export default class Selector {
     if (!inner) return
     this.inner = undefined
     this.editing = false
-    inner.tool.closeInnerEditor(cancel)
-    this.editor.dispatchEvent(EditorEvent.CLOSEINNEREDIT, new EditorEvent('closeInnerEdit', { target: inner.target, cancel }))
-    if (!cancel) this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update'))
+    const result = inner.tool.closeInnerEditor(cancel)
+    if (!cancel && result && result.changed && getCommandHost(this.editor).getLiveNode(result.uuid)) {
+      updateNodesCommand(
+        getCommandHost(this.editor),
+        [{ uuid: result.uuid, patch: { text: result.nextText } }],
+        { label: '编辑文字' }
+      )
+    }
+    const closeEvent = new EditorEvent('closeInnerEdit', { target: inner.target, cancel })
+    this.editor.dispatchEvent(EditorEvent.CLOSEINNEREDIT, closeEvent)
   }
 
   onHover = (event: EditorEvent) => {
@@ -478,17 +503,18 @@ export default class Selector {
       default:
         break;
     }
-    movableList.forEach(element => {
-      const tag = element.editOuter as string
-      const editTool = this.editToolList[tag] = this.editToolList[tag] || EditToolCreator.get(tag, this.editor)
-      editTool?.onDrag && editTool.onDrag({ ...event, target: element })
-    })
+    const coord =
+      typeof this.editor.tree?.getWorldLenByPage === 'function'
+        ? this.editor.tree.getWorldLenByPage(event.moveX ?? 0, event.moveY ?? 0)
+        : { x: event.moveX ?? 0, y: event.moveY ?? 0 }
+    translateNodesCommand(
+      getCommandHost(this.editor),
+      movableList.map(item => item.uuid),
+      coord.x,
+      coord.y,
+      { label: '移动', historyGroup: this.nudge.group }
+    )
     this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: movableList }))
-    if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
-    else this.editor.render()
-    this.editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', {
-      target: movableList, historyGroup: this.nudge.group, historyLabel: '移动'
-    }))
   }
 
 

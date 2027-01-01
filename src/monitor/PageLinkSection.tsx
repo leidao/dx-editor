@@ -117,8 +117,11 @@ export const PageLinkSection: React.FC<PageLinkSectionProps> = ({ editor, target
     } else {
       delete nextUserData.pageLink
     }
-    target.userData = nextUserData
-    editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target }))
+    editor.transact(
+      '修改页面跳转',
+      tx => tx.update(target.uuid, { userData: nextUserData }),
+      { focusUuids: [target.uuid] }
+    )
     editor.render()
   }
 
@@ -137,8 +140,11 @@ export const PageLinkSection: React.FC<PageLinkSectionProps> = ({ editor, target
           ...(liveNode.userData || {}),
           pageLink: { targetPageId: created.id }
         }
-        liveNode.userData = nextUserData
-        editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: liveNode }))
+        editor.transact(
+          '修改页面跳转',
+          tx => tx.update(liveNode.uuid, { userData: nextUserData }),
+          { rethrow: true, focusUuids: [liveNode.uuid] }
+        )
         editor.render()
       }
     } catch (err) {
