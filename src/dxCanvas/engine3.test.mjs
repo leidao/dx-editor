@@ -87,7 +87,7 @@ function resolveRelTs(fromFile, spec) {
   return null
 }
 
-let server, dx, editorMod, boardMod, docMod, cjMod, pagesMod
+let server, dx, editorMod, editorEventMod, dragCanvasMod, boardMod, docMod, cjMod, pagesMod
 let rafQueue = []
 let nowMs = 1000
 let reducedMotion = false
@@ -150,9 +150,11 @@ before(async () => {
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true }
   })
-  ;[dx, editorMod, boardMod, docMod, cjMod, pagesMod] = await Promise.all([
+  ;[dx, editorMod, editorEventMod, dragCanvasMod, boardMod, docMod, cjMod, pagesMod] = await Promise.all([
     '/src/dxCanvas/index.ts',
     '/src/dxEditor/index.ts',
+    '/src/dxEditor/event/index.ts',
+    '/src/dxEditor/tools/dragCanvas.ts',
     '/src/monitor/preview/board.ts',
     '/src/monitor/document.ts',
     '/src/monitor/chengjiang/drawing.ts',
@@ -563,5 +565,218 @@ test('强类型 NodeUserData + getSymbolPorts / setSymbolPorts 封装、Schema v
       s1.destroy()
       s2.destroy()
     }
+  }
+})
+
+test('第 1 轮红队复审回归：ToolDragCanvas 桌面/触控透传不与 panning 冲突、触控短按 lostpointercapture 零误触 tap 且双指失捕正常续拖、异常取消直接丢弃挂起触控位移', () => {
+  const { Camera, ViewportController, Vector2 } = dx
+  const { EditorView } = editorMod
+  const { DragEvent, PointerEvent: EditorPointerEvent } = editorEventMod
+  const ToolDragCanvas = dragCanvasMod.default
+
+  // 1 & 2. EditorView + ToolDragCanvas 桌面拖动 60px 松手零误发 TAP，触控拖动松手不锁死编辑器且光标/滚轮/点击全正常
+  const editorHost = makeMockEl(1200, 800)
+  const editor = new EditorView({ container: editorHost, requestDiscard: async () => true })
+  try {
+    editor.tool.register(new ToolDragCanvas(editor))
+    editor.tool.setActiveTool('dragCanvas')
+    assert.equal(editor.cursor.getCursor(), 'grab')
+
+    let dragStarts = 0
+    let dragMoves = 0
+    let dragEnds = 0
+    let tapCount = 0
+    let downCount = 0
+    let upCount = 0
+    editor.addEventListener(DragEvent.START, () => { dragStarts++ })
+    editor.addEventListener(DragEvent.DRAG, () => { dragMoves++ })
+    editor.addEventListener(DragEvent.END, () => { dragEnds++ })
+    editor.addEventListener(EditorPointerEvent.TAP, () => { tapCount++ })
+    editor.addEventListener(EditorPointerEvent.DOWN, () => { downCount++ })
+    editor.addEventListener(EditorPointerEvent.UP, () => { upCount++ })
+
+    const mkPt = (id, type, cx, cy, ts = 100) => ({
+      pointerId: id,
+      pointerType: type,
+      isPrimary: true,
+      button: 0,
+      clientX: cx,
+      clientY: cy,
+      x: cx,
+      y: cy,
+      timeStamp: ts,
+      target: editor.domElement
+    })
+
+    // (1) 桌面端在抓手工具下拖动 60px 松手：正常派发 DRAG，0 次误发 TAP，editor.downing === false
+    editor.camera.zoom = 1
+    editor.camera.position.set(0, 0)
+    editor.onPointerdown(mkPt(1, 'mouse', 100, 100, 10))
+    assert.equal(editor.downing, true)
+    assert.equal(editor.cursor.getCursor(), 'grabbing')
+    editor.onPointermove(mkPt(1, 'mouse', 120, 100, 20))
+    editor.onPointermove(mkPt(1, 'mouse', 160, 100, 30))
+    editor.onPointerup(mkPt(1, 'mouse', 160, 100, 40))
+
+    assert.equal(dragStarts, 1)
+    assert.ok(dragMoves >= 1, '桌面抓手拖动必须派发 DragEvent.DRAG')
+    assert.equal(dragEnds, 1)
+    assert.equal(tapCount, 0, '桌面抓手拖动 60px 松手不得误派发 TAP')
+    assert.equal(editor.downing, false)
+    assert.equal(editor.cursor.getCursor(), 'grab')
+    assert.equal(editor.camera.position.x, -60)
+
+    // (2) 触控端在抓手工具下拖动松手：editor.downing 复位为 false、光标复位为 grab，后续滚轮缩放与鼠标左键点击均 100% 正常工作
+    editor.camera.position.set(0, 0)
+    editor.onPointerdown(mkPt(2, 'touch', 200, 200, 100))
+    assert.equal(editor.downing, true)
+    assert.equal(editor.cursor.getCursor(), 'grabbing')
+    editor.onPointermove(mkPt(2, 'touch', 230, 200, 116))
+    flushRaf()
+    editor.onPointermove(mkPt(2, 'touch', 280, 200, 132))
+    editor.onPointerup(mkPt(2, 'touch', 280, 200, 148))
+
+    assert.equal(editor.downing, false, '触控抓手松手后 editor.downing 必须复位为 false')
+    assert.equal(editor.orbitControler.panning, false)
+    assert.equal(editor.cursor.getCursor(), 'grab', '触控抓手松手后光标必须从 grabbing 复位为 grab')
+    assert.equal(tapCount, 0, '触控抓手拖动松手不得误派发 TAP')
+    assert.equal(editor.camera.position.x, -80)
+
+    const zoomBeforeWheel = editor.camera.zoom
+    const wheelOk = editor.orbitControler.handleWheel({
+      deltaX: 0,
+      deltaY: -120,
+      deltaMode: 0,
+      ctrlKey: true,
+      clientX: 400,
+      clientY: 300,
+      preventDefault: noop
+    })
+    assert.equal(wheelOk, true, '触控抓手松手后滚轮缩放必须正常工作')
+    assert.ok(editor.camera.zoom > zoomBeforeWheel)
+
+    const downsBeforeClick = downCount
+    const upsBeforeClick = upCount
+    editor.onPointerdown(mkPt(3, 'mouse', 300, 300, 300))
+    editor.onPointerup(mkPt(3, 'mouse', 300, 300, 320))
+    assert.equal(downCount, downsBeforeClick + 1, '触控抓手松手后鼠标左键按下必须正常响应')
+    assert.equal(upCount, upsBeforeClick + 1, '触控抓手松手后鼠标左键抬起必须正常响应')
+    assert.equal(tapCount, 1, '触控抓手松手后鼠标原地点击应正常触发 TAP')
+    assert.equal(editor.downing, false)
+  } finally {
+    editor.destroy()
+  }
+
+  // 3 & 4. 触控单指短按 lostpointercapture 零误触 tap + 双指失捕单指续拖 + pointercancel/window.blur 丢弃挂起触控位移
+  const dom = makeMockEl(800, 600)
+  const camera = new Camera()
+  const scene = {
+    camera,
+    viewPort: { viewportWidth: 800, viewportHeight: 600 },
+    getPageByClient: (cx, cy) => new Vector2(cx, cy),
+    getWorldByPage: (px, py) => new Vector2((px + camera.position.x) / camera.zoom, (py + camera.position.y) / camera.zoom)
+  }
+
+  let mode = 'pan'
+  let taps = 0
+  let passthroughMoves = 0
+  let passthroughUps = 0
+  let aborts = 0
+  let cameraMoves = 0
+  const vp = new ViewportController(scene, {
+    minZoom: 0.2,
+    maxZoom: 5,
+    touchDragThreshold: 8,
+    windowPointerTracking: true,
+    domElement: dom,
+    hooks: {
+      classifyPointerDown: () => mode,
+      onTap: () => { taps++ },
+      onPassthroughMove: () => { passthroughMoves++ },
+      onPassthroughUp: () => { passthroughUps++ },
+      onAbortSinglePointer: () => { aborts++ }
+    }
+  })
+  vp.addEventListener('change', () => { cameraMoves++ })
+
+  try {
+    // (3a) 触控单指短按（移动 5px <= 8px）触发 lostpointercapture：0 次 onTap，hasActivePointers === false
+    vp.handlePointerDown({ pointerId: 31, pointerType: 'touch', button: 0, isPrimary: true, clientX: 200, clientY: 200 })
+    vp.handlePointerMove({ pointerId: 31, pointerType: 'touch', button: 0, isPrimary: true, clientX: 205, clientY: 200 })
+    flushRaf()
+    dom.dispatch('lostpointercapture', { pointerId: 31, pointerType: 'touch', clientX: 205, clientY: 200 })
+    assert.equal(taps, 0, '触控单指短按失捕绝不能误触发 onTap')
+    assert.equal(aborts, 1)
+    assert.equal(vp.hasActivePointers, false)
+    assert.equal(vp.isGestureActive, false)
+
+    // 单指 passthrough 模式下触发 lostpointercapture 同样走取消而非 onPassthroughUp
+    mode = 'passthrough'
+    vp.handlePointerDown({ pointerId: 32, pointerType: 'touch', button: 0, isPrimary: true, clientX: 200, clientY: 200 })
+    dom.dispatch('lostpointercapture', { pointerId: 32, pointerType: 'touch', clientX: 202, clientY: 200 })
+    assert.equal(passthroughUps, 0, '触控单指 passthrough 失捕绝不能误触发 onPassthroughUp')
+    assert.equal(aborts, 2)
+    assert.equal(vp.hasActivePointers, false)
+    mode = 'pan'
+
+    // (3b) 双指捏合中途 1 指触发 lostpointercapture：平滑切回剩余单指续拖，无跳变且松手 0 误触 onTap
+    camera.zoom = 1
+    camera.position.set(0, 0)
+    vp.handlePointerDown({ pointerId: 41, pointerType: 'touch', button: 0, isPrimary: true, clientX: 200, clientY: 300 })
+    vp.handlePointerDown({ pointerId: 42, pointerType: 'touch', button: 0, isPrimary: false, clientX: 300, clientY: 300 })
+    vp.handlePointerMove({ pointerId: 42, pointerType: 'touch', button: 0, isPrimary: false, clientX: 400, clientY: 300 })
+    flushRaf()
+    assert.equal(camera.zoom, 2)
+    const posBeforeLost = camera.position.clone()
+
+    dom.dispatch('lostpointercapture', { pointerId: 42, pointerType: 'touch', clientX: 400, clientY: 300 })
+    assert.equal(vp.hasActivePointers, true, '双指中 1 指失捕后剩余 1 指应继续保持活跃平移')
+    assert.deepEqual(camera.position.toArray(), posBeforeLost.toArray(), '失捕切换单指瞬间相机零跳变')
+
+    vp.handlePointerMove({ pointerId: 41, pointerType: 'touch', button: 0, isPrimary: true, clientX: 240, clientY: 325 })
+    vp.handlePointerUp({ pointerId: 41, pointerType: 'touch', button: 0, isPrimary: true, clientX: 240, clientY: 325 })
+    assert.deepEqual(camera.position.toArray(), [posBeforeLost.x - 40, posBeforeLost.y - 25])
+    assert.equal(taps, 0)
+    assert.equal(vp.hasActivePointers, false)
+
+    // (4) 触控挂起 pendingTouchMoves 状态下触发 pointercancel / window.blur：挂起位移直接丢弃（0 次提交给相机或 onPassthroughMove）
+    camera.zoom = 1
+    camera.position.set(0, 0)
+    cameraMoves = 0
+    vp.handlePointerDown({ pointerId: 51, pointerType: 'touch', button: 0, isPrimary: true, clientX: 100, clientY: 100 })
+    vp.handlePointerMove({ pointerId: 51, pointerType: 'touch', button: 0, isPrimary: true, clientX: 180, clientY: 160 })
+    assert.equal(cameraMoves, 0, 'rAF 触发前触控位移处于挂起队列')
+    vp.handlePointerCancel({ pointerId: 51, pointerType: 'touch' })
+    flushRaf()
+    assert.equal(cameraMoves, 0, 'pointercancel 必须直接丢弃挂起触控位移，0 次提交给相机')
+    assert.deepEqual(camera.position.toArray(), [0, 0])
+    assert.equal(vp.hasActivePointers, false)
+
+    vp.handlePointerDown({ pointerId: 52, pointerType: 'touch', button: 0, isPrimary: true, clientX: 100, clientY: 100 })
+    vp.handlePointerMove({ pointerId: 52, pointerType: 'touch', button: 0, isPrimary: true, clientX: 190, clientY: 170 })
+    globalThis.window.dispatch('blur')
+    flushRaf()
+    assert.equal(cameraMoves, 0, 'window.blur 必须直接丢弃挂起触控位移，0 次提交给相机')
+    assert.deepEqual(camera.position.toArray(), [0, 0])
+    assert.equal(vp.hasActivePointers, false)
+
+    mode = 'passthrough'
+    passthroughMoves = 0
+    passthroughUps = 0
+    vp.handlePointerDown({ pointerId: 53, pointerType: 'touch', button: 0, isPrimary: true, clientX: 100, clientY: 100 })
+    vp.handlePointerMove({ pointerId: 53, pointerType: 'touch', button: 0, isPrimary: true, clientX: 180, clientY: 160 })
+    vp.handlePointerCancel({ pointerId: 53, pointerType: 'touch' })
+    flushRaf()
+    assert.equal(passthroughMoves, 0, 'pointercancel 必须丢弃挂起触控位移，0 次触发 onPassthroughMove')
+    assert.equal(passthroughUps, 0)
+
+    vp.handlePointerDown({ pointerId: 54, pointerType: 'touch', button: 0, isPrimary: true, clientX: 100, clientY: 100 })
+    vp.handlePointerMove({ pointerId: 54, pointerType: 'touch', button: 0, isPrimary: true, clientX: 180, clientY: 160 })
+    globalThis.window.dispatch('blur')
+    flushRaf()
+    assert.equal(passthroughMoves, 0, 'window.blur 必须丢弃挂起触控位移，0 次触发 onPassthroughMove')
+    assert.equal(passthroughUps, 0)
+  } finally {
+    vp.destroy()
   }
 })

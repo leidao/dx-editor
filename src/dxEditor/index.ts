@@ -542,7 +542,6 @@ export class EditorView extends EventDispatcher {
   }
 
   cancelPointer = () => {
-    this.orbitControler?.flushPendingTouchMove?.()
     if (this.orbitControler?.resetGesture) {
       this.orbitControler.resetGesture(true)
     } else {

@@ -53,9 +53,7 @@ export class ViewportGestureMachine {
   get isActive(): boolean { return this.dragging || this.host.panning() || Boolean(this.pinch) }
   get hasPointers(): boolean { return this.pointers.size > 0 || this.pendingTouchMoves.size > 0 }
   private isEnabled(): boolean {
-    if (this.host.isDestroyed()) return false
-    const fn = this.host.hooks().enabled
-    return fn ? fn() : true
+    return !this.host.isDestroyed() && (this.host.hooks().enabled?.() ?? true)
   }
 
   private getTouchPair(): { center: Vector2; distance: number } {
@@ -75,11 +73,15 @@ export class ViewportGestureMachine {
     this.host.applyPinchPose(nextZoom, this.pinch.anchor, center, event)
   }
 
+  discardPendingTouchMove = (): void => {
+    if (this.touchMoveRaf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.touchMoveRaf)
+    this.touchMoveRaf = null
+    this.pendingTouchMoves.clear()
+  }
+
   flushPendingTouchMove = (): void => {
-    if (this.touchMoveRaf !== null) {
-      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.touchMoveRaf)
-      this.touchMoveRaf = null
-    }
+    if (this.touchMoveRaf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.touchMoveRaf)
+    this.touchMoveRaf = null
     if (!this.pendingTouchMoves.size) return
     const moves = Array.from(this.pendingTouchMoves.values())
     this.pendingTouchMoves.clear()
@@ -106,7 +108,7 @@ export class ViewportGestureMachine {
       this.applyPinch(event)
       return
     }
-    if (this.pointerMode === 'passthrough' && !this.host.panning()) {
+    if (this.pointerMode === 'passthrough') {
       hooks.onPassthroughMove?.(event)
       return
     }
@@ -176,12 +178,9 @@ export class ViewportGestureMachine {
     this.pinch = undefined
     this.dragging = false
     this.gestureMoved = false
-    if (mode === 'pan') {
-      this.domElement?.setPointerCapture?.(event.pointerId)
-      this.pendingTap = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, downEvent: event }
-    } else {
-      this.pendingTap = undefined
-    }
+    if (mode === 'pan') this.domElement?.setPointerCapture?.(event.pointerId)
+    this.pendingTap =
+      mode === 'pan' ? { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, downEvent: event } : undefined
     return true
   }
 
@@ -192,13 +191,8 @@ export class ViewportGestureMachine {
       this.pendingTouchMoves.set(event.pointerId, event)
       if (this.touchMoveRaf === null) {
         if (typeof requestAnimationFrame === 'function') {
-          this.touchMoveRaf = requestAnimationFrame(() => {
-            this.touchMoveRaf = null
-            this.flushPendingTouchMove()
-          })
-        } else {
-          this.flushPendingTouchMove()
-        }
+          this.touchMoveRaf = requestAnimationFrame(() => { this.touchMoveRaf = null; this.flushPendingTouchMove() })
+        } else this.flushPendingTouchMove()
       }
       return
     }
@@ -209,6 +203,17 @@ export class ViewportGestureMachine {
     this.processSingleMove(event)
   }
 
+  private resumeSingleTouchPan(): void {
+    const [remaining] = this.pointers.values()
+    if (!remaining) return
+    this.pinch = undefined
+    this.pendingTap = undefined
+    this.pointerMode = 'pan'
+    this.dragging = true
+    this.gestureMoved = true
+    this.host.startPan(remaining)
+  }
+
   handlePointerUp = (event: PointerEvent): boolean => {
     if (!this.isEnabled()) return false
     const hooks = this.host.hooks()
@@ -216,30 +221,21 @@ export class ViewportGestureMachine {
       this.flushPendingTouchMove()
       if (!this.pointers.delete(event.pointerId)) return false
       if (this.pointers.size > 0) {
-        const [remaining] = this.pointers.values()
-        if (remaining) {
-          this.pinch = undefined
-          this.pendingTap = undefined
-          this.pointerMode = 'pan'
-          this.dragging = true
-          this.gestureMoved = true
-          this.host.startPan(remaining)
-        }
+        this.resumeSingleTouchPan()
         return true
       }
-      if (this.pinch || this.host.panning() || (this.pointerMode === 'pan' && this.gestureMoved)) {
+      if (!this.pinch && this.pointerMode === 'passthrough') {
+        this.reset(false)
+        hooks.onPassthroughUp?.(event)
+        return true
+      }
+      if (this.pinch || this.host.panning() || this.gestureMoved) {
         this.reset(false)
         return true
       }
-      if (this.pointerMode === 'pan') {
-        const pending = this.pendingTap
-        const moved = this.gestureMoved
-        this.reset(false)
-        if (pending && !moved) hooks.onTap?.(event, pending.downEvent)
-        return true
-      }
+      const pending = this.pendingTap
       this.reset(false)
-      hooks.onPassthroughUp?.(event)
+      if (pending) hooks.onTap?.(event, pending.downEvent)
       return true
     }
 
@@ -258,15 +254,20 @@ export class ViewportGestureMachine {
   }
 
   handlePointerCancel = (event?: PointerEvent): void => {
-    this.flushPendingTouchMove()
     if (event && typeof event.pointerId === 'number' && !this.pointers.has(event.pointerId)) return
+    this.discardPendingTouchMove()
     this.reset(true)
   }
 
   handleLostPointerCapture = (event: PointerEvent): void => {
     if (!event || !this.pointers.has(event.pointerId)) return
-    if (event.pointerType === 'touch') {
-      this.handlePointerUp(event)
+    if (event.pointerType === 'touch' && this.pointers.size >= 2) {
+      this.pendingTouchMoves.delete(event.pointerId)
+      this.pointers.delete(event.pointerId)
+      const [rem] = this.pointers.values()
+      if (rem) this.pointers.set(rem.pointerId, this.pendingTouchMoves.get(rem.pointerId) ?? rem)
+      this.discardPendingTouchMove()
+      this.resumeSingleTouchPan()
       return
     }
     this.reset(true)
@@ -284,12 +285,17 @@ export class ViewportGestureMachine {
 
   reset = (abortSingle = true): void => {
     const hooks = this.host.hooks()
-    this.flushPendingTouchMove()
-    if (abortSingle) hooks.onAbortSinglePointer?.()
+    if (abortSingle) {
+      this.discardPendingTouchMove()
+      hooks.onAbortSinglePointer?.()
+    } else {
+      this.flushPendingTouchMove()
+    }
     const wasActive = this.dragging || this.host.panning() || Boolean(this.pinch)
     this.pointers.clear()
     this.pinch = undefined
     this.pendingTap = undefined
+    this.pointerMode = 'pan'
     this.dragging = false
     this.gestureMoved = false
     this.host.endPan()
@@ -308,11 +314,7 @@ export class ViewportGestureMachine {
     domElement.addEventListener?.('lostpointercapture', this.handleLostPointerCapture)
     domElement.addEventListener?.('gesturestart', this.onGesturePrevent, { passive: false })
     domElement.addEventListener?.('gesturechange', this.onGesturePrevent, { passive: false })
-    if (useWin && moveHost !== domElement) {
-      moveHost.addEventListener?.('pointermove', this.handlePointerMove, { passive: true })
-    } else {
-      moveHost.addEventListener?.('pointermove', this.handlePointerMove)
-    }
+    moveHost.addEventListener?.('pointermove', this.handlePointerMove, useWin && moveHost !== domElement ? { passive: true } : undefined)
     moveHost.addEventListener?.('pointerup', this.handlePointerUp)
     moveHost.addEventListener?.('pointercancel', this.handlePointerCancel)
     if (typeof window !== 'undefined') window.addEventListener?.('blur', this.onWindowBlur)
