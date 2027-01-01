@@ -27,13 +27,18 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "imports": {
+    "#core/*": "./src/core/*.ts"
+  },
   "scripts": {
     "serve": "vite",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "guard": "node scripts/check-deps.mjs",
+    "test:core": "node --test 'src/core/**/*.test.ts'",
     "test": "node --test src/dxEditor/*.test.mjs src/dxEditor/history/*.test.mjs src/monitor/*.test.mjs src/monitor/bays/*.test.mjs src/monitor/heatStation/*.test.mjs src/nodemap/*.test.mjs scripts/*.test.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.core.json --noEmit",
     "test:e2e": "playwright test",
     "test:soak": "node scripts/soak-preview.mjs",
     "demo:gateway": "node scripts/demo-gateway.mjs"
@@ -72,7 +77,7 @@
     "eslint-plugin-react-refresh": "^0.4.9",
     "globals": "^15.9.0",
     "sass": "^1.105.0",
-    "typescript": "^5.5.3",
+    "typescript": "^5.8.3",
     "typescript-eslint": "^8.0.1",
     "vite": "^5.4.1",
     "vite-plugin-svgr": "^4.2.0",

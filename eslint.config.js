@@ -12,6 +12,11 @@ export default [
   ...tseslint.configs.recommended.map(config => ({ ...config, files: typed })),
   {
     files: typed,
+    languageOptions: {
+      parserOptions: {
+        warnOnUnsupportedTypeScriptVersion: false
+      }
+    },
     rules: {
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
       '@typescript-eslint/no-unused-expressions': ['error', { allowShortCircuit: true, allowTernary: true }],

@@ -118,7 +118,7 @@ export function heatStationDrawing(): Drawing {
     name: string,
     pts: [number, number][],
     style: Record<string, unknown>,
-    userData: Record<string, unknown> = { role: 'busbar' },
+    userData: Record<string, unknown> = { role: 'drawing' },
     hittable = false
   ): IObject => {
     const [x0, y0] = pts[0]

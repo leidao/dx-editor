@@ -22,7 +22,8 @@
     "jsx": "react-jsx",
     "baseUrl": "./",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "#core/*": ["src/core/*"]
     }
   },
   "include": [
@@ -33,7 +34,8 @@
   "exclude": [
     // 排除那些文件不打包
     "node_modules",
-    "*.test.ts"
+    "**/*.test.ts",
+    "src/core/core-env.d.ts"
   ],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

@@ -5,6 +5,7 @@ import {
   InfoCircleOutlined
 } from '@ant-design/icons'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { isEffectiveBusbar } from '#core/topology/lineRole'
 import type { IObject } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
 import { BUILTIN_SYMBOL_IDS_SET } from '@/dxEditor/customSymbol/schema'
@@ -61,8 +62,8 @@ export function DslLiveSvgPreview({
         maxY = Math.max(maxY, box.maxY)
       }
       if (item.tag === 'Line') {
-        if (item.userData?.role === 'busbar') busList.push(item)
-        else wireList.push(item)
+        if (isEffectiveBusbar(item)) busList.push(item)
+        else if (item.userData?.role !== 'drawing') wireList.push(item)
       } else if (item.tag === 'Img') {
         imgList.push(item)
       } else if (item.tag === 'Text') {

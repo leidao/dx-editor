@@ -1,3 +1,4 @@
+import { getEffectiveLineRole } from '#core/topology/lineRole'
 import { Matrix3, Vector2, type IObject } from '@/dxCanvas'
 import { getBuiltinSymbolById } from '@/dxEditor/customSymbol/builtinSymbols'
 import {
@@ -88,9 +89,7 @@ function localMatrixOf(node: IObject): Matrix3 {
 }
 
 function getLineRole(node: IObject): 'wire' | 'busbar' | 'drawing' {
-  const role = isPlainObject(node.userData) ? node.userData.role : undefined
-  if (role === 'drawing' || role === 'busbar' || role === 'wire') return role
-  return node.name === '母线' ? 'busbar' : 'wire'
+  return getEffectiveLineRole(node)
 }
 
 type WorldAabb = {

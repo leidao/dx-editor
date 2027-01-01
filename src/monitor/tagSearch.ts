@@ -1,3 +1,4 @@
+import { getEffectiveLineRole, isEffectiveBusbar } from '#core/topology/lineRole'
 import type { IObject } from '@/dxCanvas'
 import { buildPinyinTokens, normalizeGridText } from '@/nodemap/pinyin'
 import { EFFECTS, getAllowedConditions, type Binding, type Drawing, type DrawingPage, type Entity, type Point, type Project } from './model'
@@ -96,9 +97,10 @@ function categoryOf(node: IObject): string {
   if (widget) return widget
   if (node.tag === 'Img') return 'device'
   if (node.tag === 'Line') {
+    if (isEffectiveBusbar(node)) return 'busbar'
     const role = safeString(node.userData?.role)
-    if (role) return role
-    return node.name === '母线' ? 'busbar' : 'wire'
+    if (role && role !== 'busbar') return role
+    return getEffectiveLineRole(node)
   }
   return safeString(node.tag) || 'object'
 }
@@ -107,7 +109,7 @@ function displayRank(node: IObject): number {
   const widget = safeString(node.userData?.widget)
   if (node.tag === 'Img' || widget === 'breaker' || widget === 'tie') return 0
   if (widget) return 1
-  if (node.tag === 'Line' && (node.userData?.role === 'busbar' || node.name === '母线')) return 2
+  if (node.tag === 'Line' && isEffectiveBusbar(node)) return 2
   return 3
 }
 
@@ -129,8 +131,7 @@ function shouldIndexNode(node: IObject, hasEntityId: boolean, hasBindings: boole
     return true
   }
   if (node.tag === 'Line') {
-    const role = safeString(data.role)
-    if (role === 'busbar' || (!role && node.name === '母线')) return true
+    if (isEffectiveBusbar(node)) return true
     return hasEntityId
   }
   // 排除仅作静态说明文字且未绑定测点的纯 Text 标签，避免淹没设备列表

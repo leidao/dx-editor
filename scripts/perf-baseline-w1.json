@@ -1,0 +1,104 @@
+{
+  "wave": "DX-V2-W1",
+  "measuredAt": "2027-01-01T13:01:18.256Z",
+  "nodeVersion": "v24.10.0",
+  "reproduceCommand": "node scripts/bench-baseline.mjs",
+  "editLatency2500": {
+    "synthetic2500": {
+      "objectCount": 2500,
+      "historyChange": {
+        "samples": 20,
+        "meanMs": 3.28,
+        "medianMs": 3.22,
+        "p95Ms": 5.12
+      },
+      "getDocumentSerialize": {
+        "samples": 20,
+        "meanMs": 0.32,
+        "medianMs": 0.21,
+        "p95Ms": 2.17
+      },
+      "inspectDrawing": {
+        "samples": 20,
+        "meanMs": 0.53,
+        "medianMs": 0.37,
+        "p95Ms": 2.36
+      },
+      "editPlusSerialize": {
+        "samples": 20,
+        "meanMs": 3.6,
+        "medianMs": 3.44,
+        "p95Ms": 5.56
+      },
+      "editPlusSerializePlusInspect": {
+        "samples": 20,
+        "meanMs": 4.13,
+        "medianMs": 3.8,
+        "p95Ms": 5.95
+      }
+    },
+    "nodeMapReal": {
+      "objectCount": 3690,
+      "historyChange": {
+        "samples": 20,
+        "meanMs": 21.97,
+        "medianMs": 22.35,
+        "p95Ms": 25.02
+      },
+      "getDocumentSerialize": {
+        "samples": 20,
+        "meanMs": 5.57,
+        "medianMs": 4.92,
+        "p95Ms": 8.49
+      },
+      "inspectDrawing": {
+        "samples": 20,
+        "meanMs": 5.94,
+        "medianMs": 5.63,
+        "p95Ms": 13.59
+      },
+      "editPlusSerialize": {
+        "samples": 20,
+        "meanMs": 27.54,
+        "medianMs": 28.2,
+        "p95Ms": 32.07
+      },
+      "editPlusSerializePlusInspect": {
+        "samples": 20,
+        "meanMs": 33.48,
+        "medianMs": 33.72,
+        "p95Ms": 38.82
+      }
+    }
+  },
+  "browser6xCpuThrottling": {
+    "viewport": "1440x900",
+    "cpuThrottlingRate": 6,
+    "panCanvas": {
+      "samples": 205,
+      "meanMs": 8.74,
+      "medianMs": 8.3,
+      "p95Ms": 10.3,
+      "effectiveFps": 114.42,
+      "medianFps": 120.48
+    },
+    "dragSymbolOnStation": {
+      "samples": 203,
+      "meanMs": 8.54,
+      "medianMs": 8.2,
+      "p95Ms": 10.3,
+      "effectiveFps": 117.1,
+      "medianFps": 121.95
+    }
+  },
+  "testDurations": {
+    "testCoreMs": 266.94,
+    "testCoreSamplesMs": [
+      273.93,
+      259.62,
+      266.94
+    ],
+    "fullTestMs": 6855.17,
+    "speedupFactor": 25.68
+  }
+}

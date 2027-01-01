@@ -1,3 +1,4 @@
+import { getEffectiveLineRole } from '#core/topology/lineRole'
 import type { IObject } from '@/dxCanvas'
 import type { Binding, DrawingPage, Point, Project } from './model'
 import { drawingNames, type PathKind } from '../dxCanvas/objects/drawingPath'
@@ -32,8 +33,11 @@ const typeLabels = new Map(Object.entries({
 export function kindOf(node: IObject) {
   if (node.tag === 'Img' && node.userData?.junction) return '连接点'
   if (node.tag === 'Rect' && node.userData?.table) return '表格'
-  if (node.tag === 'Line' && node.userData?.role === 'drawing') return drawingNames[node.userData.pathKind as PathKind]
-  if (node.tag === 'Line') return node.userData?.role === 'busbar' ? '母线' : '导线'
+  if (node.tag === 'Line') {
+    const role = getEffectiveLineRole(node)
+    if (role === 'drawing') return drawingNames[node.userData?.pathKind as PathKind] ?? '折线'
+    return role === 'busbar' ? '母线' : '导线'
+  }
   return widgetLabels.get(node.userData?.widget) ?? typeLabels.get(node.tag) ?? node.tag
 }
 

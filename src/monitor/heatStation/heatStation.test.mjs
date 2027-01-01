@@ -7,6 +7,7 @@ let vite
 let canvas, Presentation, createBinding, createPoint
 let heatStationDrawing, heatStationSampler, isHeatStation, chengjiang25DDrawing
 let normalizeDocument, inspectDrawing, buildDeviceTagIndex, filterDeviceTagEntries
+let collectWirePortIndex, findWirePort, syncWireConnections, buildElectricalNets, buildExportNodes, buildTopologyGraph, extractDrawingBom
 
 before(async () => {
   globalThis.Image = class {}
@@ -42,6 +43,11 @@ before(async () => {
   ;({ normalizeDocument } = await vite.ssrLoadModule('/src/monitor/document.ts'))
   ;({ inspectDrawing } = await vite.ssrLoadModule('/src/monitor/inspection.ts'))
   ;({ buildDeviceTagIndex, filterDeviceTagEntries } = await vite.ssrLoadModule('/src/monitor/tagSearch.ts'))
+  ;({ collectWirePortIndex, findWirePort, syncWireConnections } = await vite.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
+  ;({ buildElectricalNets } = await vite.ssrLoadModule('/src/dxEditor/wireTopology.ts'))
+  ;({ buildExportNodes } = await vite.ssrLoadModule('/src/monitor/exportPng.ts'))
+  ;({ buildTopologyGraph } = await vite.ssrLoadModule('/src/monitor/topologyEnergize.ts'))
+  ;({ extractDrawingBom } = await vite.ssrLoadModule('/src/dxEditor/delivery/bomExport.ts'))
 })
 
 after(() => vite?.close())
@@ -153,4 +159,110 @@ test('换热站耦合采样器支持 5 大工况与画布直点停泵联动（�
   const sampleFault = heatStationSampler('fault')(2000, {})
   assert.equal(sampleFault['vfd-fault'], true)
   assert.ok(Number(sampleFault['flt-dp']) > 0.085)
+})
+
+test('供热站假母线根治回归：装饰线统一为 role=drawing，真工艺母管保持可接线母线，且旧存档 hittable=false 假母线不吸附不进拓扑', () => {
+  const raw = heatStationDrawing()
+  const allLines = []
+  const walk = items => {
+    for (const item of items) {
+      if (item.tag === 'Line') allLines.push(item)
+      if (Array.isArray(item.children)) walk(item.children)
+    }
+  }
+  walk(raw.children)
+
+  const nonHittableBusbars = allLines.filter(
+    line => line.hittable === false && line.userData?.role === 'busbar'
+  )
+  assert.equal(
+    nonHittableBusbars.length,
+    0,
+    `装饰线不得标记为 role=busbar，当前残留 ${nonHittableBusbars.length} 条`
+  )
+
+  const realProcessBusbars = allLines.filter(
+    line => line.hittable !== false && line.userData?.role === 'busbar'
+  )
+  assert.equal(realProcessBusbars.length, 24, '2D(14) + 2.5D(10) 共 24 条真实工艺主管应保留 role=busbar')
+
+  // 验证真实画布树：装饰参考线 trend-1-grid-1 (y=174, x=54..418) 绝不触发母线吸附，真实主管 2d-pri-sup-main (y=326, x=486..972) 正常吸附
+  const normalized = normalizeDocument(structuredClone(raw))
+  const tree = new canvas.Group()
+  tree.add(...buildExportNodes(normalized.children, undefined, false, true, false))
+
+  const hitOnTrendGrid = findWirePort(tree, new canvas.Vector2(120, 174), 8, undefined, 'busbar')
+  assert.equal(hitOnTrendGrid, null, '趋势图虚线参考线绝不能被导线当作母线吸附')
+
+  const hitOnRealMainPipe = findWirePort(tree, new canvas.Vector2(600, 326), 8, undefined, 'busbar')
+  assert.ok(hitOnRealMainPipe, '真实工艺主干管应支持母线吸附')
+  assert.equal(hitOnRealMainPipe.connection.targetId, '2d-pri-sup-main')
+
+  // 模拟已保存的旧工程 JSON（其中 hittable: false 的装饰线仍带 role: 'busbar'）：不篡改旧存档，但吸附/拓扑/带电/BOM 全链路自动过滤
+  const legacySavedDoc = structuredClone(normalized)
+  legacySavedDoc.children.push({
+    tag: 'Line',
+    uuid: 'legacy-fake-bus-border',
+    name: '历史装饰边框线',
+    position: [10, 20],
+    scale: [1, 1],
+    rotate: 0,
+    hittable: false,
+    points: [
+      [0, 0],
+      [200, 0]
+    ],
+    style: { strokeStyle: '#334155', lineWidth: 1 },
+    hoverStyle: {},
+    selectStyle: {},
+    userData: { role: 'busbar' }
+  })
+  const loadedLegacy = normalizeDocument(structuredClone(legacySavedDoc))
+  const legacyNode = loadedLegacy.children.find(c => c.uuid === 'legacy-fake-bus-border')
+  assert.equal(legacyNode.userData.role, 'busbar', '加载旧存档不得私自篡改原 JSON 字段')
+  assert.equal(legacyNode.hittable, false)
+
+  const legacyTree = new canvas.Group()
+  legacyTree.add(...buildExportNodes(loadedLegacy.children, undefined, false, true, false))
+  const portIdx = collectWirePortIndex(legacyTree, undefined, 'busbar')
+  assert.equal(
+    portIdx.busSegments.some(s => s.targetId === 'legacy-fake-bus-border'),
+    false,
+    '旧存档 hittable=false 假母线不得进入吸附索引'
+  )
+
+  // 若旧线上残留指向假母线的失效连接，syncWireConnections 自动剥离失效端点
+  const staleWire = new canvas.Line({
+    uuid: 'wire-to-fake',
+    points: [
+      [50, 20],
+      [50, 90]
+    ],
+    userData: {
+      role: 'wire',
+      connections: {
+        start: { targetId: 'legacy-fake-bus-border', segmentIndex: 0, ratio: 0.2 }
+      }
+    }
+  })
+  legacyTree.add(staleWire)
+  syncWireConnections(legacyTree)
+  assert.equal(staleWire.userData.connections.start, undefined)
+
+  const nets = buildElectricalNets(legacyTree)
+  assert.equal(
+    nets.nets.some(n => n.busbars.some(b => b.uuid === 'legacy-fake-bus-border')),
+    false,
+    '旧存档 hittable=false 假母线不得进入母线电气网络'
+  )
+
+  const topoGraph = buildTopologyGraph(loadedLegacy.children, loadedLegacy.project)
+  assert.equal(topoGraph.conductiveUuids.has('legacy-fake-bus-border'), false)
+
+  const bom = extractDrawingBom(loadedLegacy, { mode: 'detailed', alreadyNormalized: true })
+  assert.equal(
+    bom.rows.some(r => r.name.includes('历史装饰边框线')),
+    false,
+    '旧存档 hittable=false 假母线不得混入 BOM 设备清单'
+  )
 })

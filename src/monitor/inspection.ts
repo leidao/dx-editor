@@ -1,5 +1,5 @@
 import type { IObject } from '@/dxCanvas'
-import { analyzeDrawingTopology } from '../dxEditor/topologyCore'
+import { analyzeDrawingTopology, getEffectiveLineRole } from '#core/topology/topologyCore'
 import { bindingPoints, buildMultiPageReferenceIndex, buildReferenceIndex, restrictions } from './references'
 import { EFFECTS, getAllowedConditions, type Binding, type Drawing, type Point } from './model'
 import { getAllDrawingPages, isMultiPageDrawing } from './pages'
@@ -115,7 +115,7 @@ export function inspectDrawing(drawing: Drawing) {
         if (!entities.has(entityId)) issues.push({ level: 'error', action: 'binding', reason: '关联的实体不存在' })
         related.add(entityId)
       }
-      if (tag === 'Line' && role !== 'busbar' && role !== 'drawing') {
+      if (tag === 'Line' && getEffectiveLineRole(node) === 'wire' && role !== 'busbar' && role !== 'drawing') {
         const missing = (['start', 'end'] as const).filter(side => !objects.has(connections[side]?.targetId))
         const broken = missing.filter(side => connections[side])
         if (broken.length) {

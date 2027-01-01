@@ -321,7 +321,11 @@ function checkCoordinates(item: IObject, path: string, collector: DiagnosticColl
       if ('connections' in data) {
         collector.add(joinPath(userDataPath, 'connections'), 'INVALID_DRAWING_CONNECTIONS', '手绘线条不能有接线端点')
       }
-      if (data.pathKind === 'straight') {
+      if (data.pathKind === undefined) {
+        if (validPoints && item.points.length > MAX_CURVE_KNOTS) {
+          collector.add(joinPath(path, 'points'), 'INVALID_CURVE', '曲线类型或节点数无效')
+        }
+      } else if (data.pathKind === 'straight') {
         if (validPoints && item.points.length !== 2) {
           collector.add(joinPath(path, 'points'), 'INVALID_STRAIGHT_POINTS', '直线应有两个端点')
         }

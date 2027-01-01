@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { checkDeps } from './check-deps.mjs'
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const GUARD_SCRIPT = path.join(REPO_ROOT, 'scripts', 'check-deps.mjs')
+
+function makeTempFixture(files, baselineEntries = []) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dx-dep-guard-'))
+  for (const [relPath, content] of Object.entries(files)) {
+    const absPath = path.join(dir, relPath)
+    fs.mkdirSync(path.dirname(absPath), { recursive: true })
+    fs.writeFileSync(absPath, content, 'utf8')
+  }
+  const baselinePath = path.join(dir, 'scripts', 'dep-baseline.json')
+  fs.mkdirSync(path.dirname(baselinePath), { recursive: true })
+  fs.writeFileSync(baselinePath, JSON.stringify({ entries: baselineEntries }, null, 2), 'utf8')
+  return { dir, baselinePath }
+}
+
+test('真实仓库执行 check-deps 退出码 0，0 新增违规', () => {
+  const res = checkDeps({ rootDir: REPO_ROOT })
+  assert.equal(res.ok, true, `存在未消解的依赖违规: ${JSON.stringify(res.errors)}`)
+  const out = execFileSync(process.execPath, [GUARD_SCRIPT], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8'
+  })
+  assert.match(out, /\[DX-DEP-GUARD\] 检查通过/)
+})
+
+test('DX-DEP-001：拦截 src/core 运行时导入 react/antd/dxCanvas 及访问 window/document，放行 import type 且零容忍基线', () => {
+  const { dir, baselinePath } = makeTempFixture(
+    {
+      'src/dxCanvas/index.ts': 'export class Group {}\nexport type IObject = { tag: string }\n',
+      'src/core/clean.ts': "import type { IObject } from '@/dxCanvas'\nexport const ok = (x: IObject) => x.tag\n",
+      'src/core/badReact.ts': "import React from 'react'\nexport const x = React\n",
+      'src/core/badCanvas.ts': "import { Group } from '../dxCanvas/index'\nexport const g = Group\n",
+      'src/core/badDom.ts': 'export const title = () => document.title + window.innerWidth\n',
+      'src/core/longFile.ts': Array.from({ length: 305 }, (_, i) => `export const v${i} = ${i}`).join('\n')
+    },
+    [{ rule: 'DX-DEP-001', from: 'src/core/badReact.ts', target: 'react' }]
+  )
+
+  try {
+    const res = checkDeps({ rootDir: dir, baselinePath })
+    assert.equal(res.ok, false)
+    assert.ok(res.errors.every(e => e.rule === 'DX-DEP-001'))
+    // 1 条基线非法豁免 + badReact + badCanvas + document + window = 5 条 DX-DEP-001
+    assert.equal(res.errors.length, 5)
+    assert.equal(res.errors.some(e => e.from === 'src/core/clean.ts'), false)
+    assert.equal(res.warnings.length, 1)
+    assert.match(res.warnings[0], /longFile\.ts.*305 行/)
+
+    assert.throws(
+      () => execFileSync(process.execPath, [GUARD_SCRIPT, '--root', dir], { stdio: 'pipe' }),
+      err => {
+        const stderr = String(err.stderr || '')
+        assert.match(stderr, /\[DX-DEP-001\]/)
+        assert.match(stderr, /修复指引/)
+        return true
+      }
+    )
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('DX-DEP-002 & DX-DEP-003：拦截新增跨层运行时导入与动态 import，放行既有基线与 import type，提示已消除的历史基线', () => {
+  const { dir, baselinePath } = makeTempFixture(
+    {
+      'src/dxEditor/theme.ts': 'export const toggle = () => {}\nexport type Theme = "light" | "dark"\n',
+      'src/dxEditor/wire.ts': 'export const snap = () => {}\n',
+      'src/nodemap/types.ts': 'export const REGIMES = []\nexport type Regime = string\n',
+      'src/nodemap/case.ts': 'export const loadCase = () => {}\n',
+      'src/monitor/legacyOk.ts': "import { toggle } from '@/dxEditor/theme'\nexport const t = toggle\n",
+      'src/monitor/typeOnlyOk.ts': "import type { Theme } from '../dxEditor/theme'\nexport type T = Theme\n",
+      'src/monitor/newBad002.ts': "import { snap } from '../dxEditor/wire'\nexport const s = snap\n",
+      'src/monitor/preview/legacyPreview.ts':
+        "import { REGIMES } from '@/nodemap/types'\nimport type { Regime } from '@/nodemap/types'\nexport type R = Regime\nexport const r = REGIMES\n",
+      'src/monitor/preview/newBad003.ts': "export const load = () => import('../../nodemap/case')\n"
+    },
+    [
+      { rule: 'DX-DEP-002', from: 'src/monitor/legacyOk.ts', target: 'src/dxEditor/theme' },
+      { rule: 'DX-DEP-002', from: 'src/monitor/removedLegacy.ts', target: 'src/dxEditor/wire' },
+      { rule: 'DX-DEP-003', from: 'src/monitor/preview/legacyPreview.ts', target: 'src/nodemap/types' }
+    ]
+  )
+
+  try {
+    const res = checkDeps({ rootDir: dir, baselinePath })
+    assert.equal(res.ok, false)
+    const rules = res.errors.map(e => `${e.rule}:${e.from}->${e.target}`).sort()
+    assert.deepEqual(rules, [
+      'DX-DEP-002:src/monitor/newBad002.ts->src/dxEditor/wire',
+      'DX-DEP-003:src/monitor/preview/newBad003.ts->src/nodemap/case'
+    ])
+    assert.equal(res.staleBaselineEntries.length, 1)
+    assert.equal(res.staleBaselineEntries[0].from, 'src/monitor/removedLegacy.ts')
+
+    assert.throws(
+      () => execFileSync(process.execPath, [GUARD_SCRIPT, '--root', dir], { stdio: 'pipe' }),
+      err => {
+        const stderr = String(err.stderr || '')
+        assert.match(stderr, /\[DX-DEP-002\]/)
+        assert.match(stderr, /\[DX-DEP-003\]/)
+        assert.match(stderr, /\[TIP\].*已消除/)
+        return true
+      }
+    )
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

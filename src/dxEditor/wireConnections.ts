@@ -1,6 +1,7 @@
+import { getEffectiveLineRole, isEffectiveBusbar, type LineRole } from '#core/topology/lineRole'
 import { getSymbolPorts, Group, Img, Line, Object2D, Vector2 } from '@/dxCanvas'
 
-export type LineRole = 'wire' | 'busbar' | 'drawing'
+export { isEffectiveBusbar, type LineRole }
 export type PortDir = 'up' | 'right' | 'down' | 'left'
 
 export type PortConnection = { targetId: string; portIndex: number }
@@ -24,14 +25,11 @@ export type WirePortIndex = {
 }
 
 export function getLineRole(line: Line): LineRole {
-  if (line.userData?.role === 'drawing') return 'drawing'
-  if (line.userData?.role === 'busbar') return 'busbar'
-  if (line.userData?.role === 'wire') return 'wire'
-  return line.name === '母线' ? 'busbar' : 'wire'
+  return getEffectiveLineRole(line)
 }
 
 export function isBusbar(item: Object2D): item is Line {
-  return item instanceof Line && getLineRole(item) === 'busbar'
+  return item instanceof Line && isEffectiveBusbar(item)
 }
 
 export function isPortConnection(connection: unknown): connection is PortConnection {
