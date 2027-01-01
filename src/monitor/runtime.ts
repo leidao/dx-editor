@@ -1,3 +1,8 @@
+import {
+  buildFormulaExecutionPlan,
+  evaluateCompiledFormula,
+  type CompiledFormula
+} from './formulaEngine'
 import type { Alarm, Point, Project, Quality, RuntimeSnapshot, Sample, Scalar, SourceConfig, SourceStatus } from './model'
 import { ALARM_HISTORY_LIMIT, alarmState } from './rules'
 import { assertSource } from './validation'
@@ -88,6 +93,10 @@ export class MonitorRuntime {
   private readonly listeners = new Set<() => void>()
   private readonly sessions = new Map<string, () => void>()
   private readonly active = new Map<string, Alarm>()
+  private readonly pointsById: ReadonlyMap<string, Point>
+  private readonly orderedFormulaPoints: readonly { readonly point: Point; readonly compiled: CompiledFormula }[]
+  private readonly invalidFormulaPoints: readonly Point[]
+  private topologyEvaluator?: (id: string) => boolean
   private recovered: Alarm[] = []
   private stopped: Alarm[] = []
   private snapshot: RuntimeSnapshot
@@ -109,8 +118,83 @@ export class MonitorRuntime {
       socket: url => new WebSocket(url),
       ...io
     }
+    this.pointsById = new Map(project.points.map(p => [p.id, p]))
+    const formulaPlan = buildFormulaExecutionPlan(project.points)
+    this.orderedFormulaPoints = formulaPlan.ordered
+    this.invalidFormulaPoints = project.points.filter(p => formulaPlan.invalidPointIds.has(p.id))
     this.snapshot = initial(project)
     if (!this.localOnly()) this.simulation = undefined
+  }
+
+  /**
+   * 注入实时拓扑带电查询函数（开启「⚡ 拓扑仿真」时传入，同时支持图元 uuid 与设备 entityId；未开启传 undefined 默认返回 true）。
+   */
+  setTopologyEvaluator(fn?: (id: string) => boolean) {
+    this.topologyEvaluator = fn
+    if (
+      this.startedAt === undefined ||
+      (this.orderedFormulaPoints.length === 0 && this.invalidFormulaPoints.length === 0)
+    ) {
+      return
+    }
+    const now = this.io.now()
+    const overrides = this.snapshot.overrides
+    const working: Record<string, Sample> = { ...this.snapshot.samples }
+    const formulaChanges = new Map<Point, Sample>()
+    const activeSources = new Map<string, SourceConfig>()
+
+    this.applyFormulaPass(working, overrides, now, (pt, nextSample) => {
+      const prev = this.snapshot.samples[pt.id]
+      if (!prev || prev.quality !== nextSample.quality || prev.value !== nextSample.value) {
+        formulaChanges.set(pt, nextSample)
+        const src = this.project.sources.find(s => s.id === pt.sourceId)
+        if (src) activeSources.set(src.id, src)
+      }
+    })
+
+    if (formulaChanges.size === 0) return
+    const batch = Array.from(activeSources.values())
+    const firstSourceId = batch[0]?.id
+    const currentStatus = firstSourceId
+      ? this.snapshot.sources[firstSourceId]
+      : { state: 'online' as const, message: '本地模拟', lastAt: now }
+    this.update(batch, currentStatus, formulaChanges, overrides)
+  }
+
+  private applyFormulaPass(
+    workingSamples: Record<string, Sample>,
+    overrides: RuntimeSnapshot['overrides'],
+    ts: number,
+    onEvaluated: (point: Point, nextSample: Sample) => void
+  ) {
+    if (this.invalidFormulaPoints.length > 0) {
+      for (const badPoint of this.invalidFormulaPoints) {
+        const manual = overrides[badPoint.id]
+        const next: Sample = manual ? { ...manual, ts } : { value: null, quality: 'bad', ts }
+        workingSamples[badPoint.id] = next
+        onEvaluated(badPoint, next)
+      }
+    }
+    if (this.orderedFormulaPoints.length === 0) return
+
+    const isEnergized = this.topologyEvaluator ?? (() => true)
+    const getSample = (id: string) => workingSamples[id]
+    const getPoint = (id: string) => this.pointsById.get(id)
+
+    for (let i = 0; i < this.orderedFormulaPoints.length; i++) {
+      const { point, compiled } = this.orderedFormulaPoints[i]
+      const manual = overrides[point.id]
+      const next: Sample = manual
+        ? { ...manual, ts }
+        : evaluateCompiledFormula(compiled, point.type, ts, {
+            getSample,
+            getPoint,
+            zeroWhenDeenergized: Boolean(point.zeroWhenDeenergized),
+            isEnergized
+          })
+      workingSamples[point.id] = next
+      onEvaluated(point, next)
+    }
   }
 
   getSnapshot = () => this.snapshot
@@ -157,6 +241,30 @@ export class MonitorRuntime {
     const history = { ...this.snapshot.history }
     // A user's disconnect stops observation. It is not a recovery sample.
     const stopped = status.state === 'idle'
+
+    // 单遍拓扑序重算公式计算点（在提交 record 前统一合并到 changes，避免单帧双次写入历史或级联漏算）
+    if (!stopped && (this.orderedFormulaPoints.length > 0 || this.invalidFormulaPoints.length > 0)) {
+      const workingSamples: Record<string, Sample> = { ...samples }
+      if (gaps) {
+        for (const [point] of gaps) {
+          workingSamples[point.id] = { ts: samples[point.id].ts, value: null, quality: 'stale' }
+        }
+      }
+      for (const [point, reading] of changes) {
+        workingSamples[point.id] = reading
+      }
+      this.applyFormulaPass(workingSamples, overrides, now, (pt, nextSample) => {
+        if (changes.has(pt)) {
+          changes.set(pt, nextSample)
+          return
+        }
+        const prev = samples[pt.id]
+        if (!prev || prev.quality !== nextSample.quality || prev.value !== nextSample.value || prev.ts === 0) {
+          changes.set(pt, nextSample)
+        }
+      })
+    }
+
     const ended: Alarm[] = []
     let alarmsChanged = false
     const record = (point: Point, reading: Sample, at: number) => {
@@ -277,13 +385,26 @@ export class MonitorRuntime {
       const elapsed = now - this.startedAt - i * stepMs
       const ts = Math.max(1, now - i * stepMs)
       const readings = this.simulation(elapsed, overrides)
-      for (const pt of numPoints) {
+      const frameSamples: Record<string, Sample> = {}
+      for (const pt of this.project.points) {
         const forced = overrides[pt.id]
-        const raw = forced && forced.quality === 'good' && typeof forced.value === 'number'
-          ? forced.value
-          : readings[pt.id]
-        if (typeof raw === 'number' && Number.isFinite(raw)) {
-          history[pt.id].push({ value: raw, quality: 'good', ts })
+        if (forced && (forced.quality !== 'good' || readings[pt.id] === undefined)) {
+          frameSamples[pt.id] = { ...forced, ts }
+        } else {
+          const raw = readings[pt.id]
+          frameSamples[pt.id] =
+            raw === undefined
+              ? sample(pt, simulatedValue(pt, elapsed), ts)
+              : sample(pt, raw, ts, raw === null ? 'offline' : 'good')
+        }
+      }
+      if (this.orderedFormulaPoints.length > 0 || this.invalidFormulaPoints.length > 0) {
+        this.applyFormulaPass(frameSamples, overrides, ts, () => {})
+      }
+      for (const pt of numPoints) {
+        const evaluated = frameSamples[pt.id]
+        if (evaluated && evaluated.quality === 'good' && typeof evaluated.value === 'number' && Number.isFinite(evaluated.value)) {
+          history[pt.id].push({ value: evaluated.value, quality: 'good', ts })
         }
       }
     }

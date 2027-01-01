@@ -115,6 +115,40 @@ TK1 -> P2 -> CV2 -> V2 -> HX1
 HX1 -> FT1 -> PT1
 `
 
+/**
+ * 模板 4：10kV 馈线五防标准检修间隔
+ * 标准五防单间隔接线：电源 -> 10kV 母线 -> 母线刀闸 QS1 -> 断路器 QF1 -> 线路刀闸 QS2 -> 接地刀闸 QSG1[分闸] + 负荷。
+ * 完整支持防带负荷拉合刀闸、防带电合接地刀闸、防带接地刀闸送电与标准停送电倒闸操作票演练。
+ */
+export const PRESET_10KV_INTERLOCK_BAY_DSL = `页面 "10kV 馈线五防标准检修间隔"
+方向: 上下
+
+# 10kV 进线电源与汇流母线
+电源 S1 "10kV 系统电源"
+母线 B1 "10kV Ⅰ段母线" [电压=10kV]
+
+# 馈线间隔五防一次设备（母线刀闸 + 断路器 + 线路刀闸 + 线路接地刀闸 + 负荷）
+刀闸 QS1 "QS1 母线刀闸" [合闸]
+断路器 QF1 "QF1 馈线断路器" [合闸]
+刀闸 QS2 "QS2 线路刀闸" [合闸]
+接地刀闸 QSG1 "QSG1 线路接地刀闸" [分闸]
+负荷 L1 "10kV 专线负荷"
+
+# 主回路与线路侧接地支路连接
+S1 -> B1
+B1 -> QS1 -> QF1 -> QS2 -> L1
+QS2 -> QSG1
+`
+
+export const INTERLOCK_DSL_PRESET: DslPreset = Object.freeze({
+  id: 'interlock-10kv-bay',
+  name: '10kV 馈线五防标准检修间隔',
+  category: 'power',
+  direction: 'tb',
+  description: '含电源、10kV 母线、母线刀闸 QS1、断路器 QF1、线路刀闸 QS2、分闸态接地刀闸 QSG1 与馈线负荷，可直接体验电气五防闭锁与停送电操作票演练。',
+  source: PRESET_10KV_INTERLOCK_BAY_DSL
+})
+
 export const DSL_PRESETS: readonly DslPreset[] = Object.freeze([
   Object.freeze({
     id: 'dual-bus-10kv',
@@ -142,6 +176,11 @@ export const DSL_PRESETS: readonly DslPreset[] = Object.freeze([
   })
 ])
 
+export const ALL_DSL_PRESETS: readonly DslPreset[] = Object.freeze([
+  ...DSL_PRESETS,
+  INTERLOCK_DSL_PRESET
+])
+
 export function getDslPresetById(id: string): DslPreset | undefined {
-  return DSL_PRESETS.find(item => item.id === id)
+  return ALL_DSL_PRESETS.find(item => item.id === id)
 }

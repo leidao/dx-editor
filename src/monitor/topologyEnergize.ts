@@ -10,9 +10,23 @@ import type {
 
 export type TopologySourceTier = 'explicit' | 'primary' | 'microgrid' | 'none'
 
+export type TopologySwitchKind = 'breaker' | 'isolator' | 'grounding' | 'nonElectrical'
+
+export type TopologyEquipmentCategory =
+  | 'source'
+  | 'transformer'
+  | 'motor'
+  | 'reactive'
+  | 'load'
+  | 'switch'
+  | 'busbar'
+  | 'wire'
+  | 'passive'
+
 export type TopologySwitchMeta = {
   uuid: string
   name: string
+  switchKind: TopologySwitchKind
   closedPointId?: string
   defaultClosed: boolean
   autoDetected: boolean
@@ -25,6 +39,7 @@ export type InferredTopologyRole = {
   defaultClosed?: boolean
   closedPointId?: string
   sourceTier: TopologySourceTier
+  switchKind?: TopologySwitchKind
   isGroundingSwitch?: boolean
   microgridCandidate?: boolean
 }
@@ -50,6 +65,14 @@ export type TopologyGraph = {
   sourceTier: TopologySourceTier
   /** 各导电设备解析后的拓扑角色快照 */
   nodeRoles: Map<string, InferredTopologyRole>
+  /** 各导电图元（设备/母线/导线）的细粒度设备类别索引（供五防负荷连通判定复用） */
+  nodeEquipmentCategories: ReadonlyMap<string, TopologyEquipmentCategory>
+  /** 顶点下标 -> 所属导电图元 UUID 映射（长度 === vertexCount） */
+  vertexOwnerUuids: readonly (string | undefined)[]
+  /** 各开关断开门控边后的外接端子侧顶点列表（兼容 1 口内置刀闸/地刀与 2+ 口标准开关） */
+  switchTerminalSides: ReadonlyMap<string, readonly number[]>
+  /** 设备台账 entityId -> 代表主体导电图元 UUID 列表（供公式引擎 energized / zeroWhenDeenergized 查询） */
+  entityRepresentativeUuids: ReadonlyMap<string, readonly string[]>
   /** 内部预编译扁平 CSR 图与零分配 BFS 工作缓冲 */
   readonly _csr: {
     headOffset: Int32Array
@@ -194,9 +217,170 @@ function readExplicitTopologyRole(obj: IObject): TopologyRoleConfig | null {
   return { role: typedRole }
 }
 
-function isGroundingSwitchText(symbolId: string, name: string): boolean {
+const GROUNDING_SWITCH_CODE_RE = /(?:^|[^A-Za-z0-9])(?:QSG|ES|JN)\d*(?:$|[^A-Za-z0-9])/i
+const ISOLATOR_PREFIX_RE = /^(?:QS|DS)(?:\d+|\b)/i
+const ISOLATOR_TOKEN_RE = /(?:^|[^A-Za-z0-9])(?:QS|DS)\d+(?:$|[^A-Za-z0-9])/i
+
+const TRANSFORMER_SYMBOL_IDS = new Set<string>([
+  '两卷变',
+  '三卷变',
+  '双绕组变压器',
+  '三绕组变压器',
+  '站用变',
+  '接地变',
+  '隔离变压器',
+  '升压箱变'
+])
+
+const MOTOR_SYMBOL_IDS = new Set<string>([
+  '电动机',
+  '离心泵',
+  '离心风机',
+  '压缩机',
+  '变频器'
+])
+
+const REACTIVE_SYMBOL_IDS = new Set<string>(['电容器', '电抗器', '消弧线圈'])
+
+const LOAD_TERMINAL_SYMBOL_IDS = new Set<string>([
+  '负荷',
+  '出线箭头',
+  '充电桩',
+  '配电箱',
+  '汇流箱',
+  '并网逆变器',
+  '储能变流器',
+  '储能电池簇',
+  '光伏阵列',
+  '风电机组',
+  '电池'
+])
+
+const LOAD_BEARING_CATEGORIES = new Set<TopologyEquipmentCategory>([
+  'source',
+  'transformer',
+  'motor',
+  'reactive',
+  'load'
+])
+
+export function isLoadBearingEquipmentCategory(category: TopologyEquipmentCategory | undefined): boolean {
+  return category !== undefined && LOAD_BEARING_CATEGORIES.has(category)
+}
+
+function isGroundingSwitchText(symbolId: string, name: string, entityCode = ''): boolean {
   if (symbolId === '接地刀闸') return true
-  return name.includes('接地刀闸') || name.includes('接地开关') || name === '地刀'
+  if (
+    name.includes('接地刀闸') ||
+    name.includes('接地开关') ||
+    name === '地刀' ||
+    name.includes('地刀')
+  ) {
+    return true
+  }
+  if ((name.includes('接地') && !name.includes('接地变') && name !== '接地' && !/^(?:保护|工作)?接地(?:网|极|端)?$/.test(name))) {
+    return true
+  }
+  return GROUNDING_SWITCH_CODE_RE.test(name) || (Boolean(entityCode) && GROUNDING_SWITCH_CODE_RE.test(entityCode))
+}
+
+export function classifySwitchKind(
+  widget: string,
+  symbolId: string,
+  name: string,
+  entity?: Entity
+): TopologySwitchKind {
+  const code = entity?.code?.trim() ?? ''
+  const kind = entity?.kind?.trim() ?? ''
+  const entName = entity?.name?.trim() ?? ''
+
+  // 1) 水务/热力非电气调节阀等元件标 nonElectrical（豁免电气五防）
+  if (
+    symbolId === '调节阀' ||
+    symbolId === 'starter-water-3way-motor-valve' ||
+    symbolId.includes('阀') ||
+    name.includes('阀') ||
+    kind.includes('阀')
+  ) {
+    return 'nonElectrical'
+  }
+
+  // 2) 接地刀闸
+  if (
+    isGroundingSwitchText(symbolId, name, code) ||
+    kind.includes('接地刀闸') ||
+    kind.includes('接地开关') ||
+    entName.includes('接地刀闸') ||
+    entName.includes('地刀')
+  ) {
+    return 'grounding'
+  }
+
+  // 3) 显式断路器与分段/母联组件（如澄江 QF100/QF900 widget: 'tie'）强制归为 breaker
+  if (widget === 'breaker' || widget === 'tie') {
+    return 'breaker'
+  }
+
+  // 4) 隔离开关 / 刀闸（已排除接地刀闸）
+  if (
+    symbolId === '刀闸' ||
+    name.includes('刀闸') ||
+    name.includes('隔离开关') ||
+    kind.includes('刀闸') ||
+    kind.includes('隔离开关') ||
+    ISOLATOR_PREFIX_RE.test(name) ||
+    ISOLATOR_PREFIX_RE.test(code) ||
+    ISOLATOR_TOKEN_RE.test(name)
+  ) {
+    return 'isolator'
+  }
+
+  // 5) 其余断路器/负荷开关/分段开关/手车开关/熔断器/接触器/并网柜均归为 breaker
+  return 'breaker'
+}
+
+function classifyEquipmentCategory(
+  symbolId: string,
+  name: string,
+  resolvedRole: InferredTopologyRole,
+  isJunction: boolean,
+  entity?: Entity
+): TopologyEquipmentCategory {
+  if (resolvedRole.role === 'source') return 'source'
+  if (resolvedRole.role === 'switch') return 'switch'
+  if (isJunction || resolvedRole.role === 'isolate') return 'passive'
+
+  const kind = entity?.kind?.trim() ?? ''
+  if (
+    TRANSFORMER_SYMBOL_IDS.has(symbolId) ||
+    /(?:变压器|主变|站用变|箱变|接地变|两卷变|三卷变)/.test(name) ||
+    /(?:变压器|主变|箱变)/.test(kind)
+  ) {
+    return 'transformer'
+  }
+  if (
+    MOTOR_SYMBOL_IDS.has(symbolId) ||
+    /(?:电动机|电机|水泵|离心泵|压缩机)/.test(name) ||
+    /(?:电机|电动机|水泵)/.test(kind)
+  ) {
+    return 'motor'
+  }
+  if (
+    REACTIVE_SYMBOL_IDS.has(symbolId) ||
+    /(?:电容器|电容|电抗器|电抗|消弧线圈)/.test(name) ||
+    /(?:电容|电抗|消弧)/.test(kind)
+  ) {
+    return 'reactive'
+  }
+  if (
+    resolvedRole.microgridCandidate ||
+    LOAD_TERMINAL_SYMBOL_IDS.has(symbolId) ||
+    /(?:负荷|负载|出线|接入点|充电桩|逆变器|变流器|专线)/.test(name) ||
+    ['负荷', '出线', '光伏', '风电', '充电', '储能'].includes(kind)
+  ) {
+    return 'load'
+  }
+  return 'passive'
 }
 
 function isTieOrCouplerSwitch(widget: string, symbolId: string, name: string): boolean {
@@ -364,7 +548,9 @@ function inferRoleInternal(
   const name = typeof obj.name === 'string' ? obj.name.trim() : ''
   const widget = typeof userData.widget === 'string' ? userData.widget.trim() : ''
   const entityId = typeof userData.entityId === 'string' ? userData.entityId.trim() : ''
-  const grounding = isImg && isGroundingSwitchText(symbolId, name)
+  const entity = entityId ? entitiesById?.get(entityId) : undefined
+  const switchKindCandidate = isImg ? classifySwitchKind(widget, symbolId, name, entity) : 'breaker'
+  const grounding = isImg && switchKindCandidate === 'grounding'
 
   if (explicit !== null) {
     if (explicit.role === 'switch') {
@@ -379,6 +565,7 @@ function inferRoleInternal(
         defaultClosed,
         ...(closedPointId ? { closedPointId } : {}),
         sourceTier: 'none',
+        switchKind: isImg ? switchKindCandidate : 'breaker',
         ...(grounding ? { isGroundingSwitch: true } : {})
       }
     }
@@ -392,6 +579,7 @@ function inferRoleInternal(
           defaultClosed: typeof explicit.defaultClosed === 'boolean' ? explicit.defaultClosed : false,
           ...(closedPointId ? { closedPointId } : {}),
           sourceTier: 'none',
+          switchKind: 'grounding',
           isGroundingSwitch: true
         }
       }
@@ -427,7 +615,12 @@ function inferRoleInternal(
   }
 
   // 2. 再判 switch（断路器、刀闸、接地刀闸、分段/母联、负荷开关、手车开关、熔断器、调节阀等）
-  if (grounding || isSwitchDevice(widget, symbolId, name)) {
+  if (
+    grounding ||
+    switchKindCandidate === 'isolator' ||
+    switchKindCandidate === 'nonElectrical' ||
+    isSwitchDevice(widget, symbolId, name)
+  ) {
     const defaultClosed =
       grounding || isTieOrCouplerSwitch(widget, symbolId, name) ? false : true
     const closedPointId = resolveClosedPointId(obj, pointsById)
@@ -437,6 +630,7 @@ function inferRoleInternal(
       defaultClosed,
       ...(closedPointId ? { closedPointId } : {}),
       sourceTier: 'none',
+      switchKind: switchKindCandidate,
       ...(grounding ? { isGroundingSwitch: true } : {})
     }
   }
@@ -539,10 +733,12 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
     : undefined
 
   const vertexKeys: string[] = []
+  const vertexOwnerUuids: (string | undefined)[] = []
   const vertexIndexByKey = new Map<string, number>()
-  const allocVertex = (key: string): number => {
+  const allocVertex = (key: string, ownerUuid?: string): number => {
     const idx = vertexKeys.length
     vertexKeys.push(key)
+    vertexOwnerUuids.push(ownerUuid)
     vertexIndexByKey.set(key, idx)
     return idx
   }
@@ -584,7 +780,7 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
         const lineRole = getObjectLineRole(node)
         if (lineRole === 'drawing') continue
         if (lineRole === 'busbar') {
-          const busVertex = allocVertex(`bus:${uuid}`)
+          const busVertex = allocVertex(`bus:${uuid}`, uuid)
           registerConductive(uuid, busVertex)
           const pts = Array.isArray(node.points) ? node.points : []
           const explicitRole = inferRoleInternal(node, pointsById, entitiesById, false)
@@ -599,7 +795,7 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
             explicitRole
           })
         } else {
-          const wireVertex = allocVertex(`wire:${uuid}`)
+          const wireVertex = allocVertex(`wire:${uuid}`, uuid)
           registerConductive(uuid, wireVertex)
           wires.push({ obj: node, uuid, wireVertex })
         }
@@ -610,7 +806,7 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
         const initialRole = inferRoleInternal(node, pointsById, entitiesById, false)
         if (!initialRole) continue
 
-        const devVertex = allocVertex(`dev:${uuid}`)
+        const devVertex = allocVertex(`dev:${uuid}`, uuid)
         registerConductive(uuid, devVertex)
 
         const rawPorts =
@@ -619,7 +815,7 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
             : []
         const portVertices = new Array<number>(rawPorts.length)
         for (let p = 0; p < rawPorts.length; p++) {
-          portVertices[p] = allocVertex(`port:${uuid}:${p}`)
+          portVertices[p] = allocVertex(`port:${uuid}:${p}`, uuid)
         }
 
         if (initialRole.role === 'source') {
@@ -648,7 +844,19 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
   const sources = new Set<string>()
   const sourceSeedVertexList: number[] = []
   const nodeRoles = new Map<string, InferredTopologyRole>()
+  const nodeEquipmentCategories = new Map<string, TopologyEquipmentCategory>()
+  const singlePortSwitchWires = new Map<string, number[]>()
+  const entityPrimaryBuckets = new Map<string, string[]>()
+  const entitySwitchBuckets = new Map<string, string[]>()
+  const entitySourceBuckets = new Map<string, string[]>()
+  const entityWireBuckets = new Map<string, string[]>()
   const rawEdges: RawDirectedEdge[] = []
+
+  const pushBucket = (map: Map<string, string[]>, key: string, uuid: string) => {
+    const arr = map.get(key)
+    if (arr) arr.push(uuid)
+    else map.set(key, [uuid])
+  }
 
   const addUndirectedEdge = (u: number, v: number, switchIdx = -1) => {
     rawEdges.push({ from: u, to: v, switchIdx })
@@ -662,6 +870,21 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
   let microgridSourceCount = 0
 
   for (const bus of buses.values()) {
+    const busEntityId =
+      isPlainObject(bus.obj.userData) && typeof bus.obj.userData.entityId === 'string'
+        ? bus.obj.userData.entityId.trim()
+        : ''
+    if (busEntityId) {
+      pushBucket(
+        bus.explicitRole?.role === 'source' ? entitySourceBuckets : entityPrimaryBuckets,
+        busEntityId,
+        bus.uuid
+      )
+    }
+    nodeEquipmentCategories.set(
+      bus.uuid,
+      bus.explicitRole?.role === 'source' ? 'source' : 'busbar'
+    )
     if (!bus.explicitRole) continue
     nodeRoles.set(bus.uuid, bus.explicitRole)
     if (bus.explicitRole.role === 'source') {
@@ -682,6 +905,27 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
       microgridSourceCount++
     }
     nodeRoles.set(entry.uuid, resolvedRole)
+
+    const ud = isPlainObject(entry.obj.userData) ? entry.obj.userData : {}
+    const symbolId = typeof ud.symbolId === 'string' ? ud.symbolId.trim() : ''
+    const widget = typeof ud.widget === 'string' ? ud.widget.trim() : ''
+    const name = typeof entry.obj.name === 'string' ? entry.obj.name.trim() : ''
+    const entityId = typeof ud.entityId === 'string' ? ud.entityId.trim() : ''
+    const entity = entityId ? entitiesById?.get(entityId) : undefined
+    const isJunction = ud.junction === true
+
+    const eqCat = classifyEquipmentCategory(symbolId, name, resolvedRole, isJunction, entity)
+    nodeEquipmentCategories.set(entry.uuid, eqCat)
+
+    if (entityId && !isJunction) {
+      if (resolvedRole.role === 'passthrough' || resolvedRole.role === 'isolate') {
+        pushBucket(entityPrimaryBuckets, entityId, entry.uuid)
+      } else if (resolvedRole.role === 'switch') {
+        pushBucket(entitySwitchBuckets, entityId, entry.uuid)
+      } else if (resolvedRole.role === 'source') {
+        pushBucket(entitySourceBuckets, entityId, entry.uuid)
+      }
+    }
 
     const { devVertex, portVertices } = entry
 
@@ -705,13 +949,18 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
       }
     } else if (resolvedRole.role === 'switch') {
       const switchIdx = switchList.length
+      const resolvedSwitchKind =
+        resolvedRole.switchKind ?? classifySwitchKind(widget, symbolId, name, entity)
       const meta: TopologySwitchMeta = {
         uuid: entry.uuid,
-        name: typeof entry.obj.name === 'string' && entry.obj.name.trim() ? entry.obj.name.trim() : entry.uuid,
+        name: name || entry.uuid,
+        switchKind: resolvedSwitchKind,
         ...(resolvedRole.closedPointId ? { closedPointId: resolvedRole.closedPointId } : {}),
         defaultClosed: resolvedRole.defaultClosed ?? true,
         autoDetected: resolvedRole.autoDetected,
-        ...(resolvedRole.isGroundingSwitch ? { isGroundingSwitch: true } : {})
+        ...(resolvedRole.isGroundingSwitch || resolvedSwitchKind === 'grounding'
+          ? { isGroundingSwitch: true }
+          : {})
       }
       switchList.push(meta)
       switches.set(entry.uuid, meta)
@@ -726,7 +975,13 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
   // 严格只依据 wire.userData.connections.{start, end} 建立导电连接边
   for (let i = 0; i < wires.length; i++) {
     const { obj: wireObj, uuid: wireUuid, wireVertex } = wires[i]
+    nodeEquipmentCategories.set(wireUuid, 'wire')
     const userData = isPlainObject(wireObj.userData) ? wireObj.userData : undefined
+    const wireEntityId =
+      userData && typeof userData.entityId === 'string' ? userData.entityId.trim() : ''
+    if (wireEntityId) {
+      pushBucket(entityWireBuckets, wireEntityId, wireUuid)
+    }
     const connections = userData && isPlainObject(userData.connections) ? userData.connections : undefined
     if (!connections) continue
 
@@ -753,6 +1008,12 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
           // 旧版单口开关（如内置 1 口刀闸/接地刀闸）：导线到单端口边同样受开关分合控制，分闸彻底阻断扩散并标记自身断开
           const switchIdx = switchIndexByUuid.get(targetId) ?? -1
           addUndirectedEdge(wireVertex, portVertex, switchIdx)
+          const existing = singlePortSwitchWires.get(targetId)
+          if (existing) {
+            if (!existing.includes(wireVertex)) existing.push(wireVertex)
+          } else {
+            singlePortSwitchWires.set(targetId, [wireVertex])
+          }
         } else {
           addUndirectedEdge(wireVertex, portVertex, -1)
         }
@@ -813,6 +1074,39 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
           ? 'microgrid'
           : 'none'
 
+  const switchTerminalSides = new Map<string, readonly number[]>()
+  for (const sw of switchList) {
+    const imgEntry = imgs.get(sw.uuid)
+    if (!imgEntry) continue
+    if (imgEntry.portVertices.length >= 2) {
+      switchTerminalSides.set(sw.uuid, [...imgEntry.portVertices])
+    } else if (imgEntry.portVertices.length === 1) {
+      const extWires = singlePortSwitchWires.get(sw.uuid)
+      switchTerminalSides.set(sw.uuid, extWires ? [...extWires] : [...imgEntry.portVertices])
+    } else {
+      switchTerminalSides.set(sw.uuid, [])
+    }
+  }
+
+  const entityRepresentativeUuids = new Map<string, readonly string[]>()
+  const allEntityKeys = new Set<string>([
+    ...entityPrimaryBuckets.keys(),
+    ...entitySwitchBuckets.keys(),
+    ...entitySourceBuckets.keys(),
+    ...entityWireBuckets.keys()
+  ])
+  for (const entId of allEntityKeys) {
+    const reps =
+      entityPrimaryBuckets.get(entId) ??
+      entitySwitchBuckets.get(entId) ??
+      entitySourceBuckets.get(entId) ??
+      entityWireBuckets.get(entId) ??
+      []
+    if (reps.length > 0) {
+      entityRepresentativeUuids.set(entId, reps)
+    }
+  }
+
   return {
     vertexCount,
     vertexKeys,
@@ -822,6 +1116,10 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
     sources,
     sourceTier,
     nodeRoles,
+    nodeEquipmentCategories,
+    vertexOwnerUuids,
+    switchTerminalSides,
+    entityRepresentativeUuids,
     _csr: {
       headOffset,
       edgeTo,
@@ -934,4 +1232,30 @@ export function evaluateEnergization(
     totalConductiveCount,
     hasSources: true
   }
+}
+
+/**
+ * 查询指定图元 UUID 或设备台账 entityId 当前是否带电。
+ * - 若匹配导电图元 UUID，直接返回该导电图元带电态；
+ * - 若匹配设备 entityId，按「设备本体(主变/母线/负荷) > 开关本体 > 电源本体 > 导线」代表节点判定；
+ * - 若目标在当前拓扑图中无关联导电图元（如全站虚拟汇总实体），默认返回 true 不误作失电处理。
+ */
+export function isTopologyTargetEnergized(
+  graph: TopologyGraph,
+  result: EnergizationResult,
+  uuidOrEntityId: string
+): boolean {
+  const key = typeof uuidOrEntityId === 'string' ? uuidOrEntityId.trim() : ''
+  if (!key) return true
+  if (graph.conductiveUuids.has(key)) {
+    return result.energizedUuids.has(key)
+  }
+  const reps = graph.entityRepresentativeUuids.get(key)
+  if (!reps || reps.length === 0) {
+    return true
+  }
+  for (let i = 0; i < reps.length; i++) {
+    if (result.energizedUuids.has(reps[i])) return true
+  }
+  return false
 }

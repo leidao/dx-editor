@@ -1,4 +1,10 @@
 import type { IObject } from '@/dxCanvas'
+import {
+  buildFormulaExecutionPlan,
+  MAX_FORMULA_LENGTH,
+  parseFormula,
+  type CompiledFormula
+} from './formulaEngine'
 import { DiagnosticCollector, joinPath } from './importDiagnostics'
 import { CONDITIONS, EFFECTS, type Binding, type Point, type Project, type SourceConfig } from './model'
 
@@ -144,6 +150,22 @@ function validatePoint(point: Point, path: string, collector: DiagnosticCollecto
   if ((typeof sim.value === 'number' && !Number.isFinite(sim.value)) || (typeof sim.value === 'string' && sim.value.length > 256)) {
     collector.add(joinPath(simPath, 'value'), 'INVALID_SIM_VALUE', `${label}模拟值无效`)
   }
+  if ('zeroWhenDeenergized' in point && point.zeroWhenDeenergized !== undefined && typeof point.zeroWhenDeenergized !== 'boolean') {
+    collector.add(joinPath(path, 'zeroWhenDeenergized'), 'INVALID_ZERO_WHEN_DEENERGIZED', `${label}失电归零配置应为布尔值`)
+  }
+  if ('formula' in point && point.formula !== undefined) {
+    const formulaPath = joinPath(path, 'formula')
+    if (typeof point.formula !== 'string') {
+      collector.add(formulaPath, 'INVALID_FORMULA', `${label}计算公式应为文本`)
+    } else if (point.formula.length > MAX_FORMULA_LENGTH) {
+      collector.add(formulaPath, 'FORMULA_TOO_LONG', `${label}计算公式长度不能超过 ${MAX_FORMULA_LENGTH} 个字符`)
+    } else if (point.formula.trim().length > 0) {
+      const parsed = parseFormula(point.formula)
+      if (!parsed.ok) {
+        collector.add(formulaPath, parsed.code, `${label}计算公式无效：${parsed.message}`)
+      }
+    }
+  }
 }
 
 export function validateProject(
@@ -187,7 +209,7 @@ export function validateProject(
   const pointsPath = joinPath(basePath, 'points')
   const sources = indexRows(project.sources, '数据源', 100, sourcesPath, collector)
   const entities = indexRows(project.entities, '实体', 5000, entitiesPath, collector)
-  indexRows(project.points, '测点', 20000, pointsPath, collector)
+  const pointIds = indexRows(project.points, '测点', 20000, pointsPath, collector)
 
   if (Array.isArray(project.sources)) {
     for (let i = 0; i < project.sources.length; i++) {
@@ -218,6 +240,9 @@ export function validateProject(
   }
 
   if (Array.isArray(project.points)) {
+    const parsedFormulas: Array<{ index: number; point: Point; compiled: CompiledFormula }> = []
+    const validFormulaPoints: Point[] = []
+
     for (let i = 0; i < project.points.length; i++) {
       if (collector.full) break
       const point = project.points[i]
@@ -231,6 +256,53 @@ export function validateProject(
         collector.add(joinPath(pointPath, 'sourceId'), 'MISSING_POINT_SOURCE', `测点「${typed.name || typed.id || '未命名'}」引用的数据源不存在，请先更换数据源`)
       }
       validatePoint(typed, pointPath, collector)
+
+      if (typeof typed.id === 'string' && pointIds.has(typed.id)) {
+        validFormulaPoints.push(typed)
+        if (typeof typed.formula === 'string' && typed.formula.trim().length > 0 && typed.formula.length <= MAX_FORMULA_LENGTH) {
+          const parsed = parseFormula(typed.formula)
+          if (parsed.ok) {
+            parsedFormulas.push({ index: i, point: typed, compiled: parsed })
+          }
+        }
+      }
+    }
+
+    // 校验公式引用的测点存在性，并用 Kahn 拓扑排序拦截自引用与循环依赖
+    let hasMissingFormulaRef = false
+    for (const { index, point, compiled } of parsedFormulas) {
+      if (collector.full) break
+      const formulaPath = joinPath(joinPath(pointsPath, index), 'formula')
+      const label = `测点「${point.name || point.id || '未命名'}」`
+      for (const refId of compiled.dependencies) {
+        if (!pointIds.has(refId)) {
+          hasMissingFormulaRef = true
+          collector.add(
+            formulaPath,
+            'MISSING_FORMULA_POINT',
+            `${label}计算公式引用的测点「${refId}」不存在`
+          )
+        }
+      }
+    }
+
+    if (!collector.full && parsedFormulas.length > 0 && !hasMissingFormulaRef) {
+      const plan = buildFormulaExecutionPlan(validFormulaPoints)
+      if (plan.cyclePointIds.length > 0) {
+        const indexById = new Map(parsedFormulas.map(item => [item.point.id, item.index]))
+        const pointById = new Map(validFormulaPoints.map(pt => [pt.id, pt]))
+        const cycleLabels = plan.cyclePointIds.map(id => {
+          const pt = pointById.get(id)
+          return pt?.name ? `${pt.name}(${id})` : id
+        })
+        const firstCycleIdx = indexById.get(plan.cyclePointIds[0]) ?? 0
+        const cyclePath = joinPath(joinPath(pointsPath, firstCycleIdx), 'formula')
+        collector.add(
+          cyclePath,
+          'FORMULA_CYCLE',
+          `计算点公式存在循环依赖：${cycleLabels.join(' -> ')}`
+        )
+      }
     }
   }
 

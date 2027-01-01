@@ -1708,6 +1708,7 @@ export function layoutDslAst(
   }
 
   let sideBypassCounter = 0
+  const startBackwardsCountByDev = new Map<string, number>()
 
   const routeSingleSegmentOrtho = (
     p1: [number, number],
@@ -1751,12 +1752,29 @@ export function layoutDslAst(
       let curY = p1[1]
 
       if (startBackwards && dev1) {
-        // 单口朝反方向（如顶部 1 口朝上的电源/发电机向下出线）：向端口方向探出 16px 后从左侧绕过本体（避开右侧文字标签）
-        const outY = round3(curY + (dir1 === 'up' ? -16 : 16))
-        const bypassX = round3(dev1.bounds.minX - 16 - (sideBypassCounter++ % 3) * 12)
-        pts.push([curX, outY], [bypassX, outY])
-        curX = bypassX
-        curY = outY
+        const portShared = (usedCountByPort.get(dev1.decl.id)?.[0] ?? 0) > 1 && dev1.ports.length === 1
+        const backSeq = startBackwardsCountByDev.get(dev1.decl.id) ?? 0
+        startBackwardsCountByDev.set(dev1.decl.id, backSeq + 1)
+
+        if (portShared && backSeq === 0) {
+          // 单口串联首条向下出线：直接水平向左出端口，避免与上方竖直进线共线重叠
+          const bypassX = round3(dev1.bounds.minX - 16 - (sideBypassCounter++ % 3) * 12)
+          pts.push([bypassX, curY])
+          curX = bypassX
+        } else if (portShared && backSeq === 1) {
+          // 单口分叉第二条向下出线：水平向右越过右侧文字标签外缘再下行，实现上/左/右三向零重叠分流
+          const rightExtent = itemByNodeId.get(dev1.decl.id)?.extentPos ?? dev1.rotW / 2 + 120
+          const bypassX = round3(dev1.cx + rightExtent + 12)
+          pts.push([bypassX, curY])
+          curX = bypassX
+        } else {
+          // 单口朝反方向（如顶部 1 口朝上的电源/发电机向下出线）：向端口方向探出 16px 后从左侧绕过本体（避开右侧文字标签）
+          const outY = round3(curY + (dir1 === 'up' ? -16 : 16) - backSeq * 12)
+          const bypassX = round3(dev1.bounds.minX - 16 - (sideBypassCounter++ % 3) * 12)
+          pts.push([curX, outY], [bypassX, outY])
+          curX = bypassX
+          curY = outY
+        }
       } else if (startSideways) {
         const outX = round3(curX + (dir1 === 'left' ? -20 : 20))
         pts.push([outX, curY])

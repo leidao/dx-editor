@@ -29,6 +29,7 @@ import { buildMultiPageReferenceIndex } from '../references'
 import {
   buildTopologyGraph,
   evaluateEnergization,
+  isTopologyTargetEnergized,
   type TopologySwitchMeta
 } from '../topologyEnergize'
 import { visitObjects } from '../validation'
@@ -333,6 +334,16 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   }, [topologyGraph, topologySwitchSig, runtime])
   const topologyResultRef = useRef(topologyResult)
   topologyResultRef.current = topologyResult
+
+  useEffect(() => {
+    if (!topologySimActive || !topologyGraph || !topologyResult) {
+      runtime.setTopologyEvaluator(undefined)
+      return
+    }
+    runtime.setTopologyEvaluator(id =>
+      isTopologyTargetEnergized(topologyGraph, topologyResult, id)
+    )
+  }, [topologySimActive, topologyGraph, topologyResult, runtime])
 
   const hasManualSwitchOps = useMemo(() => {
     if (!topologySimActive || !topologyGraph) return false

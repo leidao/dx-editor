@@ -160,13 +160,25 @@ function collectProject(input: unknown, collector: DiagnosticCollector, basePath
       const ptPath = joinPath(joinPath(basePath, 'points'), i)
       const pt = obj.points[i]
       checkFields(pt, ['id', 'name', 'entityId', 'sourceId', 'key', 'type', 'unit', 'precision', 'low', 'high',
-        'trueText', 'falseText', 'simulation'], '测点', ptPath, collector)
+        'trueText', 'falseText', 'simulation', 'formula', 'zeroWhenDeenergized'], '测点', ptPath, collector)
       if (isPlainRecord(pt)) {
         checkFields(pt.simulation, ['mode', 'value', 'amplitude', 'periodSec'], '模拟配置', joinPath(ptPath, 'simulation'), collector)
       }
     }
   }
-  return collector.hasErrors ? null : JSON.parse(JSON.stringify(input))
+  if (collector.hasErrors) return null
+  const cloned: Project = JSON.parse(JSON.stringify(input))
+  if (Array.isArray(cloned.points)) {
+    for (const pt of cloned.points) {
+      if (typeof pt.formula === 'string' && pt.formula.trim() === '') {
+        delete pt.formula
+      }
+      if (pt.zeroWhenDeenergized === false) {
+        delete pt.zeroWhenDeenergized
+      }
+    }
+  }
+  return cloned
 }
 
 export function copyProject(input: unknown): Project {

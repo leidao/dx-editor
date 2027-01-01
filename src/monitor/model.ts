@@ -89,6 +89,8 @@ export type Point = {
     amplitude: number
     periodSec: number
   }
+  formula?: string
+  zeroWhenDeenergized?: boolean
 }
 export const EFFECTS = {
   value: '实时数值',
@@ -175,7 +177,7 @@ export function emptyProject(name = '未命名工程'): Project {
 
 export function createPoint(entityId: string, sourceId: string, patch: Partial<Point> = {}): Point {
   const type = patch.type || 'number'
-  return {
+  const point: Point = {
     id: newId('pt'), entityId, sourceId, name: '', key: '', type, unit: '', precision: 1,
     trueText: '合闸', falseText: '分闸',
     simulation: {
@@ -184,6 +186,13 @@ export function createPoint(entityId: string, sourceId: string, patch: Partial<P
     },
     ...patch
   }
+  if (point.formula === undefined || point.formula === '') {
+    delete point.formula
+  }
+  if (point.zeroWhenDeenergized === undefined) {
+    delete point.zeroWhenDeenergized
+  }
+  return point
 }
 
 export function createBinding(pointId: string, effect: Binding['effect'] = 'value', patch: Partial<Binding> = {}): Binding {

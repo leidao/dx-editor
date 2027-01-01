@@ -183,7 +183,9 @@ export function chengjiangProject() {
     }
   }
   const station = equipment('station', 'CJ', '全站汇总', '综合量', '110 / 35 / 10 kV', '主控室')
-  station('power', '净受电有功', 'MW')
+  station('power', '净受电有功', 'MW', {
+    formula: 'round(${t1-power} + ${t2-power}, 1)'
+  })
   station('generation', '风光出力', 'MW')
   station('demand', '用电负荷', 'MW')
   station('storage', '储能净充电', 'MW')
@@ -195,8 +197,14 @@ export function chengjiangProject() {
     line('power', '受电有功', 'MW')
     line('current', '进线电流', 'A', { precision: 0 })
     const t = equipment('t' + bank, 'T' + bank, bank + ' 号主变', '三绕组变压器', '110 / 35 / 10 kV', '主变区')
-    t('power', '高压侧有功', 'MW')
-    t('load', '负载率', '%', { low: 0, high: 90 })
+    t('power', '高压侧有功', 'MW', {
+      formula: `if(energized("t${bank}"), round(\${t${bank}-medium} + \${t${bank}-low}, 1), 0)`
+    })
+    t('load', '负载率', '%', {
+      low: 0,
+      high: 90,
+      formula: `(abs(\${t${bank}-power}) / 48) * 100`
+    })
     t('oil', '顶层油温', '℃', { high: 85 })
     t('tap', '分接档位', '档', { precision: 0 })
     t('hv', 'QF11' + bank + ' 高压侧分合位')

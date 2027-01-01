@@ -17,9 +17,9 @@ import {
   type DslTargetMode
 } from './commitDrawing'
 import {
+  ALL_DSL_PRESETS,
   compileDslToDrawing,
   computeObjectAabb,
-  DSL_PRESETS,
   serializeDrawingToDsl,
   type CompileDslSuccess
 } from './index'
@@ -30,7 +30,8 @@ export type { DslTargetMode }
 const PRESET_CAPSULE_LABELS: Record<string, string> = {
   'dual-bus-10kv': '10kV 双母线配电室',
   'pv-ess-station': '光伏储能并网站',
-  'water-dual-pump-hx': '水务双泵换热站'
+  'water-dual-pump-hx': '水务双泵换热站',
+  'interlock-10kv-bay': '10kV 五防检修间隔'
 }
 
 export function DslLiveSvgPreview({
@@ -227,10 +228,10 @@ export default function DslGeneratorModal({
 
   const hasCustomInitial = typeof initialSource === 'string' && initialSource.trim().length > 0
   const [activePresetId, setActivePresetId] = useState<string>(
-    hasCustomInitial ? '' : DSL_PRESETS[0].id
+    hasCustomInitial ? '' : ALL_DSL_PRESETS[0].id
   )
   const [source, setSource] = useState<string>(
-    hasCustomInitial ? initialSource! : DSL_PRESETS[0].source
+    hasCustomInitial ? initialSource! : ALL_DSL_PRESETS[0].source
   )
   const [targetMode, setTargetMode] = useState<DslTargetMode>(() =>
     isCurrentPageEmpty ? 'current' : atPageLimit ? 'replace' : 'newPage'
@@ -278,7 +279,7 @@ export default function DslGeneratorModal({
   }
 
   const handleSelectPreset = (presetId: string) => {
-    const preset = DSL_PRESETS.find(p => p.id === presetId)
+    const preset = ALL_DSL_PRESETS.find(p => p.id === presetId)
     if (!preset) return
     setActivePresetId(preset.id)
     setSource(preset.source)
@@ -404,7 +405,7 @@ export default function DslGeneratorModal({
             </button>
             <span className="dx-dsl-toolbar-sep" aria-hidden="true" />
             <span className="dx-dsl-presets-label">示例模板</span>
-            {DSL_PRESETS.map(preset => {
+            {ALL_DSL_PRESETS.map(preset => {
               const active = activePresetId === preset.id && source === preset.source
               const shortLabel = PRESET_CAPSULE_LABELS[preset.id] ?? preset.name
               return (
