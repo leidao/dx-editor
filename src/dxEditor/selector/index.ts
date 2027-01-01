@@ -517,6 +517,15 @@ export default class Selector {
     this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: movableList }))
   }
 
+  onKeyUp = (event: KeyEvent) => {
+    const code = (event.origin as KeyboardEvent | undefined)?.code
+    if (this.nudge && code === this.nudge.code) {
+      const finishedGroup = this.nudge.group
+      this.nudge = undefined
+      getCommandHost(this.editor).endHistoryGroup?.(finishedGroup)
+    }
+  }
+
 
   listen() {
     this.editor.addEventListener(PointerEvent.MOVE, this.onMove)
@@ -531,6 +540,7 @@ export default class Selector {
     this.editor.addEventListener(EditorEvent.SELECT, this.onSelect)
 
     this.editor.addEventListener(KeyEvent.DOWN, this.onKeyDown)
+    this.editor.addEventListener(KeyEvent.UP, this.onKeyUp)
   }
 
   destroy() {
@@ -546,6 +556,7 @@ export default class Selector {
     this.editor.removeEventListener(EditorEvent.SELECT, this.onSelect)
 
     this.editor.removeEventListener(KeyEvent.DOWN, this.onKeyDown)
+    this.editor.removeEventListener(KeyEvent.UP, this.onKeyUp)
     this.resetDrag()
     this.hoverTarget = null
     this.leafList.reset()

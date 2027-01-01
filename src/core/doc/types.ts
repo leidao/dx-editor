@@ -209,6 +209,7 @@ export interface DocStore {
   readonly redoDepth: number
   transact(label: string, fn: (tx: Tx) => void, opts?: TransactOptions): Commit | null
   markStop(): StopId
+  hasStop(stop: StopId): boolean
   releaseStop(stop: StopId): void
   squash(stop: StopId, label: string, opts?: SquashOptions): Commit | null
   rollbackToStop(stop: StopId): Commit | null

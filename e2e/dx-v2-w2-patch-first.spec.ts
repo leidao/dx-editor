@@ -217,3 +217,50 @@ test('DX-V2-W2 Patch-First：多帧拖拽导线实时跟随 + 单步撤销/重�
   const reloadedExport = await download(page)
   expect(reloadedExport).toEqual(exported)
 })
+
+test('DX-V2-W2 R1 防回归：文字内联编辑在途直接点击新建页面，0 报错切入新页，切回原页文字完整且仅占 1 步撤销', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await blank(page)
+
+  const undoBtn = page.getByRole('button', { name: '撤销', exact: true })
+  await expect(undoBtn).toBeDisabled()
+
+  // 1) 选择「文本」工具在画布落点并输入文字，保持内联编辑框打开（不按回车、不点画布失焦）
+  await page.getByRole('button', { name: '文本', exact: true }).click()
+  const pt = await getClientPointForWorld(page, 220, 180)
+  await page.mouse.click(pt.x, pt.y)
+  const inlineInput = page.getByRole('textbox', { name: '编辑图形文字' })
+  await expect(inlineInput).toBeVisible()
+  await inlineInput.fill('主变进线柜')
+
+  // 2) 在文字内联编辑尚未关闭时直接点击底部页面栏「新建页面」
+  await page.getByRole('button', { name: '新建页面', exact: true }).click()
+  await expect(page.locator('.ant-message-error')).toHaveCount(0)
+  await expect(inlineInput).toHaveCount(0)
+  // 全工程共 1 个图形（位于主画面），而当前激活的新建「页面 2」画布为空且独立撤销栈为空
+  await expect(page.locator('.dx-status')).toContainText('1 个图形')
+  await expect(undoBtn).toBeDisabled()
+  const page2Count = await page.evaluate(() => {
+    const ed = (document.querySelector('#dx_container') as HTMLElement & { __dxEditor?: { tree: { children: unknown[] } } }).__dxEditor!
+    return ed.tree.children.length
+  })
+  expect(page2Count).toBe(0)
+
+  const pageNav = page.getByRole('navigation', { name: '工程页面导航' })
+  await expect(pageNav.getByRole('tab', { name: '页面 2' })).toHaveAttribute('aria-selected', 'true')
+
+  // 3) 切回「主画面」：文字完整保留，且仅占 1 步撤销（点击 1 次撤销立即清空并置灰）
+  await pageNav.getByRole('tab', { name: '主画面' }).click()
+  await expect(page.locator('.dx-status')).toContainText('1 个图形')
+  const exported = await download(page)
+  const mainPage = exported.pages?.find(p => p.name === '主画面')
+  expect(mainPage?.children).toHaveLength(1)
+  expect(mainPage?.children[0]).toMatchObject({ tag: 'Text', text: '主变进线柜' })
+
+  await expect(undoBtn).toBeEnabled()
+  await undoBtn.click()
+  await expect(page.locator('.dx-status')).toContainText('0 个图形')
+  await expect(undoBtn).toBeDisabled()
+})

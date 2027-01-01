@@ -418,6 +418,14 @@ export class EditorView extends EventDispatcher {
     this._sceneSync!.stagePreparedNode(node)
   }
 
+  clearStagedPreparedNodes(): void {
+    this._sceneSync?.clearStagedPreparedNodes()
+  }
+
+  getStagedPreparedCount(): number {
+    return this._sceneSync?.getStagedPreparedCount() ?? 0
+  }
+
   /** 惰性初始化 DocStore + SceneSync + 增量校验器（同时兼容 new EditorView 与单元测试原型桩） */
   ensureDocRuntime(): void {
     if (this._docStore && this._sceneSync && this._docValidator) return
@@ -563,6 +571,48 @@ export class EditorView extends EventDispatcher {
     this._docStore?.releaseStop(prevStop)
   }
 
+  endHistoryGroup(group?: symbol): void {
+    if (!group || this._activeHistoryGroup?.group === group) {
+      this.clearActiveHistoryGroup()
+    }
+  }
+
+  /** 在页面切换、建页、删页、改页名、复制页、导入或恢复前同步结算在途编辑态与活动停靠点 */
+  settlePendingInteraction(cancelText = false): void {
+    if (this.selector?.editing) {
+      const editingEl = this.selector.element
+      this.selector.closeInnerEditor(cancelText)
+      if (!cancelText) {
+        const candidateText =
+          editingEl instanceof Group
+            ? editingEl.children.find((c): c is Text => c instanceof Text)
+            : editingEl instanceof Text
+              ? editingEl
+              : undefined
+        if (candidateText && this._docStore) {
+          const stored = this._docStore.index.byUuid.get(candidateText.uuid)?.record
+          if (stored && stored.text !== candidateText.getText()) {
+            this.transact(
+              '编辑文字',
+              tx => tx.update(candidateText.uuid, { text: candidateText.getText() }),
+              { suppressUiEvents: true }
+            )
+          }
+        }
+      }
+    }
+    if (this.vertexEditor?.capturing) {
+      this.vertexEditor.cancel()
+    }
+    if (this.downing || this.resizing || this.orbitControler?.hasActivePointers) {
+      this.cancelPointer()
+    }
+    this.lastTap = undefined
+    if (typeof this.finishTool === 'function') this.finishTool()
+    if (typeof this.endSymbolDrag === 'function') this.endSymbolDrag()
+    this.clearActiveHistoryGroup()
+  }
+
   transact(
     label: string,
     fn: (tx: Tx) => void,
@@ -628,6 +678,7 @@ export class EditorView extends EventDispatcher {
       return null
     } finally {
       this._txContext = prevCtx
+      this._sceneSync?.clearStagedPreparedNodes()
     }
   }
 
@@ -643,6 +694,7 @@ export class EditorView extends EventDispatcher {
     this.ensureDocRuntime()
     this._activeStopDepth = Math.max(0, (this._activeStopDepth ?? 0) - 1)
     const store = this._docStore!
+    if (!store.hasStop(stop)) return null
     const folded = store.squash(stop, label)
     if (!folded) return null
     this.history?.recordCommitMeta?.(folded, focusUuids)
@@ -666,6 +718,7 @@ export class EditorView extends EventDispatcher {
     this.ensureDocRuntime()
     this._activeStopDepth = Math.max(0, (this._activeStopDepth ?? 0) - 1)
     const store = this._docStore!
+    if (!store.hasStop(stop)) return null
     const prevCtx = this._txContext
     this._txContext = { interactive: false, suppressUiEvents: true }
     let rolled: Commit | null = null
@@ -1150,7 +1203,7 @@ export class EditorView extends EventDispatcher {
 
   finishTool() {
     this.finishInput()
-    if (this.tool.toolMap.has('operationGraph') && this.tool.getActiveToolName() !== 'operationGraph') {
+    if (this.tool?.toolMap?.has('operationGraph') && this.tool.getActiveToolName?.() !== 'operationGraph') {
       this.tool.setActiveTool('operationGraph')
     }
   }
@@ -1454,32 +1507,8 @@ export class EditorView extends EventDispatcher {
     }
     if (nextPageId === this.activePageId) return true
 
-    // 1) 结束在途输入（先提交内联文本编辑防丢字，再中断指针手势与绘制工具）
-    if (this.selector?.editing) {
-      const editingEl = this.selector.element
-      this.selector.closeInnerEditor(false)
-      // 兼容单元测试自定义 closeInnerEditor 桩直接调用 txtNode.setText(...) 的回写
-      const candidateText =
-        editingEl instanceof Group
-          ? editingEl.children.find((c): c is Text => c instanceof Text)
-          : editingEl instanceof Text
-            ? editingEl
-            : undefined
-      if (candidateText) {
-        const stored = this._docStore!.index.byUuid.get(candidateText.uuid)?.record
-        if (stored && stored.text !== candidateText.getText()) {
-          this.transact('编辑文字', tx => tx.update(candidateText.uuid, { text: candidateText.getText() }), {
-            suppressUiEvents: true
-          })
-        }
-      }
-    }
-    if (this.downing || this.resizing || this.orbitControler?.hasActivePointers) {
-      this.cancelPointer()
-    }
-    this.lastTap = undefined
-    if (typeof this.finishTool === 'function') this.finishTool()
-    if (typeof this.endSymbolDrag === 'function') this.endSymbolDrag()
+    // 1) 结束在途输入（先提交内联文本编辑防丢字并结算停靠点，再中断指针手势与绘制工具）
+    this.settlePendingInteraction(false)
     this.locateHighlight?.clear()
     this.generation = (this.generation ?? 0) + 1
 
@@ -1570,6 +1599,7 @@ export class EditorView extends EventDispatcher {
       }
       pageName = normalized
     }
+    this.settlePendingInteraction(false)
     const newPageId = this.allocatePageId()
     const savedHistory = this._docStore!.exportHistory()
     this.transact(
@@ -1600,6 +1630,7 @@ export class EditorView extends EventDispatcher {
     if (slot.name === validName) {
       return { id: slot.id, name: slot.name, children: cloneDeep(slot.children) }
     }
+    this.settlePendingInteraction(false)
     const savedHistory = this._docStore!.exportHistory()
     this.transact('重命名页面', tx => tx.updatePage(pageId, { name: validName }), {
       rethrow: true,
@@ -1624,9 +1655,7 @@ export class EditorView extends EventDispatcher {
       const message = `页面「${pageId}」不存在`
       throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'pages', message }], 'schema')
     }
-    if (pageId === this.activePageId && this.selector?.editing) {
-      this.selector.closeInnerEditor(false)
-    }
+    this.settlePendingInteraction(false)
     const sourceSlot = this.pages[sourceIdx]
     const sourceChildren = sourceSlot.children
     assertObjectCount(sourceChildren, this._docStore!.index.byUuid.size)
@@ -1676,6 +1705,7 @@ export class EditorView extends EventDispatcher {
       throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'pages', message }], 'schema')
     }
     if (idx === 0) return
+    this.settlePendingInteraction(false)
     const savedHistory = this._docStore!.exportHistory()
     this.transact('设为主页', tx => tx.reorderPage(pageId, 0), {
       rethrow: true,
@@ -1698,6 +1728,7 @@ export class EditorView extends EventDispatcher {
       const message = `页面「${pageId}」不存在`
       throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'pages', message }], 'schema')
     }
+    this.settlePendingInteraction(false)
     if (pageId === this.activePageId) {
       const fallback = slots[idx > 0 ? idx - 1 : 1]
       this.switchPage(fallback.id)
@@ -1787,6 +1818,8 @@ export class EditorView extends EventDispatcher {
       activeId,
       canonical
     )
+    this.settlePendingInteraction(true)
+    this._activeStopDepth = 0
     this._docStore!.resetDoc(nextDoc)
     this._docValidator!.resetFromIndex(this._docStore!.doc, this._docStore!.index)
     this.locateHighlight?.clear()
@@ -1806,6 +1839,7 @@ export class EditorView extends EventDispatcher {
     }
     if (stale()) return
     const prepared = this.stageDocument(drawing)
+    this.settlePendingInteraction(false)
     if (await this.documentSession.confirmDiscard() && !stale()) {
       this.applyDocument(prepared, drawing.project, drawing)
     } else {
@@ -1873,13 +1907,10 @@ export class EditorView extends EventDispatcher {
   }
 
   private applyDocument(prepared: Object2D[], project: Project, drawing?: Drawing) {
-    if (this.downing || this.resizing) this.cancelPointer()
+    this.settlePendingInteraction(true)
     this.locateHighlight?.clear()
-    this.endSymbolDrag()
     this.generation++
     this.documentGeneration++
-    this.lastTap = undefined
-    if (this.selector.editing) this.selector.closeInnerEditor(true)
     if (this.tool.toolMap.has('operationGraph')) this.tool.setActiveTool('operationGraph')
     this.selector.cancel()
     this.selector.hoverTarget = null
@@ -1936,6 +1967,8 @@ export class EditorView extends EventDispatcher {
 
     this.ensureDocRuntime()
     const nextDoc = buildDrawingFromSlots(project, this.pages, this.activePageId, activeChildren)
+    this.settlePendingInteraction(true)
+    this._activeStopDepth = 0
     this._docStore!.resetDoc(nextDoc)
     this._docValidator!.resetFromIndex(this._docStore!.doc, this._docStore!.index)
     this._sceneSync!.mountPage(this.activePageId, activeChildren, prepared)

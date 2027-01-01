@@ -1,17 +1,8 @@
-import type { IObject } from '#core/types'
-import { applyRecordChanges, deepEqualPlain } from '#core/doc/patchOps'
+import { collectSubtreeUuids, compactPatchStream } from '#core/doc/compactPatches'
+import { deepEqualPlain } from '#core/doc/patchOps'
 import type { Commit, ObjectUpdatePatch, Patch, ProjectUpdatePatch } from '#core/doc/types'
 
-export function collectSubtreeUuids(node: IObject, out: Set<string>): void {
-  if (typeof node.uuid === 'string' && node.uuid) {
-    out.add(node.uuid)
-  }
-  if (Array.isArray(node.children)) {
-    for (let i = 0; i < node.children.length; i++) {
-      collectSubtreeUuids(node.children[i], out)
-    }
-  }
-}
+export { collectSubtreeUuids }
 
 export interface PatchDeltaSummary {
   readonly added: Set<string>
@@ -102,92 +93,6 @@ export function summarizePatches(patches: readonly Patch[]): PatchDeltaSummary {
   return { added, changed, removed, pagesChanged, projectChanged }
 }
 
-/** 合并同窗口内可交换的连续属性补丁（使 60 帧拖拽的正向补丁直达终态、反向补丁直达起点） */
-function compactPatchStream(stream: readonly Patch[]): Patch[] {
-  const out: Patch[] = []
-  const activeSlotByKey = new Map<string, number>()
-
-  for (let i = 0; i < stream.length; i++) {
-    const p = stream[i]
-    if (p.op === 'update') {
-      const key = `${p.pageId}:${p.uuid}`
-      const slot = activeSlotByKey.get(key)
-      if (slot !== undefined) {
-        const prev = out[slot]
-        if (prev.op === 'update') {
-          out[slot] = { ...prev, changes: { ...prev.changes, ...p.changes } }
-          continue
-        }
-        if (prev.op === 'insert') {
-          out[slot] = { ...prev, node: applyRecordChanges(prev.node, p.changes) }
-          continue
-        }
-      }
-      out.push(p)
-      activeSlotByKey.set(key, out.length - 1)
-      continue
-    }
-
-    if (p.op === 'insert') {
-      out.push(p)
-      if (typeof p.node.uuid === 'string' && p.node.uuid) {
-        activeSlotByKey.set(`${p.pageId}:${p.node.uuid}`, out.length - 1)
-      }
-      continue
-    }
-
-    if (p.op === 'updateProject') {
-      const slot = activeSlotByKey.get('__project__')
-      if (slot !== undefined && out[slot].op === 'updateProject') {
-        const prev = out[slot]
-        if (prev.op === 'updateProject') {
-          out[slot] = { op: 'updateProject', changes: { ...prev.changes, ...p.changes } }
-          continue
-        }
-      }
-      out.push(p)
-      activeSlotByKey.set('__project__', out.length - 1)
-      continue
-    }
-
-    // 结构/页面级屏障：清空跨帧属性合并窗口，保留严格顺序
-    activeSlotByKey.clear()
-    const last = out[out.length - 1]
-    if (p.op === 'setActivePage' && last?.op === 'setActivePage') {
-      if (last.prevPageId === p.nextPageId && last.prevExplicitPages === p.nextExplicitPages) {
-        out.pop()
-      } else {
-        out[out.length - 1] = {
-          op: 'setActivePage',
-          prevPageId: last.prevPageId,
-          nextPageId: p.nextPageId,
-          prevExplicitPages: last.prevExplicitPages,
-          nextExplicitPages: p.nextExplicitPages
-        }
-      }
-      continue
-    }
-    if (p.op === 'updatePage' && last?.op === 'updatePage' && last.pageId === p.pageId) {
-      if (last.prevName === p.nextName && last.prevExplicitPages === p.nextExplicitPages) {
-        out.pop()
-      } else {
-        out[out.length - 1] = {
-          op: 'updatePage',
-          pageId: p.pageId,
-          prevName: last.prevName,
-          nextName: p.nextName,
-          prevExplicitPages: last.prevExplicitPages,
-          nextExplicitPages: p.nextExplicitPages
-        }
-      }
-      continue
-    }
-    out.push(p)
-  }
-
-  return out
-}
-
 function isPureUpdateStream(
   list: readonly Patch[]
 ): list is readonly (ObjectUpdatePatch | ProjectUpdatePatch)[] {
@@ -199,8 +104,8 @@ function isPureUpdateStream(
 }
 
 /**
- * 将一组连续 Commit（如 markStop 与 squash 之间的 60 帧中间提交）折叠为单条 Commit。
- * 若往返拖拽最终完全抵消为 0 净改动，返回 null。
+ * 将一组连续 Commit（如 markStop 与 squash 之间的多帧中间提交）折叠为单条 Commit。
+ * 若往返拖拽或先插后删最终完全抵消为 0 净改动，返回 null。
  */
 export function coalesceCommits(commits: readonly Commit[], label: string): Commit | null {
   if (commits.length === 0) return null

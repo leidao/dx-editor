@@ -192,6 +192,7 @@ function createMockCommandHost(mock: MockEditorShape): CommandCapableEditor {
         pendingInteractive = false
         pendingFocus = undefined
         pendingGroup = undefined
+        sceneSync.clearStagedPreparedNodes()
       }
     },
     beginStop() {
@@ -202,6 +203,7 @@ function createMockCommandHost(mock: MockEditorShape): CommandCapableEditor {
     },
     squashStop(stop, label, focusUuids) {
       activeStopCount = Math.max(0, activeStopCount - 1)
+      if (!store.hasStop(stop)) return null
       const folded = store.squash(stop, label)
       if (folded) {
         if (commitAffectsWireVisuals(folded, store)) {
@@ -216,6 +218,7 @@ function createMockCommandHost(mock: MockEditorShape): CommandCapableEditor {
     },
     rollbackStop(stop) {
       activeStopCount = Math.max(0, activeStopCount - 1)
+      if (!store.hasStop(stop)) return null
       return store.rollbackToStop(stop)
     },
     getLiveNode(uuid) {
@@ -224,6 +227,14 @@ function createMockCommandHost(mock: MockEditorShape): CommandCapableEditor {
     },
     stagePreparedNode(node) {
       sceneSync.stagePreparedNode(node)
+    },
+    clearStagedPreparedNodes() {
+      sceneSync.clearStagedPreparedNodes()
+    },
+    endHistoryGroup(group?: symbol) {
+      if (!group || activeGroupState?.group === group) {
+        clearActiveGroup()
+      }
     }
   }
 }

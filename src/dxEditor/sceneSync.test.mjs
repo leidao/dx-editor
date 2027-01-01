@@ -5,9 +5,10 @@ import { createServer } from 'vite'
 
 let server
 let EditorView
-let Img, Line, Rect, Vector2
+let Img, Line, Rect, Text, Vector2
 let emptyProject
-let moveLayerAfterTargetCommand
+let insertRecordsCommand, moveLayerAfterTargetCommand
+let ToolDrawText, ToolOperationGraph, PointerEvent
 
 const SAFE_SVG =
   'data:image/svg+xml,' +
@@ -80,17 +81,33 @@ before(async () => {
   globalThis.document = {
     documentElement: { dataset: {}, style: { setProperty() {} } },
     fonts: { ready: Promise.resolve(), addEventListener() {}, removeEventListener() {} },
-    createElement: () => ({
-      width: 1280,
-      height: 800,
-      clientWidth: 1280,
-      clientHeight: 800,
-      style: {},
-      classList: new Set(),
-      remove() {},
-      addEventListener() {},
-      removeEventListener() {},
-      getContext: () => ({
+    createElement: () => {
+      let textVal = ''
+      return {
+        width: 1280,
+        height: 800,
+        clientWidth: 1280,
+        clientHeight: 800,
+        style: {},
+        classList: new Set(),
+        setAttribute() {},
+        focus() {},
+        get textContent() {
+          return textVal
+        },
+        set textContent(v) {
+          textVal = String(v ?? '')
+        },
+        get innerText() {
+          return textVal
+        },
+        set innerText(v) {
+          textVal = String(v ?? '')
+        },
+        remove() {},
+        addEventListener() {},
+        removeEventListener() {},
+        getContext: () => ({
         save() {},
         restore() {},
         scale() {},
@@ -118,13 +135,15 @@ before(async () => {
         setLineDash() {},
         measureText: text => ({ width: String(text).length * 8 })
       })
-    })
+      }
+    }
   }
   globalThis.window = {
     devicePixelRatio: 1,
     innerWidth: 1280,
     innerHeight: 800,
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    getSelection: () => ({ selectAllChildren() {} }),
     addEventListener() {},
     removeEventListener() {},
     confirm: () => true
@@ -152,11 +171,14 @@ before(async () => {
   })
 
   ;({ EditorView } = await server.ssrLoadModule('/src/dxEditor/index.ts'))
-  ;({ Img, Line, Rect, Vector2 } = await server.ssrLoadModule('/src/dxCanvas/index.ts'))
+  ;({ Img, Line, Rect, Text, Vector2 } = await server.ssrLoadModule('/src/dxCanvas/index.ts'))
   ;({ emptyProject } = await server.ssrLoadModule('/src/monitor/model.ts'))
-  ;({ moveLayerAfterTargetCommand } = await server.ssrLoadModule(
+  ;({ insertRecordsCommand, moveLayerAfterTargetCommand } = await server.ssrLoadModule(
     '/src/dxEditor/commands/editorCommands.ts'
   ))
+  ;({ default: ToolDrawText } = await server.ssrLoadModule('/src/dxEditor/tools/drawText.ts'))
+  ;({ default: ToolOperationGraph } = await server.ssrLoadModule('/src/dxEditor/tools/operationGraph.ts'))
+  ;({ PointerEvent } = await server.ssrLoadModule('/src/dxEditor/event/index.ts'))
 })
 
 after(async () => {
@@ -327,6 +349,100 @@ test('单一真源拖拽停靠点与瞬态路由边界：30 帧拖拽折叠为 1
     assert.equal(Object.keys(editor.history.queue).length, 1)
     assert.deepEqual(editor.getLiveNode('dev-1').position.toArray(), [160, 130])
     assert.deepEqual(liveFollow.getPoints()[0], [200, 150])
+  } finally {
+    editor.destroy()
+  }
+})
+
+test('红队 R1 防回归：160 帧长拖拽保留前置历史、文字内联编辑在途新建/切页零报错单步撤销、校验失败清理暂存节点', () => {
+  const errors = []
+  const container = makeMockContainer()
+  const editor = new EditorView({
+    container,
+    reportError: msg => errors.push(msg),
+    requestDiscard: async () => true
+  })
+  try {
+    editor.tool.register(new ToolOperationGraph(editor))
+    const drawTextTool = new ToolDrawText(editor)
+    editor.tool.register(drawTextTool)
+
+    // 1. Blocking-1（10 步 + 160 帧 -> 11 步；50 步 + 160 帧 -> 50 步保留最近 49 步 + 本次 1 步）
+    editor.importJson({
+      schemaVersion: 2,
+      project: emptyProject('长拖拽防挤占测试'),
+      children: [{ tag: 'Rect', uuid: 'r-drag', name: '滑块', position: [0, 0], width: 40, height: 40 }]
+    })
+    for (let i = 1; i <= 10; i++) {
+      editor.transact('移动', tx => tx.update('r-drag', { position: [i * 5, 0] }))
+    }
+    const stop10 = editor.beginStop()
+    for (let f = 1; f <= 160; f++) {
+      editor.transact('移动', tx => tx.update('r-drag', { position: [50 + f, f] }), { interactive: true })
+    }
+    editor.squashStop(stop10, '移动', ['r-drag'])
+    assert.equal(Object.keys(editor.history.queue).length, 11)
+    for (let u = 0; u < 11; u++) editor.history.undo()
+    assert.deepEqual(editor.getLiveNode('r-drag').position.toArray(), [0, 0])
+
+    editor.importJson({
+      schemaVersion: 2,
+      project: emptyProject('满栈长拖拽防挤占测试'),
+      children: [{ tag: 'Rect', uuid: 'r-drag50', name: '滑块50', position: [0, 0], width: 40, height: 40 }]
+    })
+    for (let i = 1; i <= 50; i++) {
+      editor.transact('移动', tx => tx.update('r-drag50', { position: [i * 2, 0] }))
+    }
+    const stop50 = editor.beginStop()
+    for (let f = 1; f <= 160; f++) {
+      editor.transact('移动', tx => tx.update('r-drag50', { position: [100 + f, f] }), { interactive: true })
+    }
+    editor.squashStop(stop50, '移动', ['r-drag50'])
+    assert.equal(Object.keys(editor.history.queue).length, 50)
+    assert.equal(editor.docStore.historyDepth, 50)
+
+    // 2. Major-1：stagePreparedNode 后若事务校验失败，暂存表必须立即归零且不污染场景树
+    const badPrepared = new Rect({ uuid: 'staged-bad', name: '越界块', position: [10, 10], width: 30, height: 30 })
+    editor.stagePreparedNode(badPrepared)
+    assert.equal(editor.getStagedPreparedCount(), 1)
+    const failedCommit = insertRecordsCommand(editor, [
+      { tag: 'Rect', uuid: 'staged-bad', name: '越界块', position: [Number.NaN, 10], width: 30, height: 30 }
+    ])
+    assert.equal(failedCommit, null)
+    assert.equal(editor.getStagedPreparedCount(), 0)
+    assert.equal(editor.getLiveNode('staged-bad'), undefined)
+    badPrepared.destroy()
+    errors.length = 0
+
+    // 3. Blocking-2：新建文字处于内联输入态时直接新建页面 -> 0 报错、成功切到新页、切回原页文字完整且仅占 1 步撤销
+    editor.importJson({
+      schemaVersion: 2,
+      project: emptyProject('内联文字切页结算测试'),
+      children: []
+    })
+    const mainPageId = editor.getActivePageId()
+    editor.tool.setActiveTool('drawText')
+    drawTextTool.onTap(new PointerEvent('tap', { clientX: 200, clientY: 180 }))
+    assert.equal(editor.selector.editing, true)
+    const editBox = container.childNodes.at(-1)
+    editBox.innerText = '主变进线柜'
+
+    const page2 = editor.addPage('二号画面')
+    assert.deepEqual(errors, [])
+    assert.equal(editor.getActivePageId(), page2.id)
+    assert.equal(editor.selector.editing, false)
+    assert.equal(editor.tree.children.length, 0)
+
+    // 切回原页核验文字内容完整且仅占 1 条历史记录
+    editor.switchPage(mainPageId)
+    assert.equal(editor.tree.children.length, 1)
+    assert.ok(editor.tree.children[0] instanceof Text)
+    assert.equal(editor.tree.children[0].getText(), '主变进线柜')
+    assert.equal(editor.docStore.historyDepth, 1)
+    assert.equal(Object.keys(editor.history.queue).length, 1)
+    editor.history.undo()
+    assert.equal(editor.tree.children.length, 0)
+    assert.equal(editor.docStore.canUndo, false)
   } finally {
     editor.destroy()
   }

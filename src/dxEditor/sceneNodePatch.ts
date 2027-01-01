@@ -1,8 +1,14 @@
 import { clonePlainValue } from '#core/doc/valueUtils'
-import { Box, Ellipse, Group, Img, Line, Rect, Text, type IObject, type Object2D } from '@/dxCanvas'
+import { Box, Creator, Ellipse, Group, Img, Line, Rect, Text, type IObject, type Object2D } from '@/dxCanvas'
 
 export interface PatchNodeOptions {
   readonly editingTextUuid?: string
+}
+
+/** 按纯数据记录创建隔离引用的 dxCanvas Object2D 实例 */
+export function instantiateNode(record: IObject): Object2D {
+  const ctor = Creator.get(record.tag) as unknown as { one(data: IObject): Object2D }
+  return ctor.one(clonePlainValue(record))
 }
 
 /**

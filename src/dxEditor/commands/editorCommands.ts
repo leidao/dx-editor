@@ -23,6 +23,8 @@ export interface CommandCapableEditor {
   rollbackStop(stop: StopId): Commit | null
   getLiveNode(uuid: string): Object2D | undefined
   stagePreparedNode?(node: Object2D): void
+  clearStagedPreparedNodes?(): void
+  endHistoryGroup?(group?: symbol): void
 }
 
 export function gestureTargetKeyOf(targets?: Object2D | readonly Object2D[] | null): string {
@@ -43,29 +45,24 @@ export function canonicalizeDraftObjects(nodes: readonly Object2D[]): IObject[] 
 export function insertRecordsCommand(
   editor: CommandCapableEditor,
   records: readonly IObject[],
-  options?: {
-    label?: string
-    parentUuid?: string | null
-    index?: number
-    interactive?: boolean
-  }
+  options?: { label?: string; parentUuid?: string | null; index?: number; interactive?: boolean }
 ): Commit | null {
   if (records.length === 0) return null
   const focusUuids = records.map(r => String(r.uuid ?? '')).filter(Boolean)
-  const label = options?.label ?? '添加'
-  return editor.transact(
-    label,
-    tx => {
-      let idx = options?.index
-      for (const rec of records) {
-        tx.insert(rec, {
-          parentUuid: options?.parentUuid ?? null,
-          ...(idx !== undefined ? { index: idx++ } : {})
-        })
-      }
-    },
-    { interactive: options?.interactive, focusUuids }
-  )
+  try {
+    return editor.transact(
+      options?.label ?? '添加',
+      tx => {
+        let idx = options?.index
+        for (const rec of records) {
+          tx.insert(rec, { parentUuid: options?.parentUuid ?? null, ...(idx !== undefined ? { index: idx++ } : {}) })
+        }
+      },
+      { interactive: options?.interactive, focusUuids }
+    )
+  } finally {
+    editor.clearStagedPreparedNodes?.()
+  }
 }
 
 /** 单节点或多节点属性更新命令（支持连续滑块/调色器 historyGroup 自动折叠） */

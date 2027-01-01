@@ -339,6 +339,7 @@ export default class DocumentSession {
   }
 
   private restoreDocument(document: unknown, previous: string, source?: { draft: string } | LocalEntry): boolean {
+    this.editor.settlePendingInteraction?.(false)
     const history = this.editor.history
     const savedRev = this.editor.projectRevision ?? 0
     const savedSlot = history?.exportSlot?.(savedRev)

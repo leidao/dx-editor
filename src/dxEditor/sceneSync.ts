@@ -1,8 +1,7 @@
 import { getActivePageIdOf, resolveDrawingPages } from '#core/doc/indexBuilder'
 import type { Commit, DocStore, ObjectInsertPatch, ObjectRemovePatch, Patch } from '#core/doc/types'
-import { clonePlainValue } from '#core/doc/valueUtils'
-import { Creator, Group, type IObject, type Object2D } from '@/dxCanvas'
-import { applyChangesToCanvasNode } from './sceneNodePatch'
+import { Group, type IObject, type Object2D } from '@/dxCanvas'
+import { applyChangesToCanvasNode, instantiateNode } from './sceneNodePatch'
 
 export interface SceneSyncHost {
   readonly tree: Group
@@ -14,11 +13,6 @@ export interface SceneSyncHost {
     cancel?: () => void
   }
   getEditingTextUuid?: () => string | undefined
-}
-
-function instantiateNode(record: IObject): Object2D {
-  const ctor = Creator.get(record.tag) as unknown as { one(data: IObject): Object2D }
-  return ctor.one(clonePlainValue(record))
 }
 
 /**
@@ -43,6 +37,12 @@ export class SceneSync {
   /** 暂存工具已预先解码好的 Object2D 实例，供紧随其后的 insert 补丁一次性领养入树，避免大图二次解码 */
   stagePreparedNode(node: Object2D): void {
     if (node.uuid) this.stagedPreparedByUuid.set(node.uuid, node)
+  }
+  clearStagedPreparedNodes(): void {
+    this.stagedPreparedByUuid.clear()
+  }
+  getStagedPreparedCount(): number {
+    return this.stagedPreparedByUuid.size
   }
   registerDetachedNode(node: Object2D): void {
     this.registerSubtree(node)
