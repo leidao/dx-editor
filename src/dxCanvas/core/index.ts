@@ -1,3 +1,7 @@
 export * from './Camera'
+export * from './LayerDpr'
+export * from './RenderDecorator'
 export * from './Scene'
 export * from './SpatialHashGrid'
+export * from './SvgRasterService'
+export * from './ThemePaletteService'

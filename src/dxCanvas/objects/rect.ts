@@ -50,7 +50,7 @@ export class Rect extends Object2D {
     this.computeBoundsBox()
   }
 
-  drawShape(ctx: CanvasRenderingContext2D) {
+  drawGeometry(ctx: CanvasRenderingContext2D) {
     const width = this._width
     const height = this._height
     const _style = this.applyStyle(ctx)
@@ -61,7 +61,7 @@ export class Rect extends Object2D {
       }
     }
     if (width && height && this.userData.table) {
-      drawTable(ctx, this.userData.table, width, height, !!_style.strokeStyle)
+      drawTable(ctx, this.userData.table, width, height, !!_style.strokeStyle, this.getScene()?.themePalette)
     }
   }
 

@@ -193,7 +193,7 @@ export class Line extends Object2D {
     for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1])
   }
 
-  drawShape(ctx: CanvasRenderingContext2D) {
+  drawGeometry(ctx: CanvasRenderingContext2D) {
     if (this._points.length === 0) return
     const _style = this.applyStyle(ctx)
     this.tracePath(ctx)

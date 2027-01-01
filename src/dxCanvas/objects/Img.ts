@@ -63,7 +63,7 @@ export class Img extends Object2D {
     this.setOption(attr)
     this.image.onload = event => {
       const scene = this.getScene()
-      if (scene) scene.render()
+      if (scene) (scene.scheduleRender ?? scene.render)()
       this.dispatchEvent(ImgEvent.LOAD, new ImgEvent('load', event))
     }
   }
@@ -211,14 +211,40 @@ export class Img extends Object2D {
     return this.contentWorldMatrix
   }
 
-  drawShape(ctx: CanvasRenderingContext2D) {
+  /** 直接绘制原始图像（不应用节点样式或离屏光栅服务，专供离屏 alpha 遮罩 source-in 着色使用） */
+  drawRaw(ctx: CanvasRenderingContext2D) {
     const { image, _offset: offset, _size: size, _view: view } = this
     if (!this.loaded) return
-    this.applyStyle(ctx)
     if (view) {
       ctx.drawImage(image, view.x, view.y, view.width, view.height, offset.x, offset.y, size.x, size.y)
     } else {
       ctx.drawImage(image, offset.x, offset.y, size.x, size.y)
+    }
+  }
+
+  drawGeometry(ctx: CanvasRenderingContext2D) {
+    const { image, _offset: offset, _size: size, _view: view } = this
+    if (!this.loaded) return
+    this.applyStyle(ctx)
+    const scene = this.getScene()
+    const raster = scene?.svgRasterService
+    const palette = scene?.themePalette
+    if (view) {
+      const src = raster ? raster.resolveThemedVectorSource(image, palette) : image
+      ctx.drawImage(src, view.x, view.y, view.width, view.height, offset.x, offset.y, size.x, size.y)
+    } else if (raster?.active) {
+      const src = raster.resolveDrawSource(
+        image,
+        size.x,
+        size.y,
+        Number(scene!.dpr) || 1,
+        Number(scene!.camera?.zoom) || 1,
+        palette
+      )
+      ctx.drawImage(src, offset.x, offset.y, size.x, size.y)
+    } else {
+      const src = raster && palette?.enabled ? raster.resolveThemedVectorSource(image, palette) : image
+      ctx.drawImage(src, offset.x, offset.y, size.x, size.y)
     }
   }
 

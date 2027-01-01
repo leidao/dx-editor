@@ -259,7 +259,7 @@ export class Text extends Object2D {
     return new Vector2(finalW, finalH)
   }
 
-  drawShape(ctx: CanvasRenderingContext2D) {
+  drawGeometry(ctx: CanvasRenderingContext2D) {
     const text = this._text
     const { x, y } = this._offset
     const maxWidth = this._maxWidth

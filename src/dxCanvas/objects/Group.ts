@@ -163,7 +163,7 @@ class Group extends Object2D {
     }
   }
 
-  drawShape(ctx: CanvasRenderingContext2D) {
+  drawGeometry(ctx: CanvasRenderingContext2D) {
     this.applyStyle(ctx)
     for (const obj of this.children) {
       obj.draw(ctx)

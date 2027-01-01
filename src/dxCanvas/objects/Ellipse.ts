@@ -95,7 +95,7 @@ export class Ellipse extends Object2D {
     }
   }
 
-  drawShape(ctx: CanvasRenderingContext2D) {
+  drawGeometry(ctx: CanvasRenderingContext2D) {
     const width = this._width
     const height = this._height
     const startAngle = this._startAngle

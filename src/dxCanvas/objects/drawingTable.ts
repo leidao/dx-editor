@@ -1,3 +1,5 @@
+import type { ThemePaletteService } from '../core/ThemePaletteService'
+
 export const TABLE_LIMITS = { rows: 50, columns: 12, text: 256, minFont: 8, maxFont: 72 }
 export type DrawingTable = {
   cells: string[][]
@@ -67,7 +69,8 @@ export function drawTable(
   table: DrawingTable,
   width: number,
   height: number,
-  grid: boolean
+  grid: boolean,
+  palette?: ThemePaletteService
 ) {
   const { cells, header, color, fontSize } = table
   const rows = cells.length
@@ -79,7 +82,8 @@ export function drawTable(
   ctx.rect(0, 0, width, height)
   ctx.clip()
   if (header) {
-    ctx.fillStyle = 'rgba(67, 133, 216, 0.12)'
+    const headerBg = 'rgba(67, 133, 216, 0.12)'
+    ctx.fillStyle = palette?.enabled ? palette.resolve(headerBg, 'surface') : headerBg
     ctx.fillRect(0, 0, width, h)
   }
   if (grid) {
@@ -94,7 +98,7 @@ export function drawTable(
     }
     ctx.stroke()
   }
-  ctx.fillStyle = color
+  ctx.fillStyle = palette?.enabled ? palette.resolve(color, 'text') : color
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'center'
   const size = Math.min(fontSize, Math.abs(h) * 0.72)

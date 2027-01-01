@@ -88,7 +88,7 @@ export class Box extends Group {
     return Math.max(0, Math.min(this._cornerRadius, frame.width / 2, frame.height / 2))
   }
 
-  override drawShape(ctx: CanvasRenderingContext2D) {
+  override drawGeometry(ctx: CanvasRenderingContext2D) {
     const frame = this.localBounds
     const { minX: x, minY: y, width, height } = frame
     if (!Number.isFinite(width) || !Number.isFinite(height)) return

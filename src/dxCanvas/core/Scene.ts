@@ -6,13 +6,19 @@ import type { Object2D } from '../objects/Object2D'
 import { invalidateTextMeasureCache } from '../objects/Text'
 import { getDprScale } from '../utils'
 import { Camera } from './Camera'
+import { computeLayerDpr, DEFAULT_MAX_LAYER_PIXELS } from './LayerDpr'
+import { RenderDecoratorPipeline, type SceneRenderDecorator } from './RenderDecorator'
 import { SpatialHashGrid } from './SpatialHashGrid'
+import { SvgRasterService } from './SvgRasterService'
+import { ThemePaletteService } from './ThemePaletteService'
 
-type SceneType = {
+export type SceneType = {
   container: HTMLDivElement
   camera?: Camera
   autoCenter?: boolean
   maxDpr?: number | (() => number)
+  maxPixels?: number | (() => number)
+  beforeRender?: () => void
 }
 
 const VIEWPORT_CULL_MARGIN_PX = 64
@@ -25,7 +31,12 @@ class Scene extends Group {
   private observer?: ResizeObserver
   private onFontsReady?: () => void
   readonly _spatialGrid = new SpatialHashGrid<Object2D>(this)
+  readonly themePalette = new ThemePaletteService()
+  readonly svgRasterService: SvgRasterService
+  readonly _decorators = new RenderDecoratorPipeline()
   maxDpr?: number | (() => number)
+  maxPixels: number | (() => number) = DEFAULT_MAX_LAYER_PIXELS
+  beforeRender?: () => void
   /** 视口外剔除安全包围盒（含 64px 屏幕边距，不影响对外暴露的精确视口 bounds） */
   readonly cullBounds = new Bounds()
   /** canvas 元素 */
@@ -42,10 +53,12 @@ class Scene extends Group {
   override name = '场景'
   dpr = getDprScale()
 
+  get themeVersion(): number { return this.themePalette.version }
+
   constructor(attr: SceneType) {
     super()
+    this.svgRasterService = new SvgRasterService(() => this.scheduleRender())
     this.setOption(attr)
-    this.dpr = this.resolveEffectiveDpr()
     this._canvas.style.position = 'absolute'
     this._canvas.style.left = '0px'
     this._canvas.style.top = '0px'
@@ -54,35 +67,28 @@ class Scene extends Group {
     this.container.appendChild(this._canvas)
     const width = this.container.clientWidth
     const height = this.container.clientHeight
-
+    this.dpr = this.resolveEffectiveDpr(width, height)
     this.setViewPort(width, height)
     this.listen()
   }
 
-  override get isEnableCamera() {
-    return true
-  }
+  override get isEnableCamera() { return true }
+  override get isHitBounds() { return true }
 
-  override get isHitBounds() {
-    return true
-  }
+  addDecorator(decorator: SceneRenderDecorator): () => void { return this._decorators.add(decorator, this) }
+  removeDecorator(decorator: SceneRenderDecorator): boolean { return this._decorators.remove(decorator, this) }
+  getDecorators(): readonly SceneRenderDecorator[] { return this._decorators.list }
 
-  _notifySpatialNodeDirty(node: unknown): void {
-    this._spatialGrid?.markNodeDirty(node as Object2D)
-  }
+  _notifySpatialNodeDirty(node: unknown): void { this._spatialGrid?.markNodeDirty(node as Object2D) }
+  _markSpatialStructureDirty(): void { this._spatialGrid?.markStructureDirty() }
 
-  _markSpatialStructureDirty(): void {
-    this._spatialGrid?.markStructureDirty()
-  }
-
-  private resolveEffectiveDpr(): number {
-    const raw = getDprScale()
-    const cap = typeof this.maxDpr === 'function' ? this.maxDpr() : this.maxDpr
-    return typeof cap === 'number' && Number.isFinite(cap) && cap > 0 ? Math.min(raw, cap) : raw
+  private resolveEffectiveDpr(width = this.container?.clientWidth ?? 0, height = this.container?.clientHeight ?? 0): number {
+    return computeLayerDpr(width, height, getDprScale(), { maxDpr: this.maxDpr, maxPixels: this.maxPixels })
   }
 
   setViewPort(width = 300, height = 150) {
     this.pendingSize = undefined
+    if (width > 0 && height > 0) this.dpr = this.resolveEffectiveDpr(width, height)
     this._canvas.style.width = width + 'px'
     this._canvas.style.height = height + 'px'
     const pixels = this.bitmapSize(width, height)
@@ -107,12 +113,19 @@ class Scene extends Group {
     }
   }
 
-  render = () => {
+  /** 纯视觉排帧（不触发 beforeRender 预处理，供镜头纯平移/缩放及异步纹理就绪复用） */
+  scheduleRender = () => {
     if (this.disposed || this.frame != null) return
     this.frame = requestAnimationFrame(() => {
       this.frame = null
       this.drawFrame()
     })
+  }
+
+  render = () => {
+    if (this.disposed) return
+    this.beforeRender?.()
+    this.scheduleRender()
   }
 
   /** 取消尚未触发的排队渲染并在当前帧立即同步重绘 */
@@ -130,6 +143,10 @@ class Scene extends Group {
     if (this.pendingSize) this.setViewPort(this.pendingSize.width, this.pendingSize.height)
     const { ctx, children, autoClear, camera } = this
     const { width, height } = this.viewPort
+    if (this.svgRasterService?.active) {
+      this.svgRasterService.notifyFrameStart(this.dpr, camera.zoom, camera.position.x, camera.position.y)
+    }
+    this._decorators?.runBeforeFrame(this, ctx)
     this._spatialGrid?.syncPaintOrder()
     this.computeBoundsBox()
     ctx.save()
@@ -141,6 +158,7 @@ class Scene extends Group {
       obj.draw(ctx)
       ctx.restore()
     }
+    this._decorators?.runAfterFrame(this, ctx)
     ctx.restore()
   }
 
@@ -247,12 +265,12 @@ class Scene extends Group {
     const width = this.container.clientWidth
     const height = this.container.clientHeight
     if (!width || !height) return
-    const dpr = this.resolveEffectiveDpr()
+    const dpr = this.resolveEffectiveDpr(width, height)
     const { viewportWidth, viewportHeight } = this.viewPort
     if (width === viewportWidth && height === viewportHeight && dpr === this.dpr) return
     this.dpr = dpr
     this.pendingSize = { width, height }
-    this.render()
+    this.scheduleRender()
   }
 
   watchFonts(afterLayout: () => void) {
@@ -290,6 +308,8 @@ class Scene extends Group {
     this.observer?.disconnect()
     if (this.frame != null) cancelAnimationFrame(this.frame)
     window.removeEventListener('resize', this.resize)
+    this._decorators?.clear(this)
+    this.svgRasterService?.dispose()
     for (const obj of [...this.children]) obj.destroy()
     this.children = []
     this._spatialGrid?.clear()

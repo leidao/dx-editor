@@ -1,3 +1,5 @@
+import { runDetachedNodePainter } from '../core/RenderDecorator'
+import { applyThemedStyle } from '../core/ThemePaletteService'
 import { EventDispatcher } from '../event/EventDispatcher'
 import { Bounds } from '../math/Bounds'
 import { generateUUID } from '../math/MathUtils'
@@ -5,10 +7,7 @@ import { Matrix3 } from '../math/Matrix3'
 import { Vector2 } from '../math/Vector2'
 import { BasicStyle, type BasicStyleType } from '../style'
 import { computeVisualOverflowPad, crtPath } from './ObjectUtils'
-import {
-  cloneJsonObject, DIRTY_ALL, DIRTY_BOUNDS, DIRTY_CHILD_BOUNDS,
-  DIRTY_LOCAL_MATRIX, DIRTY_WORLD_MATRIX, isUnsafeOptionKey, type IObject, type IParentNode, type Object2DType
-} from './types'
+import { cloneJsonObject, DIRTY_ALL, DIRTY_BOUNDS, DIRTY_CHILD_BOUNDS, DIRTY_LOCAL_MATRIX, DIRTY_WORLD_MATRIX, isUnsafeOptionKey, type IObject, type IParentNode, type Object2DType } from './types'
 import type { Scene } from '../core/Scene'
 import type { Group } from './Group'
 
@@ -57,16 +56,10 @@ abstract class Object2D extends EventDispatcher {
 
   constructor() {
     super()
-    this._position.bindChange(this._onTransformChange)
-    this._scale.bindChange(this._onTransformChange)
-    this._bindStyle()
+    this._position.bindChange(this._onTransformChange); this._scale.bindChange(this._onTransformChange); this._bindStyle()
   }
-
   protected _bindStyle(): void {
-    if (this._boundStyleRef !== this._style && this._style) {
-      this._style.bindChange(this._onStyleGeometryChange)
-      this._boundStyleRef = this._style
-    }
+    if (this._boundStyleRef !== this._style && this._style) { this._style.bindChange(this._onStyleGeometryChange); this._boundStyleRef = this._style }
   }
   protected onStyleGeometryChanged(): void { this.markBoundsDirty() }
   public get tag() { return 'Object2D' }
@@ -78,19 +71,12 @@ abstract class Object2D extends EventDispatcher {
   get position(): Vector2 { return this._position }
   set position(v: Vector2) {
     if (this._position === v) return
-    this._position.unbindChange(this._onTransformChange)
-    this._position = v
-    v?.bindChange?.(this._onTransformChange)
-    this.markTransformDirty()
+    this._position.unbindChange(this._onTransformChange); this._position = v; v?.bindChange?.(this._onTransformChange); this.markTransformDirty()
   }
-
   get scale(): Vector2 { return this._scale }
   set scale(v: Vector2) {
     if (this._scale === v) return
-    this._scale.unbindChange(this._onTransformChange)
-    this._scale = v
-    v?.bindChange?.(this._onTransformChange)
-    this.markTransformDirty()
+    this._scale.unbindChange(this._onTransformChange); this._scale = v; v?.bindChange?.(this._onTransformChange); this.markTransformDirty()
   }
 
   get rotate(): number { return this._rotate }
@@ -225,7 +211,8 @@ abstract class Object2D extends EventDispatcher {
     _style.syncFrom(style)
     const override = state === 'hoverEnter' ? hoverStyle : state === 'select' ? selectStyle : undefined
     const paint = override && Object.keys(override).length ? Object.assign(Object.create(_style), override) : _style
-    paint.apply(ctx)
+    const palette = this.getScene()?.themePalette
+    if (palette?.enabled) applyThemedStyle(this, paint, ctx, palette); else paint.apply(ctx)
     return paint
   }
 
@@ -256,18 +243,23 @@ abstract class Object2D extends EventDispatcher {
         if (b.max.x + pad < cull.min.x || b.min.x - pad > cull.max.x || b.max.y + pad < cull.min.y || b.min.y - pad > cull.max.y) return
       }
     }
-    ctx.save(); this.transform(ctx); this.drawShape(ctx); ctx.restore()
+    const sc = this.getScene()
+    ctx.save(); this.transform(ctx)
+    if (sc?._decorators?.hasNodeHooks) sc._decorators.drawNode(this, sc, ctx); else this.drawShape(ctx)
+    ctx.restore()
   }
 
   crtPath(ctx: CanvasRenderingContext2D, _matrix = this.pvmMatrix) {
-    const { min: { x: x0, y: y0 }, max: { x: x1, y: y1 } } = this.bounds
-    crtPath(ctx, [x0, y0, x1, y0, x1, y1, x0, y1])
+    const { min: { x: x0, y: y0 }, max: { x: x1, y: y1 } } = this.bounds; crtPath(ctx, [x0, y0, x1, y0, x1, y1, x0, y1])
   }
   isPointInBounds({ x, y }: Vector2) {
-    const { min: { x: minX, y: minY }, max: { x: maxX, y: maxY } } = this.bounds
-    return x >= minX && x <= maxX && y >= minY && y <= maxY
+    const { min: { x: minX, y: minY }, max: { x: maxX, y: maxY } } = this.bounds; return x >= minX && x <= maxX && y >= minY && y <= maxY
   }
-  abstract drawShape(ctx: CanvasRenderingContext2D): void
+  drawShape(ctx: CanvasRenderingContext2D): void {
+    if (!this.getScene() && runDetachedNodePainter(this, ctx, () => this.drawGeometry(ctx))) return
+    this.drawGeometry(ctx)
+  }
+  drawGeometry(_ctx: CanvasRenderingContext2D): void {}
   getLocalContentBounds(out: Bounds = new Bounds()): Bounds { out.clear(); return out }
 
   expandTransformedContentBounds(target: Bounds, matrix: Matrix3): void {
