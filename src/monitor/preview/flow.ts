@@ -1,4 +1,4 @@
-import type { Line } from '@/dxCanvas'
+import type { Line, ThemePaletteService } from '@/dxCanvas'
 import type { Binding } from '../model'
 
 type Mark = (x: number, y: number, dx: number, dy: number) => void
@@ -37,10 +37,18 @@ export function eachMarker(line: Line, seconds: number, direction: number, draw:
   })
 }
 
-export function paintFlow(ctx: CanvasRenderingContext2D, line: Line, rule: Binding, seconds: number, direction: number) {
+export function paintFlow(
+  ctx: CanvasRenderingContext2D,
+  line: Line,
+  rule: Binding,
+  seconds: number,
+  direction: number,
+  palette?: ThemePaletteService
+) {
   const width = line.style.lineWidth || 2
   const time = seconds * rule.speed
-  ctx.strokeStyle = rule.activeColor
+  const flowColor = palette?.enabled ? palette.resolve(rule.activeColor, 'stroke') : rule.activeColor
+  ctx.strokeStyle = flowColor
   if (!rule.variant) {
     ctx.lineWidth = Math.max(1.2, width * 0.55)
     ctx.setLineDash([5, 13])
@@ -53,7 +61,7 @@ export function paintFlow(ctx: CanvasRenderingContext2D, line: Line, rule: Bindi
   ctx.setLineDash([])
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
-  ctx.fillStyle = rule.activeColor
+  ctx.fillStyle = flowColor
   ctx.lineWidth = Math.min(4, Math.max(2.2, width * 0.64))
   const size = Math.min(8, Math.max(4.5, width * 1.25))
   const arrows = rule.variant === 'arrows'

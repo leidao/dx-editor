@@ -15,7 +15,19 @@ import { getClosestTimesVal } from './utils'
 import { createSymbol } from './symbol'
 import { instantiateCustomSymbol, type CustomSymbolDef } from './customSymbol/schema'
 import { designChildren, hasRoom, pendingShape, snapshotChildren } from './design'
-import { OrbitEvent, OrbitControler, Camera, Scene, IObject, Group, Text, Object2D, Vector2, type FitPadding } from '@/dxCanvas'
+import {
+  Camera,
+  DEFAULT_MAX_LAYER_PIXELS,
+  Group,
+  IObject,
+  Object2D,
+  OrbitControler,
+  OrbitEvent,
+  Scene,
+  Text,
+  Vector2,
+  type FitPadding
+} from '@/dxCanvas'
 import { Ruler, Grid, Guideline } from './objects'
 import { getEditingTextUuid, isVisibleInTree, visibleBounds } from './visibility'
 import { EventDispatcher, IPointerEvent } from '@/dxCanvas/event'
@@ -285,20 +297,25 @@ export class EditorView extends EventDispatcher {
     this.ground = new Scene({
       container: this.domElement,
       camera: this.camera,
+      maxPixels: DEFAULT_MAX_LAYER_PIXELS,
       maxDpr: () => (isMobileCoarseViewport() ? 1.5 : Infinity)
     })
-    this.tree = new Scene({ container: this.domElement, camera: this.camera })
+    // 统一通过 Scene.beforeRender 正门挂接内容编辑路径的跨线跳弧同步；
+    // 镜头纯平移/缩放走 renderLayers() -> renderTreeRaw (scheduleRender)，避免冗余重算与实例方法覆写。
+    this.tree = new Scene({
+      container: this.domElement,
+      camera: this.camera,
+      maxPixels: DEFAULT_MAX_LAYER_PIXELS,
+      beforeRender: () => {
+        this.syncWireVisuals()
+      }
+    })
+    this.renderTreeRaw = this.tree.scheduleRender
     this.detachTreeTheme = installSceneThemeAdapter(this.tree, () => resolveCanvasThemeProfile(this.project?.background))
-    // 统一收口所有直接调用 tree.render() 的内容编辑路径，自动同步跨线跳弧；
-    // 镜头平移/缩放走 renderLayers() -> renderTreeRaw()，避免冗余重算。
-    const rawTreeRender = this.tree.render
-    this.renderTreeRaw = rawTreeRender
-    this.tree.render = () => {
-      this.renderTree()
-    }
     this.sky = new Scene({
       container: this.domElement,
       camera: this.camera,
+      maxPixels: DEFAULT_MAX_LAYER_PIXELS,
       maxDpr: () => (isMobileCoarseViewport() ? 2.0 : Infinity)
     })
     // 控制器相关
@@ -387,7 +404,6 @@ export class EditorView extends EventDispatcher {
   }
 
   private hasActiveSkyOverlay(): boolean {
-    if (this.ruler?.visible) return true
     if (this.guideline?.visible) return true
     if ((this.selector?.list.length ?? 0) > 0 || Boolean(this.selector?.hoverTarget)) return true
     if (this.tool?.activeTool?.pending) return true
@@ -409,6 +425,9 @@ export class EditorView extends EventDispatcher {
   private renderLayers(skipIdleSky = false) {
     this.ground.render()
     this.renderTreeVisualOnly()
+    if (!skipIdleSky) {
+      this.ruler?.scheduleRender?.()
+    }
     if (!skipIdleSky || this.hasActiveSkyOverlay()) {
       this.sky.render()
     }

@@ -1,5 +1,22 @@
-import { Bounds, boundsInParent, Box, Group, Img, Line, Matrix3, Object2D, Rect, type StandStyleType, Text, Vector2 } from '@/dxCanvas'
-import { getContextColorMapper } from '@/dxEditor/canvasThemeAdapter'
+import {
+  bindDetachedNodePainter,
+  Bounds,
+  boundsInParent,
+  Box,
+  Group,
+  Img,
+  Line,
+  Matrix3,
+  Object2D,
+  Rect,
+  type SceneRenderDecorator,
+  type StandStyleType,
+  Text,
+  type ThemeColorRole,
+  type ThemePaletteService,
+  unbindDetachedNodePainter,
+  Vector2
+} from '@/dxCanvas'
 import { syncWireConnections } from '@/dxEditor/wireConnections'
 import { syncWireJumpArcs, type ParallelLaneOptions } from '@/dxEditor/wireTopology'
 import { alignMovingEnds, attachMovingEnds, type MovingEnd } from './wires'
@@ -13,6 +30,22 @@ import { fitReadout, readingLabel, readoutWidth } from './readout'
 const unavailable = '#617895'
 type Evaluated = { rule: Binding, point: Point, sample?: Sample, active: boolean, quality: Quality }
 type Effects = Partial<Record<Binding['effect'], Evaluated>>
+
+export const TOPOLOGY_DECORATOR_PRIORITY = -20
+export const PRESENTATION_DECORATOR_PRIORITY = 0
+export const TREND_FRAME_DECORATOR_PRIORITY = 20
+
+export interface TopologyNodeOverride {
+  color: string
+  alpha: number
+}
+
+const presentationNodes = new WeakSet<Object2D>()
+let activeTopologyPaintOverride: TopologyNodeOverride | null = null
+
+function mapRole(color: string, role: ThemeColorRole, palette?: ThemePaletteService): string {
+  return palette?.enabled ? palette.resolve(color, role) : color
+}
 
 function rotationOrigin(node: Object2D) {
   const center = new Vector2(node.bounds.x, node.bounds.y)
@@ -43,8 +76,15 @@ export function applyFrame(effects: Presentation[], seconds: number) {
   for (const root of deepChanged) root.computeBoundsBox(true)
 }
 
-function switchDisplay(ctx: CanvasRenderingContext2D, object: Img, signal: Evaluated, color: string) {
+function switchDisplay(
+  ctx: CanvasRenderingContext2D,
+  object: Img,
+  signal: Evaluated,
+  color: string,
+  palette?: ThemePaletteService
+) {
   const tie = object.userData.widget === 'tie'
+  const stroke = mapRole(color, 'stroke', palette)
   // A highlight condition such as "off" must not invert the physical position.
   const value = signal.sample?.value
   const closed = signal.quality !== 'good' ? undefined : typeof value === 'boolean' ? value : signal.active
@@ -52,7 +92,7 @@ function switchDisplay(ctx: CanvasRenderingContext2D, object: Img, signal: Evalu
   ctx.translate(object.offset.x, object.offset.y)
   ctx.scale(object.size.x / (tie ? 68 : 36), object.size.y / (tie ? 38 : 58))
   ctx.lineWidth = 2.8
-  ctx.strokeStyle = color
+  ctx.strokeStyle = stroke
   ctx.lineCap = 'round'
   ctx.beginPath()
   if (tie) {
@@ -76,7 +116,7 @@ function switchDisplay(ctx: CanvasRenderingContext2D, object: Img, signal: Evalu
   }
   ctx.stroke()
   if (closed === undefined) {
-    ctx.fillStyle = color
+    ctx.fillStyle = mapRole(color, 'text', palette)
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.font = '700 22px Arial, sans-serif'
@@ -325,21 +365,28 @@ function isoTankLevel(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated,
   ctx.restore()
 }
 
-function progress(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, now: number, tint?: string) {
+function progress(
+  ctx: CanvasRenderingContext2D,
+  node: Rect,
+  bar: Evaluated,
+  now: number,
+  tint?: string,
+  palette?: ThemePaletteService
+) {
   const { width, height } = node
   const widget = node.userData.widget
   if (bar.quality !== 'good') {
-    ctx.fillStyle = '#E2EAF3'
+    ctx.fillStyle = mapRole('#E2EAF3', 'barFill', palette)
     ctx.fillRect(0, 0, width, height)
     if (height >= 16 && width >= 60) {
-      ctx.fillStyle = unavailable
+      ctx.fillStyle = mapRole(unavailable, 'text', palette)
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.font = '600 12px Arial, sans-serif'
       ctx.fillText('— ' + QUALITY_TEXT[bar.quality], width / 2, height / 2)
     } else {
       // Use hatching on thin load bars such as the station's 6px indicators.
-      ctx.strokeStyle = unavailable
+      ctx.strokeStyle = mapRole(unavailable, 'stroke', palette)
       ctx.lineWidth = 1
       ctx.beginPath()
       for (let i = 0; i < 8; i++) {
@@ -358,22 +405,24 @@ function progress(ctx: CanvasRenderingContext2D, node: Rect, bar: Evaluated, now
     isoTankLevel(ctx, node, bar, now, tint)
     return
   }
-  ctx.fillStyle = bar.rule.inactiveColor
+  ctx.fillStyle = mapRole(bar.rule.inactiveColor, 'barFill', palette)
   ctx.fillRect(0, 0, width, height)
   const ratio = bar.active ? barRatio(bar.point, bar.sample?.value ?? null) : 0
   if (!ratio) return
-  ctx.fillStyle = tint || bar.rule.activeColor
+  ctx.fillStyle = mapRole(tint || bar.rule.activeColor, 'ink', palette)
   ctx.fillRect(bar.rule.reverse ? (1 - ratio) * width : 0, 0, width * ratio, height)
 }
 
 function trend(
   ctx: CanvasRenderingContext2D,
   lines: ReturnType<typeof seriesSegments>,
-  color: string,
+  rawColor: string,
   plotHeight: number,
   now: number,
-  liveSignal: boolean
+  liveSignal: boolean,
+  palette?: ThemePaletteService
 ) {
+  const color = mapRole(rawColor, 'stroke', palette)
   ctx.save()
   ctx.translate(6, 6)
   ctx.fillStyle = color
@@ -441,7 +490,6 @@ function trend(
 /** Installed exclusively on a reconstructed preview node. Design objects and
  *  their original style records are never used as animation state. */
 export class Presentation {
-  private readonly drawBase: (ctx: CanvasRenderingContext2D) => void
   private readonly baseVisible: boolean
   private readonly baseStyle: StandStyleType
   private readonly tintKey: 'fillStyle' | 'strokeStyle'
@@ -469,7 +517,6 @@ export class Presentation {
   private topologyAlpha = 1
 
   constructor(readonly node: Object2D, points: Map<string, Point>) {
-    this.drawBase = node.drawShape.bind(node)
     this.baseVisible = node.visible
     // The renderer merges options. Reset absent colors and alpha explicitly when a condition or focus switches off.
     this.baseStyle = { fillStyle: undefined, strokeStyle: undefined, globalAlpha: undefined, ...node.style }
@@ -486,7 +533,8 @@ export class Presentation {
       this.signals.push(signal)
     }
     if (this.effects.rotate) this.origin = rotationOrigin(node)
-    node.drawShape = ctx => this.paint(ctx)
+    presentationNodes.add(node)
+    bindDetachedNodePainter(node, (ctx, defaultPaint) => this.paint(ctx, defaultPaint))
   }
 
   /** A group's color is evaluated once, before its children. A Box paints its own
@@ -697,34 +745,42 @@ export class Presentation {
     return { kind: 'deep', target: origin.root }
   }
 
-  private image(ctx: CanvasRenderingContext2D, node: Img, color: string) {
+  private image(ctx: CanvasRenderingContext2D, node: Img, color: string, palette?: ThemePaletteService) {
     if (this.effects.color && ['tie', 'breaker'].includes(node.userData.widget)) {
-      switchDisplay(ctx, node, this.effects.color, color)
+      switchDisplay(ctx, node, this.effects.color, color, palette)
       return
     }
     if (!node.loaded) return
-    const effectiveColor = getContextColorMapper(ctx)?.(color, 'stroke') ?? color
+    const effectiveColor = mapRole(color, 'stroke', palette)
     const { size, offset } = node
     if (!this.tile || this.tile.color !== effectiveColor) {
       const bitmap = this.tile?.bitmap || document.createElement('canvas')
       bitmap.width = Math.max(1, Math.min(512, size.x * 2))
       bitmap.height = Math.max(1, Math.min(512, size.y * 2))
       const context = bitmap.getContext('2d')!
+      context.clearRect?.(0, 0, bitmap.width, bitmap.height)
       context.scale(bitmap.width / size.x, bitmap.height / size.y)
       context.translate(-offset.x, -offset.y)
-      this.drawBase(context)
+      node.drawRaw(context)
       context.globalCompositeOperation = 'source-in'
       context.fillStyle = effectiveColor
       context.fillRect(offset.x, offset.y, size.x, size.y)
       this.tile = { color: effectiveColor, bitmap }
     }
+    if (typeof node.style.globalAlpha === 'number') {
+      ctx.globalAlpha *= node.style.globalAlpha
+    }
     ctx.drawImage(this.tile.bitmap, offset.x, offset.y, size.x, size.y)
   }
 
-  private paint(ctx: CanvasRenderingContext2D) {
+  paint(ctx: CanvasRenderingContext2D, defaultPaint: () => void, palette?: ThemePaletteService) {
     const { node, effects, now } = this
     const { blink, flow, bar, value } = effects
-    const combinedAlpha = this.dimAlpha * this.topologyAlpha
+    const extTopo = activeTopologyPaintOverride
+    const isDeEnergized = Boolean(extTopo) || this.topologyDeEnergized
+    const effectiveTopoTint = extTopo?.color ?? this.topologyTint
+    const effectiveTopoAlpha = extTopo ? extTopo.alpha : this.topologyAlpha
+    const combinedAlpha = this.dimAlpha * effectiveTopoAlpha
     if (combinedAlpha < 1) {
       ctx.globalAlpha *= combinedAlpha
     }
@@ -732,38 +788,55 @@ export class Presentation {
       const wave = 0.5 + Math.cos(now * Math.PI * 2 * Math.min(1.5, blink.rule.speed)) / 2
       const breathe = blink.rule.variant === 'breathe'
       ctx.globalAlpha *= breathe ? 0.68 + 0.32 * wave : 0.4 + 0.6 * wave
-      ctx.shadowColor = blink.rule.activeColor
+      ctx.shadowColor = mapRole(blink.rule.activeColor, 'shadow', palette)
       ctx.shadowBlur = breathe ? 2 + 14 * wave : 7
     }
-    const activeImgTint = this.topologyTint ?? this.tint
-    if (node instanceof Img && activeImgTint) this.image(ctx, node, activeImgTint)
-    else if (node instanceof Rect && bar) {
-      progress(ctx, node, bar, now, this.tint)
-    } else this.drawBase(ctx)
-    if (flow?.active && !this.flowSuppressed && !this.topologyDeEnergized && node instanceof Line) {
-      paintFlow(ctx, node, flow.rule, now, this.direction)
+    const activeImgTint = effectiveTopoTint ?? this.tint
+    const isTrend = node instanceof Rect && node.userData.widget === 'trend' && !!value
+    const isBar = node instanceof Rect && !!bar
+    if (node instanceof Img && activeImgTint) {
+      this.image(ctx, node, activeImgTint, palette)
+    } else if (node instanceof Rect && bar) {
+      progress(ctx, node, bar, now, effectiveTopoTint ?? this.tint, palette)
+    } else if (extTopo && !isTrend && !isBar && node.tag !== 'Group') {
+      const prevStyle = node.style
+      const transientStyle = { ...prevStyle, [this.tintKey]: extTopo.color }
+      node.style = transientStyle
+      node._style.syncFrom(transientStyle)
+      try {
+        defaultPaint()
+      } finally {
+        node.style = prevStyle
+        node._style.syncFrom(prevStyle)
+      }
+    } else {
+      defaultPaint()
+    }
+    if (flow?.active && !this.flowSuppressed && !isDeEnergized && node instanceof Line) {
+      paintFlow(ctx, node, flow.rule, now, this.direction, palette)
     }
     if (value && node instanceof Rect && node.userData.widget === 'trend') {
       const goodQuality = value.quality === 'good'
       trend(
         ctx,
         this.lines,
-        goodQuality ? this.tint || value.rule.activeColor : unavailable,
+        goodQuality ? effectiveTopoTint || this.tint || value.rule.activeColor : unavailable,
         node.height,
         now,
-        goodQuality
+        goodQuality && !isDeEnergized,
+        palette
       )
     }
-    if (blink?.active && blink.rule.variant === 'ripple') this.ripple(ctx, blink.rule)
+    if (blink?.active && blink.rule.variant === 'ripple') this.ripple(ctx, blink.rule, palette)
   }
 
-  private ripple(ctx: CanvasRenderingContext2D, rule: Binding) {
+  private ripple(ctx: CanvasRenderingContext2D, rule: Binding, palette?: ThemePaletteService) {
     const { bounds, worldMatrix } = this.node
     if (!Number.isFinite(bounds.x) || !Number.isFinite(bounds.y) || !worldMatrix.determinant()) return
     const center = new Vector2(bounds.x, bounds.y).applyMatrix3(worldMatrix.invert())
     const phase = this.now * Math.min(1.5, rule.speed) % 1
     ctx.save()
-    ctx.strokeStyle = rule.activeColor
+    ctx.strokeStyle = mapRole(rule.activeColor, 'stroke', palette)
     ctx.lineWidth = 2.3
     ctx.setLineDash([])
     const alpha = ctx.globalAlpha
@@ -777,13 +850,220 @@ export class Presentation {
     ctx.restore()
   }
 
+  /** 还原节点全部设计期原始状态（供装饰器卸载零残留恢复调用） */
+  restoreDesignState() {
+    const { node } = this
+    node.visible = this.baseVisible
+    const cleanStyle: StandStyleType = {}
+    for (const [k, v] of Object.entries(this.baseStyle)) {
+      if (v !== undefined) (cleanStyle as Record<string, unknown>)[k] = v
+    }
+    node.style = cleanStyle
+    node._style.syncFrom(cleanStyle)
+    if (node instanceof Text) {
+      node.maxWidth = this.designMaxWidth
+      if (node.getText() !== this.text) node.setText(this.text)
+    }
+    if (this.origin) {
+      this.origin.angle = 0
+      node.position.copy(this.origin.position)
+      node.rotate = this.origin.rotate
+      node.computeBoundsBox()
+    }
+  }
+
   /** 显式释放离屏着色缓存画布，避免切图或关闭预览后残留 GPU/Canvas 内存。 */
   destroy() {
+    presentationNodes.delete(this.node)
+    unbindDetachedNodePainter(this.node)
     if (this.tile) {
       this.tile.bitmap.width = 0
       this.tile.bitmap.height = 0
       this.tile = undefined
     }
     this.lines = []
+  }
+}
+
+/** 创建测点绑定 SceneRenderDecorator（priority 默认为 0，卸载时自动恢复节点原始设计样式零残留） */
+export function createPresentationDecorator(
+  views: Iterable<Presentation>,
+  priority = PRESENTATION_DECORATOR_PRIORITY
+): SceneRenderDecorator {
+  const byNode = new Map<Object2D, Presentation>()
+  for (const v of views) byNode.set(v.node, v)
+  return {
+    id: 'monitor:presentation',
+    priority,
+    paintNode(node, scene, ctx, defaultPaint) {
+      const view = byNode.get(node)
+      if (!view) {
+        defaultPaint()
+        return
+      }
+      view.paint(ctx, defaultPaint, scene.themePalette)
+    },
+    onDetach() {
+      for (const view of byNode.values()) view.restoreDesignState()
+    }
+  }
+}
+
+export interface TopologyDeEnergizeDecoratorHandle extends SceneRenderDecorator {
+  setDeEnergizedNodes(entries: ReadonlyMap<string, TopologyNodeOverride>): void
+  clear(): void
+}
+
+/**
+ * 创建高优先级拓扑失电染色 SceneRenderDecorator（priority 默认为 -20）：
+ * - 不修改任何图元持久化 style、不覆写 node.drawShape；
+ * - 若节点同时拥有内层 Presentation 装饰器，通过栈帧瞬态上下文协同变灰停流；
+ * - 若节点为纯静态图元（Line/Rect/Ellipse/Img），在 paintNode 内非破坏性失电绘制；
+ * - 任意顺序挂载/卸载后图元 100% 零残留。
+ */
+export function createTopologyDeEnergizeDecorator(
+  delegatedNodes?: ReadonlySet<string>,
+  priority = TOPOLOGY_DECORATOR_PRIORITY
+): TopologyDeEnergizeDecoratorHandle {
+  let overrides = new Map<string, TopologyNodeOverride>()
+  const imgTintTiles = new Map<string, { color: string; bitmap: HTMLCanvasElement }>()
+
+  const releaseTiles = () => {
+    for (const tile of imgTintTiles.values()) {
+      tile.bitmap.width = 0
+      tile.bitmap.height = 0
+    }
+    imgTintTiles.clear()
+  }
+
+  return {
+    id: 'monitor:topology-deenergize',
+    priority,
+    setDeEnergizedNodes(next: ReadonlyMap<string, TopologyNodeOverride>) {
+      overrides = new Map(next)
+      if (overrides.size === 0) releaseTiles()
+    },
+    clear() {
+      overrides.clear()
+      releaseTiles()
+    },
+    paintNode(node, scene, ctx, defaultPaint) {
+      if (overrides.size === 0 || !node.uuid) {
+        defaultPaint()
+        return
+      }
+      const entry = overrides.get(node.uuid)
+      if (!entry) {
+        defaultPaint()
+        return
+      }
+      // 已交由 Presentation 装饰器管理的绑定节点：通过瞬态栈帧注入失电覆盖（若未显式 setTopologyState）
+      if (delegatedNodes?.has(node.uuid)) {
+        defaultPaint()
+        return
+      }
+
+      const prevOverride = activeTopologyPaintOverride
+      activeTopologyPaintOverride = entry
+      try {
+        const hasInnerPresentation =
+          presentationNodes.has(node) &&
+          scene.getDecorators().some(d => d.id === 'monitor:presentation')
+        if (hasInnerPresentation) {
+          defaultPaint()
+          return
+        }
+
+        if (node instanceof Img) {
+          if (!node.loaded) return
+          const effectiveColor = mapRole(entry.color, 'stroke', scene.themePalette)
+          const { size, offset } = node
+          const sx = Math.abs(size.x)
+          const sy = Math.abs(size.y)
+          if (sx < 1 || sy < 1 || typeof document === 'undefined') {
+            ctx.save()
+            ctx.globalAlpha *= entry.alpha
+            defaultPaint()
+            ctx.restore()
+            return
+          }
+          let tile = imgTintTiles.get(node.uuid)
+          if (!tile || tile.color !== effectiveColor) {
+            const bitmap = tile?.bitmap || document.createElement('canvas')
+            bitmap.width = Math.max(1, Math.min(512, Math.round(sx * 2)))
+            bitmap.height = Math.max(1, Math.min(512, Math.round(sy * 2)))
+            const bctx = bitmap.getContext('2d')
+            if (!bctx) {
+              defaultPaint()
+              return
+            }
+            bctx.clearRect?.(0, 0, bitmap.width, bitmap.height)
+            bctx.scale(bitmap.width / size.x, bitmap.height / size.y)
+            bctx.translate(-offset.x, -offset.y)
+            node.drawRaw(bctx)
+            bctx.globalCompositeOperation = 'source-in'
+            bctx.fillStyle = effectiveColor
+            bctx.fillRect(offset.x, offset.y, size.x, size.y)
+            tile = { color: effectiveColor, bitmap }
+            imgTintTiles.set(node.uuid, tile)
+          }
+          ctx.save()
+          node.applyStyle(ctx)
+          ctx.globalAlpha *= entry.alpha
+          ctx.drawImage(tile.bitmap, offset.x, offset.y, size.x, size.y)
+          ctx.restore()
+          return
+        }
+
+        const prevStyle = node.style as StandStyleType
+        const baseAlpha = typeof prevStyle.globalAlpha === 'number' ? prevStyle.globalAlpha : 1
+        const nextAlpha = Number((baseAlpha * entry.alpha).toFixed(3))
+        const hasStroke = node instanceof Line || Boolean(prevStyle.strokeStyle)
+        const dimmedStyle: StandStyleType = {
+          ...prevStyle,
+          ...(hasStroke ? { strokeStyle: entry.color } : {}),
+          ...(prevStyle.fillStyle && !(node instanceof Line) ? { fillStyle: entry.color } : {}),
+          globalAlpha: nextAlpha
+        }
+        node.style = dimmedStyle
+        node._style.syncFrom(dimmedStyle)
+        try {
+          defaultPaint()
+        } finally {
+          node.style = prevStyle
+          node._style.syncFrom(prevStyle)
+        }
+      } finally {
+        activeTopologyPaintOverride = prevOverride
+      }
+    },
+    onDetach() {
+      releaseTiles()
+    }
+  }
+}
+
+/** 创建运行态趋势槽 1px 青墨细外框 SceneRenderDecorator（自动享受 Object2D.draw 视口外剔除） */
+export function createPreviewTrendFrameDecorator(
+  getActiveTheme: () => 'light' | 'dark' | null,
+  priority = TREND_FRAME_DECORATOR_PRIORITY
+): SceneRenderDecorator {
+  return {
+    id: 'monitor:trend-frame',
+    priority,
+    afterNode(node, _scene, ctx) {
+      if (!(node instanceof Rect) || node.userData?.widget !== 'trend' || node.style?.strokeStyle) return
+      if (node.width < 16 || node.height < 16) return
+      const theme = getActiveTheme()
+      if (!theme) return
+      ctx.save()
+      ctx.shadowColor = 'transparent'
+      ctx.shadowBlur = 0
+      ctx.strokeStyle = theme === 'light' ? 'rgba(27, 46, 44, 0.24)' : 'rgba(142, 184, 174, 0.26)'
+      ctx.lineWidth = 1
+      ctx.setLineDash([])
+      ctx.strokeRect(0.5, 0.5, node.width - 1, node.height - 1)
+      ctx.restore()
+    }
   }
 }

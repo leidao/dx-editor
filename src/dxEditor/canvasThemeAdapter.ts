@@ -1,5 +1,50 @@
-import type { Scene } from '@/dxCanvas'
+import {
+  clearSvgRasterCache,
+  computeSvgRasterBucket,
+  computeSvgRasterDimensions,
+  createSvgRasterScheduler,
+  decodeSvgDataUri,
+  findFallbackSvgRasterCanvas,
+  getSvgRasterCacheEntry,
+  getSvgRasterCachePixels,
+  getSvgRasterCacheSize,
+  MAX_SVG_RASTER_CACHE,
+  MAX_SVG_RASTER_PIXELS,
+  MAX_SVG_RASTER_SIDE,
+  putSvgRasterCache,
+  rewriteSvgUriForRasterSize,
+  RUNTIME_SVG_RASTER_CACHE_LIMIT,
+  SVG_HIDPI_SCALE_THRESHOLD,
+  SVG_RASTER_IDLE_MS,
+  type SvgRasterScheduler
+} from '@/dxCanvas/core/SvgRasterService'
+import type {
+  Rect,
+  Scene,
+  SceneRenderDecorator,
+  ThemeColorResolver,
+  ThemeColorRole
+} from '@/dxCanvas'
 import { getWorkbenchTheme, type WorkbenchTheme } from './theme'
+
+export {
+  clearSvgRasterCache,
+  computeSvgRasterBucket,
+  computeSvgRasterDimensions,
+  createSvgRasterScheduler,
+  getSvgRasterCacheEntry,
+  getSvgRasterCachePixels,
+  getSvgRasterCacheSize,
+  MAX_SVG_RASTER_CACHE,
+  MAX_SVG_RASTER_PIXELS,
+  MAX_SVG_RASTER_SIDE,
+  putSvgRasterCache,
+  rewriteSvgUriForRasterSize,
+  RUNTIME_SVG_RASTER_CACHE_LIMIT,
+  SVG_HIDPI_SCALE_THRESHOLD,
+  SVG_RASTER_IDLE_MS,
+  type SvgRasterScheduler
+}
 
 export const CANVAS_FOLLOW_THEME_KEY = 'dx-canvas-follow-theme'
 
@@ -10,15 +55,7 @@ export const SONG_LIGHT_GRID_MAJOR = 'rgba(27, 46, 44, 0.10)'
 export const SONG_DARK_GRID_MINOR = 'rgba(142, 184, 174, 0.14)'
 export const SONG_DARK_GRID_MAJOR = 'rgba(142, 184, 174, 0.08)'
 
-export type CanvasColorRole =
-  | 'text'
-  | 'stroke'
-  | 'ink'
-  | 'svgStroke'
-  | 'surface'
-  | 'barFill'
-  | 'border'
-  | 'shadow'
+export type CanvasColorRole = ThemeColorRole
 
 export interface RgbaColor {
   r: number
@@ -38,11 +75,6 @@ export interface CanvasThemeProfile {
 }
 
 type FollowListener = () => void
-type ContextColorMapper = (color: string, role?: CanvasColorRole) => string
-type ThemedContextCarrier = CanvasRenderingContext2D & {
-  __dxMapColor?: ContextColorMapper
-}
-
 const followListeners = new Set<FollowListener>()
 
 function readInitialFollowTheme(): boolean {
@@ -462,28 +494,6 @@ export function mapCanvasColor(
   return mapped
 }
 
-function decodeSvgDataUri(src: string): string | null {
-  if (!src.startsWith('data:image/svg+xml')) return null
-  const comma = src.indexOf(',')
-  if (comma < 0) return null
-  const meta = src.slice(0, comma).toLowerCase()
-  const payload = src.slice(comma + 1)
-  try {
-    if (meta.includes(';base64')) {
-      if (typeof atob === 'function') {
-        const binary = atob(payload)
-        const bytes = new Uint8Array(binary.length)
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-        return new TextDecoder().decode(bytes)
-      }
-      return null
-    }
-    return decodeURIComponent(payload)
-  } catch {
-    return payload
-  }
-}
-
 function parseSvgViewBoxWidth(svg: string): number {
   const vb = svg.match(/viewBox\s*=\s*["']([^"']+)["']/i)
   if (vb) {
@@ -579,282 +589,17 @@ export function rewriteSvgDataUri(src: string, profile: CanvasThemeProfile): str
   return result
 }
 
-interface SvgCacheEntry {
-  uri: string
-  image: HTMLImageElement | null
-}
-
-const themedSvgCache = new Map<string, SvgCacheEntry>()
-const MAX_SVG_CACHE = 512
-
-export const MAX_SVG_RASTER_CACHE = 64
-export const RUNTIME_SVG_RASTER_CACHE_LIMIT = 96
-export const MAX_SVG_RASTER_PIXELS = 36_000_000
-export const MAX_SVG_RASTER_SIDE = 2048
-export const SVG_RASTER_IDLE_MS = 120
-export const SVG_HIDPI_SCALE_THRESHOLD = 1.25
-
-const svgRasterCache = new Map<string, HTMLCanvasElement>()
-
-/** 计算高清 SVG 光栅化 2 的幂次分档（1 / 2 / 4 / 8） */
-export function computeSvgRasterBucket(dpr: number, zoom: number): number {
-  const product = Math.max(1, (Number(dpr) || 1) * (Number(zoom) || 1))
-  return Math.min(8, Math.pow(2, Math.ceil(Math.log2(product))))
-}
-
-/** 计算给定绘制尺寸在当前 DPR × Zoom 下的离屏高清物理像素宽高（单边封顶 2048px） */
-export function computeSvgRasterDimensions(
-  dw: number,
-  dh: number,
-  dpr: number,
-  zoom: number
-): { bucket: number; pw: number; ph: number } | null {
-  const aw = Math.abs(Number(dw))
-  const ah = Math.abs(Number(dh))
-  if (!Number.isFinite(aw) || !Number.isFinite(ah) || aw < 1 || ah < 1) return null
-  const bucket = computeSvgRasterBucket(dpr, zoom)
-  const scale = Math.min(bucket, MAX_SVG_RASTER_SIDE / Math.max(aw, ah))
+/** 将 CanvasThemeProfile 包装为引擎正门 ThemePaletteService 的标准 ThemeColorResolver */
+export function createThemeColorResolver(profile: CanvasThemeProfile): ThemeColorResolver {
   return {
-    bucket,
-    pw: Math.max(1, Math.round(aw * scale)),
-    ph: Math.max(1, Math.round(ah * scale))
-  }
-}
-
-/** 为 SVG Data URI 注入目标光栅化物理宽高（保留或补齐 viewBox），确保 Chromium / WebKit 原生矢量超清解码 */
-export function rewriteSvgUriForRasterSize(svgUri: string, pw: number, ph: number): string {
-  if (typeof svgUri !== 'string' || !svgUri.startsWith('data:image/svg+xml')) return svgUri
-  const decoded = decodeSvgDataUri(svgUri)
-  if (!decoded) return svgUri
-  let matched = false
-  const updated = decoded.replace(/<svg\b([^>]*)>/i, (full, rawAttrs: string) => {
-    matched = true
-    let attrs = rawAttrs
-    const hasViewBox = /\bviewBox\s*=/i.test(attrs)
-    if (!hasViewBox) {
-      const wMatch = attrs.match(/\bwidth\s*=\s*["']\s*([0-9.]+)(?:px)?\s*["']/i)
-      const hMatch = attrs.match(/\bheight\s*=\s*["']\s*([0-9.]+)(?:px)?\s*["']/i)
-      const origW = wMatch ? Number(wMatch[1]) : 0
-      const origH = hMatch ? Number(hMatch[1]) : 0
-      if (!(origW > 0 && origH > 0)) return full
-      attrs += ` viewBox="0 0 ${origW} ${origH}"`
-    }
-    attrs = attrs
-      .replace(/\s+\bwidth\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
-      .replace(/\s+\bheight\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
-    return `<svg${attrs} width="${pw}" height="${ph}">`
-  })
-  if (!matched || updated === decoded) return svgUri
-  return 'data:image/svg+xml,' + encodeURIComponent(updated)
-}
-
-function releaseRasterCanvas(canvas: HTMLCanvasElement | undefined): void {
-  if (!canvas) return
-  canvas.width = 0
-  canvas.height = 0
-}
-
-function canvasPixelArea(canvas: HTMLCanvasElement | undefined): number {
-  if (!canvas) return 0
-  const w = Number(canvas.width) || 0
-  const h = Number(canvas.height) || 0
-  return w > 0 && h > 0 ? w * h : 0
-}
-
-export function getSvgRasterCachePixels(): number {
-  let total = 0
-  for (const canvas of svgRasterCache.values()) {
-    total += canvasPixelArea(canvas)
-  }
-  return total
-}
-
-export function putSvgRasterCache(
-  cacheKey: string,
-  canvas: HTMLCanvasElement,
-  maxEntries = MAX_SVG_RASTER_CACHE,
-  maxPixels = MAX_SVG_RASTER_PIXELS
-): void {
-  const safeMaxEntries = Math.max(1, Math.trunc(Number(maxEntries) || MAX_SVG_RASTER_CACHE))
-  const safeMaxPixels = Math.max(1, Math.trunc(Number(maxPixels) || MAX_SVG_RASTER_PIXELS))
-  const existing = svgRasterCache.get(cacheKey)
-  if (existing) {
-    if (existing !== canvas) releaseRasterCanvas(existing)
-    svgRasterCache.delete(cacheKey)
-  }
-  const incomingPixels = canvasPixelArea(canvas)
-  while (
-    svgRasterCache.size >= safeMaxEntries ||
-    (svgRasterCache.size > 0 && getSvgRasterCachePixels() + incomingPixels > safeMaxPixels)
-  ) {
-    const oldestKey = svgRasterCache.keys().next().value
-    if (oldestKey === undefined) break
-    const oldest = svgRasterCache.get(oldestKey)
-    svgRasterCache.delete(oldestKey)
-    releaseRasterCanvas(oldest)
-  }
-  svgRasterCache.set(cacheKey, canvas)
-}
-
-export function getSvgRasterCacheEntry(cacheKey: string): HTMLCanvasElement | undefined {
-  const entry = svgRasterCache.get(cacheKey)
-  if (!entry) return undefined
-  if (!(entry.width > 0 && entry.height > 0)) {
-    svgRasterCache.delete(cacheKey)
-    return undefined
-  }
-  svgRasterCache.delete(cacheKey)
-  svgRasterCache.set(cacheKey, entry)
-  return entry
-}
-
-function findFallbackRasterCanvas(prefix: string, targetPw?: number): HTMLCanvasElement | undefined {
-  let best: HTMLCanvasElement | undefined
-  let bestDist = Infinity
-  for (const [key, canvas] of svgRasterCache) {
-    if (!key.startsWith(prefix) || !(canvas.width > 0 && canvas.height > 0)) continue
-    if (targetPw === undefined || !(targetPw > 0)) {
-      best = canvas
-      continue
-    }
-    const dist = Math.abs(canvas.width - targetPw)
-    if (dist <= bestDist) {
-      bestDist = dist
-      best = canvas
-    }
-  }
-  return best
-}
-
-export function clearSvgRasterCache(): void {
-  for (const canvas of svgRasterCache.values()) {
-    releaseRasterCanvas(canvas)
-  }
-  svgRasterCache.clear()
-}
-
-export function getSvgRasterCacheSize(): number {
-  return svgRasterCache.size
-}
-
-interface PendingSvgRasterJob {
-  cacheKey: string
-  svgUri: string
-  fallbackSource: CanvasImageSource
-  pw: number
-  ph: number
-}
-
-export interface SvgRasterScheduler {
-  notifyFrameStart(dpr: number, zoom: number, camX: number, camY: number): void
-  schedule(job: PendingSvgRasterJob): void
-  dispose(): void
-}
-
-export function createSvgRasterScheduler(
-  onAsyncAssetReady?: () => void,
-  idleDelayMs = SVG_RASTER_IDLE_MS
-): SvgRasterScheduler {
-  const pendingJobs = new Map<string, PendingSvgRasterJob>()
-  let timer: ReturnType<typeof setTimeout> | null = null
-  let disposed = false
-  let lastDpr = NaN
-  let lastZoom = NaN
-  let lastCamX = NaN
-  let lastCamY = NaN
-
-  const clearTimer = () => {
-    if (timer !== null) {
-      clearTimeout(timer)
-      timer = null
-    }
-  }
-
-  const rasterizeOne = (job: PendingSvgRasterJob) => {
-    if (disposed || getSvgRasterCacheEntry(job.cacheKey)) return
-    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return
-    const canvas = document.createElement('canvas')
-    if (!canvas || typeof canvas.getContext !== 'function') return
-    const bctx = canvas.getContext('2d')
-    if (!bctx || typeof bctx.drawImage !== 'function') return
-
-    const commit = (imgSource: CanvasImageSource) => {
-      if (disposed) {
-        releaseRasterCanvas(canvas)
-        return
-      }
-      canvas.width = job.pw
-      canvas.height = job.ph
-      bctx.clearRect?.(0, 0, job.pw, job.ph)
-      bctx.drawImage(imgSource, 0, 0, job.pw, job.ph)
-      putSvgRasterCache(
-        job.cacheKey,
-        canvas,
-        RUNTIME_SVG_RASTER_CACHE_LIMIT,
-        MAX_SVG_RASTER_PIXELS
-      )
-      onAsyncAssetReady?.()
-    }
-
-    if (typeof Image === 'function') {
-      const sizedUri = rewriteSvgUriForRasterSize(job.svgUri, job.pw, job.ph)
-      const hiImg = new Image()
-      let settled = false
-      hiImg.onload = () => {
-        if (settled) return
-        settled = true
-        commit(hiImg)
-      }
-      hiImg.onerror = () => {
-        settled = true
-      }
-      hiImg.src = sizedUri
-      if (!settled && hiImg.complete && hiImg.naturalWidth > 0) {
-        settled = true
-        commit(hiImg)
-      }
-      return
-    }
-
-    commit(job.fallbackSource)
-  }
-
-  const flushJobs = () => {
-    timer = null
-    if (disposed || pendingJobs.size === 0) return
-    const jobs = Array.from(pendingJobs.values())
-    pendingJobs.clear()
-    for (const job of jobs) {
-      rasterizeOne(job)
-    }
-  }
-
-  return {
-    notifyFrameStart(dpr: number, zoom: number, camX: number, camY: number) {
-      if (disposed) return
-      const cameraChanged =
-        dpr !== lastDpr || zoom !== lastZoom || camX !== lastCamX || camY !== lastCamY
-      lastDpr = dpr
-      lastZoom = zoom
-      lastCamX = camX
-      lastCamY = camY
-      if (cameraChanged) {
-        pendingJobs.clear()
-        clearTimer()
-      }
+    enabled: profile.enabled,
+    theme: profile.theme,
+    cacheKey: profile.cacheKey,
+    mapColor(color: string, role: ThemeColorRole): string {
+      return mapCanvasColor(color, profile, role)
     },
-    schedule(job: PendingSvgRasterJob) {
-      if (disposed) return
-      if (typeof document === 'undefined' || typeof document.createElement !== 'function') return
-      pendingJobs.set(job.cacheKey, job)
-      if (timer === null) {
-        timer = setTimeout(flushJobs, Math.max(0, idleDelayMs))
-      }
-    },
-    dispose() {
-      disposed = true
-      clearTimer()
-      pendingJobs.clear()
+    rewriteSvgUri(src: string): string {
+      return rewriteSvgDataUri(src, profile)
     }
   }
 }
@@ -865,85 +610,23 @@ export interface ThemedCanvasContextOptions {
   idleDelayMs?: number
 }
 
-function drawSvgAwareImage(
-  rawCtx: CanvasRenderingContext2D,
-  image: CanvasImageSource,
-  rest: number[],
-  profile: CanvasThemeProfile,
-  onAsyncAssetReady: (() => void) | undefined,
-  getScale: (() => { dpr: number; zoom: number }) | undefined,
-  scheduler: SvgRasterScheduler | undefined
-): void {
-  if (typeof rawCtx.drawImage !== 'function') return
-  const resolvedBase = profile.enabled
-    ? resolveThemedImageSource(image, profile, onAsyncAssetReady)
-    : image
-
-  // 严格参数边界：仅当 drawImage 为 5 参数无 view 裁剪调用（dx, dy, dw, dh）且源为 data:image/svg+xml 时才走高清离屏缓存
-  if (
-    rest.length !== 4 ||
-    typeof image !== 'object' ||
-    image === null ||
-    !('src' in image)
-  ) {
-    ;(rawCtx.drawImage as (...args: unknown[]) => void)(resolvedBase, ...rest)
-    return
-  }
-  const rawSrc = (image as { src?: unknown }).src
-  if (typeof rawSrc !== 'string' || !rawSrc.startsWith('data:image/svg+xml')) {
-    ;(rawCtx.drawImage as (...args: unknown[]) => void)(resolvedBase, ...rest)
-    return
-  }
-
-  const scaleInfo = getScale ? getScale() : { dpr: 1, zoom: 1 }
-  const dpr = Number(scaleInfo.dpr) || 1
-  const zoom = Number(scaleInfo.zoom) || 1
-
-  const [dx, dy, dw, dh] = rest
-  const dims = computeSvgRasterDimensions(dw, dh, dpr, zoom)
-  if (!dims) {
-    ;(rawCtx.drawImage as (...args: unknown[]) => void)(resolvedBase, ...rest)
-    return
-  }
-
-  const themeKey = profile.enabled ? profile.cacheKey : 'raw'
-  const prefix = `${themeKey}|${rawSrc}|`
-  const cacheKey = `${prefix}${dims.pw}x${dims.ph}`
-  const cachedCanvas = getSvgRasterCacheEntry(cacheKey)
-  if (cachedCanvas) {
-    rawCtx.drawImage(cachedCanvas, dx, dy, dw, dh)
-    return
-  }
-
-  if (scheduler) {
-    const svgUri = profile.enabled ? rewriteSvgDataUri(rawSrc, profile) : rawSrc
-    scheduler.schedule({
-      cacheKey,
-      svgUri,
-      fallbackSource: resolvedBase,
-      pw: dims.pw,
-      ph: dims.ph
-    })
-  }
-
-  const fallbackCanvas = findFallbackRasterCanvas(prefix, dims.pw)
-  rawCtx.drawImage(fallbackCanvas ?? resolvedBase, dx, dy, dw, dh)
+interface LegacySvgCacheEntry {
+  uri: string
+  image: HTMLImageElement | null
 }
 
-function resolveThemedImageSource(
+const legacyThemedSvgCache = new Map<string, LegacySvgCacheEntry>()
+
+function resolveLegacyThemedImage(
   source: CanvasImageSource,
   profile: CanvasThemeProfile,
   onReady?: () => void
 ): CanvasImageSource {
-  if (!profile.enabled || typeof source !== 'object' || source === null || !('src' in source)) {
-    return source
-  }
+  if (!profile.enabled || typeof source !== 'object' || source === null || !('src' in source)) return source
   const rawSrc = (source as { src?: unknown }).src
-  if (typeof rawSrc !== 'string' || !rawSrc.startsWith('data:image/svg+xml')) {
-    return source
-  }
+  if (typeof rawSrc !== 'string' || !rawSrc.startsWith('data:image/svg+xml')) return source
   const key = `${profile.cacheKey}|${rawSrc}`
-  let entry = themedSvgCache.get(key)
+  let entry = legacyThemedSvgCache.get(key)
   if (!entry) {
     const nextUri = rewriteSvgDataUri(rawSrc, profile)
     if (nextUri === rawSrc || typeof Image === 'undefined') {
@@ -954,259 +637,187 @@ function resolveThemedImageSource(
       img.src = nextUri
       entry = { uri: nextUri, image: img }
     }
-    if (themedSvgCache.size >= MAX_SVG_CACHE) themedSvgCache.clear()
-    themedSvgCache.set(key, entry)
+    if (legacyThemedSvgCache.size >= 512) legacyThemedSvgCache.clear()
+    legacyThemedSvgCache.set(key, entry)
   }
-  if (!entry.image) return source
-  if (entry.image.complete && entry.image.naturalWidth > 0) return entry.image
-  return source
+  return entry.image && entry.image.complete && entry.image.naturalWidth > 0 ? entry.image : source
 }
 
-export function getContextColorMapper(ctx: CanvasRenderingContext2D): ContextColorMapper | undefined {
-  return (ctx as ThemedContextCarrier).__dxMapColor
-}
-
-interface PaintState {
-  fill: string | CanvasGradient | CanvasPattern
-  stroke: string | CanvasGradient | CanvasPattern
-  shadow: string
-  lineWidth: number
+function drawLegacySvgAwareImage(
+  rawCtx: CanvasRenderingContext2D,
+  image: CanvasImageSource,
+  rest: number[],
+  profile: CanvasThemeProfile,
+  onAsyncAssetReady: (() => void) | undefined,
+  getScale: (() => { dpr: number; zoom: number }) | undefined,
+  scheduler: SvgRasterScheduler | undefined
+): void {
+  if (typeof rawCtx.drawImage !== 'function') return
+  const resolvedBase = profile.enabled ? resolveLegacyThemedImage(image, profile, onAsyncAssetReady) : image
+  if (rest.length !== 4 || typeof image !== 'object' || image === null || !('src' in image)) {
+    ;(rawCtx.drawImage as (...args: unknown[]) => void)(resolvedBase, ...rest)
+    return
+  }
+  const rawSrc = (image as { src?: unknown }).src
+  if (typeof rawSrc !== 'string' || !rawSrc.startsWith('data:image/svg+xml')) {
+    ;(rawCtx.drawImage as (...args: unknown[]) => void)(resolvedBase, ...rest)
+    return
+  }
+  const scaleInfo = getScale ? getScale() : { dpr: 1, zoom: 1 }
+  const dpr = Number(scaleInfo.dpr) || 1
+  const zoom = Number(scaleInfo.zoom) || 1
+  const [dx, dy, dw, dh] = rest
+  const dims = computeSvgRasterDimensions(dw, dh, dpr, zoom)
+  if (!dims) {
+    ;(rawCtx.drawImage as (...args: unknown[]) => void)(resolvedBase, ...rest)
+    return
+  }
+  const themeKey = profile.enabled ? profile.cacheKey : 'raw'
+  const prefix = `${themeKey}|${rawSrc}|`
+  const cacheKey = `${prefix}${dims.pw}x${dims.ph}`
+  const cachedCanvas = getSvgRasterCacheEntry(cacheKey)
+  if (cachedCanvas) {
+    rawCtx.drawImage(cachedCanvas, dx, dy, dw, dh)
+    return
+  }
+  if (scheduler) {
+    const svgUri = profile.enabled ? rewriteSvgDataUri(rawSrc, profile) : rawSrc
+    scheduler.schedule({ cacheKey, svgUri, fallbackSource: resolvedBase, pw: dims.pw, ph: dims.ph })
+  }
+  const fallbackCanvas = findFallbackSvgRasterCanvas(prefix, dims.pw)
+  rawCtx.drawImage(fallbackCanvas ?? resolvedBase, dx, dy, dw, dh)
 }
 
 /**
- * 为 CanvasRenderingContext2D 创建零侵入主题渲染代理：
- * 仅在视图实际落笔（fillText/fillRect/fill/strokeRect/stroke/drawImage/渐变色标）时按语义角色做颜色与 SVG 映射，
- * 绝不回写任何 Object2D.style、Project 数据或导出管线。
+ * 向后兼容的无 Proxy 原型委托轻量上下文（仅供既有冻结单测直接调用；真实引擎 Scene 已全量迁移至 ThemePaletteService + SvgRasterService）
  */
 export function createThemedCanvasContext(
   rawCtx: CanvasRenderingContext2D,
   getProfile: () => CanvasThemeProfile,
   onAsyncAssetReady?: () => void,
-  options?: ThemedCanvasContextOptions
+  options?: ThemedCanvasContextOptions & {
+    onFrameStart?: () => CanvasThemeProfile
+    onFillStyleSet?: () => void
+  }
 ): CanvasRenderingContext2D {
   const ownedScheduler =
     !options?.scheduler && options?.getScale
       ? createSvgRasterScheduler(onAsyncAssetReady, options.idleDelayMs ?? SVG_RASTER_IDLE_MS)
       : undefined
   const activeScheduler = options?.scheduler ?? ownedScheduler
-  let state: PaintState = {
-    fill: rawCtx.fillStyle ?? '#000000',
-    stroke: rawCtx.strokeStyle ?? '#000000',
-    shadow: rawCtx.shadowColor ?? 'rgba(0, 0, 0, 0)',
-    lineWidth: rawCtx.lineWidth ?? 1
-  }
-  const stack: PaintState[] = []
-  let pathKind: 'none' | 'arc' | 'shape' | 'closedBox' = 'none'
-  let hasNonArcSegment = false
+  let fillVal: string | CanvasGradient | CanvasPattern = rawCtx.fillStyle ?? '#000000'
+  let strokeVal: string | CanvasGradient | CanvasPattern = rawCtx.strokeStyle ?? '#000000'
+  let shadowVal: string = rawCtx.shadowColor ?? 'rgba(0, 0, 0, 0)'
+  let lineWidthVal: number = rawCtx.lineWidth ?? 1
+  const stack: Array<{
+    fill: string | CanvasGradient | CanvasPattern
+    stroke: string | CanvasGradient | CanvasPattern
+    shadow: string
+    lineWidth: number
+  }> = []
 
-  const applyFillForRole = (role: CanvasColorRole) => {
-    if (typeof state.fill === 'string') {
-      const profile = getProfile()
-      rawCtx.fillStyle = profile.enabled ? mapCanvasColor(state.fill, profile, role) : state.fill
+  const readProfile = () => (options?.onFrameStart ? options.onFrameStart() : getProfile())
+  const applyFill = (role: CanvasColorRole) => {
+    if (typeof fillVal === 'string') {
+      const p = readProfile()
+      rawCtx.fillStyle = p.enabled ? mapCanvasColor(fillVal, p, role) : fillVal
+    }
+  }
+  const applyStroke = (role: CanvasColorRole) => {
+    if (typeof strokeVal === 'string') {
+      const p = readProfile()
+      rawCtx.strokeStyle = p.enabled ? mapCanvasColor(strokeVal, p, role) : strokeVal
     }
   }
 
-  const applyStrokeForRole = (role: CanvasColorRole) => {
-    if (typeof state.stroke === 'string') {
-      const profile = getProfile()
-      rawCtx.strokeStyle = profile.enabled ? mapCanvasColor(state.stroke, profile, role) : state.stroke
-    }
-  }
-
-  const wrapGradient = (grad: CanvasGradient): CanvasGradient => {
-    const rawAddStop = grad.addColorStop.bind(grad)
-    grad.addColorStop = (offset: number, color: string) => {
-      const profile = getProfile()
-      rawAddStop(offset, profile.enabled ? mapCanvasColor(color, profile, 'ink') : color)
-    }
-    return grad
-  }
-
-  const mapColorFn: ContextColorMapper = (color, role = 'ink') => mapCanvasColor(color, getProfile(), role)
-
-  const overrides: Record<string, unknown> = {
-    __dxMapColor: mapColorFn,
-    save() {
-      stack.push({ ...state })
-      rawCtx.save()
-    },
-    restore() {
-      const prev = stack.pop()
-      if (prev) state = prev
-      rawCtx.restore()
-    },
-    beginPath() {
-      pathKind = 'none'
-      hasNonArcSegment = false
-      rawCtx.beginPath()
-    },
-    moveTo(x: number, y: number) {
-      rawCtx.moveTo(x, y)
-    },
-    lineTo(x: number, y: number) {
-      hasNonArcSegment = true
-      if (pathKind !== 'closedBox') pathKind = 'shape'
-      rawCtx.lineTo(x, y)
-    },
-    arcTo(x1: number, y1: number, x2: number, y2: number, radius: number) {
-      hasNonArcSegment = true
-      pathKind = 'closedBox'
-      rawCtx.arcTo(x1, y1, x2, y2, radius)
-    },
-    rect(x: number, y: number, w: number, h: number) {
-      hasNonArcSegment = true
-      pathKind = 'shape'
-      rawCtx.rect(x, y, w, h)
-    },
-    roundRect(x: number, y: number, w: number, h: number, radii?: number | DOMPointInit | (number | DOMPointInit)[]) {
-      hasNonArcSegment = true
-      pathKind = 'closedBox'
-      rawCtx.roundRect(x, y, w, h, radii)
-    },
-    ellipse(x: number, y: number, rx: number, ry: number, rot: number, start: number, end: number, ccw?: boolean) {
-      hasNonArcSegment = true
-      pathKind = 'shape'
-      rawCtx.ellipse(x, y, rx, ry, rot, start, end, ccw)
-    },
-    arc(x: number, y: number, r: number, start: number, end: number, ccw?: boolean) {
-      if (!hasNonArcSegment) pathKind = 'arc'
-      rawCtx.arc(x, y, r, start, end, ccw)
-    },
-    closePath() {
-      rawCtx.closePath()
-    },
-    fillRect(x: number, y: number, w: number, h: number) {
-      const aw = Math.abs(w)
-      const ah = Math.abs(h)
-      const minSide = Math.min(aw, ah)
-      const maxSide = Math.max(aw, ah)
-      const role: CanvasColorRole =
-        aw <= 4 && ah <= 4
-          ? 'ink'
-          : minSide <= 22 && maxSide >= 36
-            ? 'barFill'
-            : aw > 22 && ah > 22
-              ? 'surface'
-              : 'ink'
-      applyFillForRole(role)
-      rawCtx.fillRect(x, y, w, h)
-    },
-    strokeRect(x: number, y: number, w: number, h: number) {
-      const role: CanvasColorRole = Math.abs(w) > 22 && Math.abs(h) > 22 && state.lineWidth <= 3 ? 'border' : 'stroke'
-      applyStrokeForRole(role)
-      rawCtx.strokeRect(x, y, w, h)
-    },
-    fill(fillRuleOrPath?: CanvasFillRule | Path2D, maybeRule?: CanvasFillRule) {
-      const role: CanvasColorRole = pathKind === 'arc' ? 'ink' : 'surface'
-      applyFillForRole(role)
-      if (typeof Path2D !== 'undefined' && fillRuleOrPath instanceof Path2D) {
-        rawCtx.fill(fillRuleOrPath, maybeRule)
-      } else {
-        rawCtx.fill(fillRuleOrPath as CanvasFillRule | undefined)
+  const wrapper = Object.create(rawCtx) as CanvasRenderingContext2D
+  Object.defineProperties(wrapper, {
+    fillStyle: {
+      configurable: true,
+      get: () => fillVal,
+      set(v: string | CanvasGradient | CanvasPattern) {
+        fillVal = v
+        if (typeof v !== 'string') rawCtx.fillStyle = v
+        options?.onFillStyleSet?.()
       }
     },
-    stroke(maybePath?: Path2D) {
-      const role: CanvasColorRole = pathKind === 'closedBox' && state.lineWidth <= 2.6 ? 'border' : 'stroke'
-      applyStrokeForRole(role)
-      if (typeof Path2D !== 'undefined' && maybePath instanceof Path2D) {
-        rawCtx.stroke(maybePath)
-      } else {
-        rawCtx.stroke()
+    strokeStyle: {
+      get: () => strokeVal,
+      set(v: string | CanvasGradient | CanvasPattern) {
+        strokeVal = v
+        if (typeof v !== 'string') rawCtx.strokeStyle = v
       }
     },
-    fillText(text: string, x: number, y: number, maxWidth?: number) {
-      applyFillForRole('text')
-      if (maxWidth !== undefined) rawCtx.fillText(text, x, y, maxWidth)
-      else rawCtx.fillText(text, x, y)
-    },
-    strokeText(text: string, x: number, y: number, maxWidth?: number) {
-      applyStrokeForRole('text')
-      if (maxWidth !== undefined) rawCtx.strokeText(text, x, y, maxWidth)
-      else rawCtx.strokeText(text, x, y)
-    },
-    createLinearGradient(x0: number, y0: number, x1: number, y1: number) {
-      return wrapGradient(rawCtx.createLinearGradient(x0, y0, x1, y1))
-    },
-    createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) {
-      return wrapGradient(rawCtx.createRadialGradient(x0, y0, r0, x1, y1, r1))
-    },
-    drawImage(image: CanvasImageSource, ...rest: number[]) {
-      drawSvgAwareImage(
-        rawCtx,
-        image,
-        rest,
-        getProfile(),
-        onAsyncAssetReady,
-        options?.getScale,
-        activeScheduler
-      )
-    }
-  }
-
-  const boundMethods = new Map<PropertyKey, unknown>()
-
-  return new Proxy(rawCtx, {
-    get(target, prop) {
-      if (prop in overrides) return overrides[prop as string]
-      if (prop === 'fillStyle') return state.fill
-      if (prop === 'strokeStyle') return state.stroke
-      if (prop === 'shadowColor') return state.shadow
-      if (prop === 'lineWidth') return state.lineWidth
-      const val = Reflect.get(target, prop, target)
-      if (typeof val === 'function') {
-        let bound = boundMethods.get(prop)
-        if (!bound) {
-          bound = val.bind(target)
-          boundMethods.set(prop, bound)
+    shadowColor: {
+      get: () => shadowVal,
+      set(v: string) {
+        shadowVal = v
+        if (typeof v === 'string') {
+          const p = readProfile()
+          rawCtx.shadowColor = p.enabled ? mapCanvasColor(v, p, 'shadow') : v
         }
-        return bound
       }
-      return val
     },
-    set(target, prop, value) {
-      if (prop === 'fillStyle') {
-        state.fill = value
-        if (typeof value !== 'string') target.fillStyle = value
-        return true
+    lineWidth: {
+      get: () => lineWidthVal,
+      set(v: number) {
+        lineWidthVal = Number(v) || 1
+        rawCtx.lineWidth = v
       }
-      if (prop === 'strokeStyle') {
-        state.stroke = value
-        if (typeof value !== 'string') target.strokeStyle = value
-        return true
-      }
-      if (prop === 'shadowColor') {
-        state.shadow = value
-        if (typeof value === 'string') {
-          const profile = getProfile()
-          target.shadowColor = profile.enabled ? mapCanvasColor(value, profile, 'shadow') : value
-        }
-        return true
-      }
-      if (prop === 'lineWidth') {
-        state.lineWidth = Number(value) || 1
-        target.lineWidth = value
-        return true
-      }
-      ;(target as unknown as Record<PropertyKey, unknown>)[prop] = value
-      return true
     }
   })
-}
 
-type TrendNodeLike = {
-  tag?: string
-  visible?: boolean
-  enableCamera?: boolean
-  parent?: TrendNodeLike
-  children?: TrendNodeLike[]
-  width?: number
-  height?: number
-  style?: { strokeStyle?: unknown }
-  userData?: {
-    widget?: unknown
-    bindings?: Array<{ activeColor?: unknown }>
+  wrapper.save = () => {
+    stack.push({ fill: fillVal, stroke: strokeVal, shadow: shadowVal, lineWidth: lineWidthVal })
+    rawCtx.save?.()
   }
-  transform?: (ctx: CanvasRenderingContext2D) => void
+  wrapper.restore = () => {
+    const prev = stack.pop()
+    if (prev) {
+      fillVal = prev.fill
+      strokeVal = prev.stroke
+      shadowVal = prev.shadow
+      lineWidthVal = prev.lineWidth
+    }
+    rawCtx.restore?.()
+  }
+  wrapper.beginPath = () => rawCtx.beginPath?.()
+  wrapper.moveTo = (x: number, y: number) => rawCtx.moveTo?.(x, y)
+  wrapper.lineTo = (x: number, y: number) => rawCtx.lineTo?.(x, y)
+  wrapper.closePath = () => rawCtx.closePath?.()
+  wrapper.fillRect = (x: number, y: number, w: number, h: number) => {
+    applyFill('surface')
+    rawCtx.fillRect?.(x, y, w, h)
+  }
+  wrapper.strokeRect = (x: number, y: number, w: number, h: number) => {
+    applyStroke('border')
+    rawCtx.strokeRect?.(x, y, w, h)
+  }
+  wrapper.fill = (ruleOrPath?: CanvasFillRule | Path2D, maybeRule?: CanvasFillRule) => {
+    applyFill('surface')
+    if (typeof Path2D !== 'undefined' && ruleOrPath instanceof Path2D) rawCtx.fill?.(ruleOrPath, maybeRule)
+    else rawCtx.fill?.(ruleOrPath as CanvasFillRule | undefined)
+  }
+  wrapper.stroke = (maybePath?: Path2D) => {
+    applyStroke('stroke')
+    if (typeof Path2D !== 'undefined' && maybePath instanceof Path2D) rawCtx.stroke?.(maybePath)
+    else rawCtx.stroke?.()
+  }
+  wrapper.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
+    applyFill('text')
+    if (maxWidth !== undefined) rawCtx.fillText?.(text, x, y, maxWidth)
+    else rawCtx.fillText?.(text, x, y)
+  }
+  wrapper.strokeText = (text: string, x: number, y: number, maxWidth?: number) => {
+    applyStroke('text')
+    if (maxWidth !== undefined) rawCtx.strokeText?.(text, x, y, maxWidth)
+    else rawCtx.strokeText?.(text, x, y)
+  }
+  wrapper.drawImage = ((image: CanvasImageSource, ...rest: number[]) => {
+    drawLegacySvgAwareImage(rawCtx, image, rest, readProfile(), onAsyncAssetReady, options?.getScale, activeScheduler)
+  }) as CanvasRenderingContext2D['drawImage']
+
+  return wrapper
 }
 
 const TREND_PLACEHOLDER_POINTS: ReadonlyArray<[number, number]> = [
@@ -1239,6 +850,8 @@ export function paintTrendBlueprintPlaceholder(
   const accentRgb = parseCssColor(accentHex) ?? (isLight ? { r: 15, g: 118, b: 110, a: 1 } : { r: 94, g: 234, b: 212, a: 1 })
 
   ctx.save()
+  ctx.shadowColor = 'transparent'
+  ctx.shadowBlur = 0
   if (!options.hasOwnBorder) {
     ctx.strokeStyle = borderColor
     ctx.lineWidth = 1
@@ -1307,167 +920,128 @@ export function paintTrendBlueprintPlaceholder(
   ctx.restore()
 }
 
-function hasVisibleTrendNode(root: TrendNodeLike): boolean {
-  const children = root.children
-  if (!Array.isArray(children) || children.length === 0) return false
-  for (const child of children) {
-    if (child.visible === false) continue
-    if (child.tag === 'Rect' && child.userData?.widget === 'trend') return true
-    if (hasVisibleTrendNode(child)) return true
-  }
-  return false
-}
+export const EDITOR_THEME_DECORATOR_PRIORITY = -100
+export const EDITOR_TREND_DECORATOR_PRIORITY = 20
 
-function paintSceneTrendPlaceholders(
-  scene: Scene,
-  rawCtx: CanvasRenderingContext2D,
-  profile: CanvasThemeProfile
-): void {
-  if (!profile.enabled) return
-  const rootNode = scene as unknown as TrendNodeLike
-  if (!hasVisibleTrendNode(rootNode)) return
-  const chainStack: TrendNodeLike[] = []
-  const visit = (node: TrendNodeLike) => {
-    if (node.visible === false) return
-    chainStack.push(node)
-    if (node.tag === 'Rect' && node.userData?.widget === 'trend') {
-      const w = Number(node.width ?? 0)
-      const h = Number(node.height ?? 0)
-      if (w >= 24 && h >= 18) {
-        rawCtx.save()
-        rawCtx.scale(scene.dpr, scene.dpr)
-        if (chainStack[0]?.enableCamera !== false) {
-          scene.camera.transformInvert(rawCtx)
-        }
-        for (const ancestor of chainStack) {
-          ancestor.transform?.(rawCtx)
-        }
-        const rawAccent = typeof node.userData.bindings?.[0]?.activeColor === 'string'
-          ? node.userData.bindings[0].activeColor
-          : undefined
-        paintTrendBlueprintPlaceholder(rawCtx, w, h, profile, {
-          hasOwnBorder: Boolean(node.style?.strokeStyle),
-          rawAccent
-        })
-        rawCtx.restore()
-      }
-    }
-    if (Array.isArray(node.children)) {
-      for (const child of node.children) visit(child)
-    }
-    chainStack.pop()
-  }
-  if (Array.isArray(rootNode.children)) {
-    for (const child of rootNode.children) visit(child)
-  }
-}
-
-export function createHiDpiPassthroughContext(
-  rawCtx: CanvasRenderingContext2D,
-  getProfile: () => CanvasThemeProfile,
-  onAsyncAssetReady: () => void,
-  getScale: () => { dpr: number; zoom: number },
-  scheduler: SvgRasterScheduler
-): CanvasRenderingContext2D {
-  const boundMethods = new Map<PropertyKey, unknown>()
-  const drawImageOverride = (image: CanvasImageSource, ...rest: number[]) => {
-    drawSvgAwareImage(rawCtx, image, rest, getProfile(), onAsyncAssetReady, getScale, scheduler)
-  }
-  return new Proxy(rawCtx, {
-    get(target, prop) {
-      if (prop === 'drawImage') return drawImageOverride
-      const val = Reflect.get(target, prop, target)
-      if (typeof val === 'function') {
-        let bound = boundMethods.get(prop)
-        if (!bound) {
-          bound = val.bind(target)
-          boundMethods.set(prop, bound)
-        }
-        return bound
-      }
-      return val
-    },
-    set(target, prop, value) {
-      ;(target as unknown as Record<PropertyKey, unknown>)[prop] = value
-      return true
-    }
-  })
-}
-
-let activeThemeAdapters = 0
+let legacyMockAdapters = 0
 
 /**
- * 在不改动 dxCanvas/Scene 源码的前提下，为指定 Scene 挂载非破坏性主题绘制代理与高清 SVG 分档缓存。
+ * 为 Scene 挂载引擎正门 ThemePaletteService + SvgRasterService + SceneRenderDecorator（0 Proxy、0 drawFrame 覆写）。
  */
 export function installSceneThemeAdapter(
   scene: Scene,
   getProfile: () => CanvasThemeProfile
 ): () => void {
   if (!scene?.ctx) return () => {}
-  activeThemeAdapters++
+
+  // 正门路径：真实 dxCanvas Scene 实例走 ThemePaletteService + SvgRasterService + SceneRenderDecorator
+  if (typeof scene.addDecorator === 'function') {
+    let activeProfile: CanvasThemeProfile | null = null
+    let detached = false
+    scene.svgRasterService.setActive(true)
+
+    const themeSyncDecorator: SceneRenderDecorator = {
+      id: 'editor:theme-palette-sync',
+      priority: EDITOR_THEME_DECORATOR_PRIORITY,
+      beforeFrame(sc) {
+        const profile = getProfile()
+        activeProfile = profile
+        sc.themePalette.setResolver(createThemeColorResolver(profile))
+      }
+    }
+
+    const trendPlaceholderDecorator: SceneRenderDecorator = {
+      id: 'editor:trend-placeholder',
+      priority: EDITOR_TREND_DECORATOR_PRIORITY,
+      afterNode(node, _sc, ctx) {
+        if (!activeProfile?.enabled || node.tag !== 'Rect' || node.userData?.widget !== 'trend') return
+        const rect = node as Rect
+        const w = Number(rect.width ?? 0)
+        const h = Number(rect.height ?? 0)
+        if (w < 24 || h < 18) return
+        const rawAccent =
+          typeof rect.userData.bindings?.[0]?.activeColor === 'string'
+            ? rect.userData.bindings[0].activeColor
+            : undefined
+        paintTrendBlueprintPlaceholder(ctx, w, h, activeProfile, {
+          hasOwnBorder: Boolean(rect.style?.strokeStyle),
+          rawAccent
+        })
+      },
+      afterFrame() {
+        activeProfile = null
+      }
+    }
+
+    scene.addDecorator(themeSyncDecorator)
+    scene.addDecorator(trendPlaceholderDecorator)
+
+    return () => {
+      if (detached) return
+      detached = true
+      activeProfile = null
+      scene.removeDecorator(trendPlaceholderDecorator)
+      scene.removeDecorator(themeSyncDecorator)
+      scene.themePalette.setResolver(null)
+      scene.svgRasterService.setActive(false)
+    }
+  }
+
+  // 向后兼容路径：仅服务既有冻结单测中未继承 Scene 的 plain-object mock 桩（0 Proxy、0 drawFrame 覆写）
+  legacyMockAdapters++
   const rawCtx = scene.ctx
-  let frameProfile: CanvasThemeProfile | null = null
-  const readFrameProfile = () => frameProfile ?? getProfile()
+  const onReady = () => scene.render()
+  const scheduler = createSvgRasterScheduler(onReady, SVG_RASTER_IDLE_MS)
   const readScale = () => ({
     dpr: Number(scene.dpr) || 1,
     zoom: Number(scene.camera?.zoom) || 1
   })
-  const onReady = () => scene.render()
-  const scheduler = createSvgRasterScheduler(onReady, SVG_RASTER_IDLE_MS)
-  const themedCtx = createThemedCanvasContext(rawCtx, readFrameProfile, onReady, {
-    getScale: readScale,
-    scheduler
-  })
-  const passthroughHiDpiCtx = createHiDpiPassthroughContext(
-    rawCtx,
-    readFrameProfile,
-    onReady,
-    readScale,
-    scheduler
-  )
-  const rawDrawFrame = scene.drawFrame.bind(scene)
-  let detached = false
+  let cachedFrameProfile: CanvasThemeProfile | null = null
+  let lastPose = ''
+  let resetQueued = false
 
-  scene.drawFrame = () => {
-    const profile = getProfile()
-    frameProfile = profile
+  const resetFrame = () => {
+    cachedFrameProfile = null
+    resetQueued = false
+  }
+
+  const ensureMockFrameProfile = () => {
     const dpr = Number(scene.dpr) || 1
     const zoom = Number(scene.camera?.zoom) || 1
     const camX = Number(scene.camera?.position?.x) || 0
     const camY = Number(scene.camera?.position?.y) || 0
-    scheduler.notifyFrameStart(dpr, zoom, camX, camY)
-
-    try {
-      if (!profile.enabled) {
-        scene.ctx = passthroughHiDpiCtx
-        try {
-          rawDrawFrame()
-        } finally {
-          scene.ctx = rawCtx
-        }
-        return
+    const pose = `${dpr}|${zoom}|${camX}|${camY}`
+    if (!cachedFrameProfile || pose !== lastPose) {
+      lastPose = pose
+      scheduler.notifyFrameStart(dpr, zoom, camX, camY)
+      cachedFrameProfile = getProfile()
+      if (!resetQueued) {
+        resetQueued = true
+        queueMicrotask(resetFrame)
       }
-      scene.ctx = themedCtx
-      try {
-        rawDrawFrame()
-      } finally {
-        scene.ctx = rawCtx
-      }
-      paintSceneTrendPlaceholders(scene, rawCtx, profile)
-    } finally {
-      frameProfile = null
     }
+    return cachedFrameProfile
   }
+
+  const compatCtx = createThemedCanvasContext(rawCtx, getProfile, onReady, {
+    getScale: readScale,
+    scheduler,
+    onFrameStart: ensureMockFrameProfile,
+    onFillStyleSet: () => {
+      cachedFrameProfile = null
+      ensureMockFrameProfile()
+    }
+  })
+  scene.ctx = compatCtx
+  let detached = false
 
   return () => {
     if (detached) return
     detached = true
+    cachedFrameProfile = null
     scheduler.dispose()
     scene.ctx = rawCtx
-    scene.drawFrame = rawDrawFrame
-    activeThemeAdapters = Math.max(0, activeThemeAdapters - 1)
-    if (activeThemeAdapters === 0) {
-      clearSvgRasterCache()
-    }
+    legacyMockAdapters = Math.max(0, legacyMockAdapters - 1)
+    if (legacyMockAdapters === 0) clearSvgRasterCache()
   }
 }

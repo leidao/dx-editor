@@ -35,7 +35,7 @@ export default class LineVertexEditor {
     editor.addEventListener(DragEvent.START, this.onDragStart)
     editor.addEventListener(DragEvent.DRAG, this.onDrag)
     editor.addEventListener(DragEvent.END, this.onDragEnd)
-    editor.orbitControler.addEventListener(OrbitEvent.CHANGE, this.refresh)
+    editor.orbitControler.addEventListener(OrbitEvent.CHANGE, this.onOrbitChange)
   }
 
   get selectedLine(): Line | null {
@@ -290,6 +290,12 @@ export default class LineVertexEditor {
 
   private refresh = () => this.editor.sky.render()
 
+  private onOrbitChange = () => {
+    if (this.selectedLine || this.snapIndicator) {
+      this.editor.sky.render()
+    }
+  }
+
   destroy() {
     this.editor.removeEventListener(EditorEvent.SELECTION_CHANGE, this.onSelectionChange)
     this.editor.removeEventListener(EditorEvent.HISTORY_CHANGE, this.refresh)
@@ -298,7 +304,7 @@ export default class LineVertexEditor {
     this.editor.removeEventListener(DragEvent.START, this.onDragStart)
     this.editor.removeEventListener(DragEvent.DRAG, this.onDrag)
     this.editor.removeEventListener(DragEvent.END, this.onDragEnd)
-    this.editor.orbitControler.removeEventListener(OrbitEvent.CHANGE, this.refresh)
+    this.editor.orbitControler.removeEventListener(OrbitEvent.CHANGE, this.onOrbitChange)
     this.updateSnapIndicator(null)
   }
 }
