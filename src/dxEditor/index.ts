@@ -21,11 +21,11 @@ import {
   Group,
   IObject,
   Object2D,
-  OrbitControler,
   OrbitEvent,
   Scene,
   Text,
   Vector2,
+  ViewportController,
   type FitPadding
 } from '@/dxCanvas'
 import { Ruler, Grid, Guideline } from './objects'
@@ -237,7 +237,7 @@ export class EditorView extends EventDispatcher {
   /** 变化层 */
   sky!: Scene
   /** 控制器 */
-  orbitControler!: OrbitControler
+  orbitControler!: ViewportController
   guideline = new Guideline({
     visible: false,
     style: {
@@ -262,18 +262,6 @@ export class EditorView extends EventDispatcher {
   private lastTap?: { x: number, y: number, at: number }
   private static readonly DESKTOP_DRAG_THRESHOLD_PX = 2
   private static readonly TOUCH_DRAG_THRESHOLD_PX = 8
-  private touchPointers = new Map<number, PointerEvent>()
-  private touchPinch?: { anchor: Vector2; distance: number; zoom: number }
-  private touchPendingPanOrTap?: {
-    pointerId: number
-    startX: number
-    startY: number
-    downEvent: PointerEvent
-  }
-  private touchPanning = false
-  private touchGestureMoved = false
-  private pendingTouchMoves = new Map<number, PointerEvent>()
-  private touchMoveRaf: number | null = null
   tool = new ToolManager(this)
   keybord = new KeybordManger(this)
   project: Project = emptyProject()
@@ -318,11 +306,48 @@ export class EditorView extends EventDispatcher {
       maxPixels: DEFAULT_MAX_LAYER_PIXELS,
       maxDpr: () => (isMobileCoarseViewport() ? 2.0 : Infinity)
     })
-    // 控制器相关
-    this.orbitControler = new OrbitControler(this.tree)
-    this.orbitControler.maxZoom = 50
-    // 窄屏及省级主干电网大图幅也要能在「适合窗口」时完整收纳全图边界。
-    this.orbitControler.minZoom = 0.04
+    // 控制器相关（统一委托 ViewportController 处理滚轮平移/指数缩放、双指捏合、rAF 合批与异常清理）
+    this.orbitControler = new ViewportController(this.tree, {
+      minZoom: 0.04,
+      maxZoom: 50,
+      wheelMode: 'pan-unless-ctrl',
+      desktopDragThreshold: EditorView.DESKTOP_DRAG_THRESHOLD_PX,
+      touchDragThreshold: EditorView.TOUCH_DRAG_THRESHOLD_PX,
+      windowPointerTracking: true,
+      hooks: {
+        enabled: () => !this.suspended,
+        onBeforeWheel: event => {
+          if (this.resizing || this.downing) return false
+          if (this.guideline.visible) this.drawingPointer = event
+        },
+        classifyPointerDown: event => this.classifyEditorPointerDown(event),
+        onAbortSinglePointer: () => this.abortSinglePointerAction(true),
+        onPinchStart: () => {
+          this.fitToWindow = false
+          this.lastTap = undefined
+          this.selector.hoverTarget = null
+          this.dispatchEvent(EditorEvent.PINCH_START, new EditorEvent('pinch'))
+        },
+        onGestureStateChange: active => {
+          if (active) {
+            this.fitToWindow = false
+            this.lastTap = undefined
+            this.selector.hoverTarget = null
+          }
+        },
+        onHoverMove: event => this.handleEditorHoverMove(event),
+        onTap: (event, downEvent) => {
+          this.dispatchEvent(MyPointerEvent.DOWN, new MyPointerEvent('down', downEvent))
+          this.dispatchEvent(MyPointerEvent.UP, new MyPointerEvent('up', event))
+          this.vertexEditor.cancel()
+          if (!event.target || (this.domElement?.contains?.(event.target as Node) ?? true)) {
+            this.onTap(event)
+          }
+        },
+        onPassthroughMove: event => this.handleEditorPassthroughMove(event),
+        onPassthroughUp: event => this.handleEditorPassthroughUp(event)
+      }
+    })
 
     this.ground.add(this.grid)
     this.addEventListener(EditorEvent.HISTORY_CHANGE, () => this.grid.adaptTo(this.project.background))
@@ -434,23 +459,7 @@ export class EditorView extends EventDispatcher {
   }
 
   onWheel = (event: WheelEvent) => {
-    if (this.suspended) return
-    event.preventDefault()
-    if (this.resizing || this.downing) return
-    if (this.guideline.visible) this.drawingPointer = event
-    if (event.ctrlKey || event.metaKey) {
-      this.orbitControler.wheel(event)
-    } else {
-      if (!this.orbitControler.enablePan) return
-      const down = new PointerEvent('pointerdown', { clientX: 0, clientY: 0 })
-      this.orbitControler.pointerdown(down)
-      const move = new PointerEvent('pointermove', {
-        clientX: -event.deltaX,
-        clientY: -event.deltaY
-      })
-      this.orbitControler.pointermove(move)
-      this.orbitControler.pointerup()
-    }
+    this.orbitControler?.handleWheel?.(event)
   }
 
   private resizeAt(event: PointerEvent) {
@@ -470,13 +479,6 @@ export class EditorView extends EventDispatcher {
     this.cursor.setCursor('auto')
     this.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: gesture.shape }))
     this.renderContent(false)
-  }
-
-  private getTouchPair() {
-    const [a, b] = this.touchPointers.values()
-    const center = this.tree.getPageByClient((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2)
-    const distance = Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))
-    return { center, distance }
   }
 
   private isTouchOnSelectedTarget(event: PointerEvent): boolean {
@@ -504,118 +506,12 @@ export class EditorView extends EventDispatcher {
 
   /** 立即同步消费尚未派发的触控 pointermove，防止在 pointerup / pointercancel / cancelPointer 丢失最后一帧坐标 */
   flushPendingTouchMove = () => {
-    this.doFlushPendingTouchMove()
-  }
-
-  private doFlushPendingTouchMove() {
-    if (this.touchMoveRaf != null) {
-      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.touchMoveRaf)
-      this.touchMoveRaf = null
-    }
-    if (!this.pendingTouchMoves?.size) return
-    const moves = Array.from(this.pendingTouchMoves.values())
-    this.pendingTouchMoves.clear()
-    if (this.suspended) return
-
-    if (this.touchPinch && (this.touchPointers?.size ?? 0) >= 2) {
-      let lastMatched: PointerEvent | undefined
-      for (const ev of moves) {
-        if (this.touchPointers.has(ev.pointerId)) {
-          this.touchPointers.set(ev.pointerId, ev)
-          lastMatched = ev
-        }
-      }
-      if (lastMatched) {
-        this.applyTouchPinch(lastMatched)
-      }
-      return
-    }
-
-    for (const ev of moves) {
-      this.processTouchMove(ev)
-    }
-  }
-
-  private applyTouchPinch(event: PointerEvent) {
-    if (!this.touchPinch || (this.touchPointers?.size ?? 0) < 2) return
-    const { center, distance } = this.getTouchPair()
-    const { minZoom, maxZoom } = this.orbitControler
-    const { anchor, zoom } = this.touchPinch
-    const nextZoom = Math.max(minZoom, Math.min(maxZoom, (zoom * distance) / this.touchPinch.distance))
-    if (!Number.isFinite(nextZoom) || nextZoom <= 0) return
-    this.fitToWindow = false
-    this.touchGestureMoved = true
-    this.lastTap = undefined
-    this.camera.zoom = nextZoom
-    this.camera.position.set(anchor.x * nextZoom - center.x, anchor.y * nextZoom - center.y)
-    this.orbitControler.dispatchEvent(OrbitEvent.CHANGE, new OrbitEvent('move', event))
-  }
-
-  private processTouchMove(event: PointerEvent) {
-    if (this.suspended) return
-    if (this.touchPointers?.has(event.pointerId)) {
-      this.touchPointers.set(event.pointerId, event)
-    }
-    if (this.touchPinch && (this.touchPointers?.size ?? 0) >= 2) {
-      this.applyTouchPinch(event)
-      return
-    }
-    if (this.touchPanning) {
-      this.fitToWindow = false
-      this.touchGestureMoved = true
-      this.orbitControler.pointermove(event)
-      return
-    }
-    if (this.touchPendingPanOrTap && this.touchPendingPanOrTap.pointerId === event.pointerId) {
-      const dist = Math.hypot(
-        event.clientX - this.touchPendingPanOrTap.startX,
-        event.clientY - this.touchPendingPanOrTap.startY
-      )
-      if (dist <= EditorView.TOUCH_DRAG_THRESHOLD_PX) return
-      const downEv = this.touchPendingPanOrTap.downEvent
-      this.touchPendingPanOrTap = undefined
-      this.touchPanning = true
-      this.touchGestureMoved = true
-      this.fitToWindow = false
-      this.lastTap = undefined
-      this.selector.hoverTarget = null
-      this.orbitControler.pointerdown(downEv)
-      this.orbitControler.pointermove(event)
-      return
-    }
-    if (this.resizing) {
-      this.touchGestureMoved = true
-      this.resizeAt(event)
-      return
-    }
-    if (this.pointer && this.pointer.id !== event.pointerId) return
-    if (this.downing) {
-      if (!this.dragging) {
-        if (
-          this.pointer &&
-          Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) <=
-            EditorView.TOUCH_DRAG_THRESHOLD_PX
-        ) {
-          return
-        }
-        this.lastTap = undefined
-        this.dragging = true
-        this.touchGestureMoved = true
-        this.dispatchEvent(MyDragEvent.START, new MyDragEvent('start', event))
-      } else {
-        this.dispatchEvent(MyDragEvent.DRAG, new MyDragEvent('drag', event))
-      }
-    }
+    this.orbitControler?.flushPendingTouchMove?.()
   }
 
   private abortSinglePointerAction(resetTool = true) {
     this.lastTap = undefined
     this.shiftKey = this.ctrlKey = this.altKey = false
-    this.touchPendingPanOrTap = undefined
-    if (this.touchPanning) {
-      this.touchPanning = false
-      this.orbitControler.pointerup()
-    }
     this.cancelResize()
     if (!this.downing) {
       // A wire or busbar remains live between pointer presses.
@@ -631,7 +527,7 @@ export class EditorView extends EventDispatcher {
     this.dragging = false
     this.vertexEditor.cancel()
     this.selector.cancelDrag()
-    this.orbitControler.pointerup()
+    this.orbitControler?.pointerup?.()
     if (wasDragging && this.lastParallelLanes?.degraded) {
       this.render()
     }
@@ -640,109 +536,25 @@ export class EditorView extends EventDispatcher {
     }
   }
 
-  private cancelPointer = () => {
-    this.doFlushPendingTouchMove()
-    this.abortSinglePointerAction(true)
-    this.touchPointers?.clear()
-    this.touchPinch = undefined
-    this.touchGestureMoved = false
+  cancelPointer = () => {
+    this.orbitControler?.flushPendingTouchMove?.()
+    if (this.orbitControler?.resetGesture) {
+      this.orbitControler.resetGesture(true)
+    } else {
+      this.abortSinglePointerAction(true)
+    }
   }
 
   onPointercancel = (event: PointerEvent) => {
-    this.doFlushPendingTouchMove()
-    if (
-      event?.pointerType === 'touch' &&
-      !this.touchPointers?.has(event.pointerId) &&
-      this.pointer?.id !== event.pointerId &&
-      this.resizing?.pointer !== event.pointerId
-    ) {
-      return
-    }
-    this.cancelPointer()
+    this.orbitControler?.handlePointerCancel?.(event)
   }
 
   onLostPointerCapture = (event: PointerEvent) => {
-    if (!event) return
-    if (event.pointerType === 'touch') {
-      if (this.touchPointers?.has(event.pointerId)) {
-        this.onPointerup(event)
-      }
-      return
-    }
-    if (this.pointer?.id === event.pointerId || this.resizing?.pointer === event.pointerId) {
-      this.cancelPointer()
-    }
+    this.orbitControler?.handleLostPointerCapture?.(event)
   }
 
-  private onGesture = (event: Event) => {
-    event.preventDefault()
-  }
-
-  onPointerdown = (event: PointerEvent) => {
-    if (this.suspended) return
-
-    // 触控专属分流（双指捏合缩放 + 选择工具单指防误触平移）；桌面 mouse / pen 路径 100% 原样保留
-    if (event.pointerType === 'touch') {
-      const touchPointers = (this.touchPointers ??= new Map())
-      this.doFlushPendingTouchMove()
-      if (!touchPointers.has(event.pointerId) && touchPointers.size >= 2) {
-        // 已有双指在画布捏合时忽略第 3 指擦碰，保持头两个活跃触点连续缩放不中断
-        return
-      }
-      touchPointers.set(event.pointerId, event)
-      this.domElement?.setPointerCapture?.(event.pointerId)
-
-      // 第 2 指按下：立即撤销第 1 指未提交动作，无缝进入双指世界锚点捏合缩放 + 平移
-      if (touchPointers.size === 2) {
-        this.abortSinglePointerAction(true)
-        this.touchGestureMoved = true
-        this.selector.hoverTarget = null
-        this.dispatchEvent(EditorEvent.PINCH_START, new EditorEvent('pinch'))
-        const { center, distance } = this.getTouchPair()
-        this.touchPinch = {
-          anchor: this.tree.getWorldByPage(center.x, center.y),
-          distance,
-          zoom: this.camera.zoom
-        }
-        return
-      }
-
-      // 第 1 指按下
-      this.touchPinch = undefined
-      this.touchPanning = false
-      this.touchPendingPanOrTap = undefined
-      this.touchGestureMoved = false
-      if (this.selector.editing) this.selector.closeInnerEditor()
-
-      const corner = this.selectionLayer.hit(event)
-      if (corner) {
-        this.lastTap = undefined
-        const point = this.tree.getWorldByClient(event.clientX, event.clientY)
-        this.resizing = { pointer: event.pointerId, gesture: new ResizeGesture(corner.shape, corner.index, point) }
-        this.cursor.setCursor(corner.cursor)
-        return
-      }
-
-      const isSelectTool = this.tool.getActiveToolName() === 'operationGraph'
-      if (isSelectTool && !this.isTouchOnSelectedTarget(event)) {
-        // 按在空白处或未选中图形上：超过 8px 直接平移画布相机，<= 8px 抬起才按 tap 触发点选
-        this.touchPendingPanOrTap = {
-          pointerId: event.pointerId,
-          startX: event.clientX,
-          startY: event.clientY,
-          downEvent: event
-        }
-        return
-      }
-
-      this.pointer = { id: event.pointerId, x: event.clientX, y: event.clientY }
-      this.downing = true
-      this.dispatchEvent(MyPointerEvent.DOWN, new MyPointerEvent('down', event))
-      return
-    }
-
-    // 忽略非主指针及并发重入，确保桌面单手势单指针原子语义
-    if (event.button !== 0 || event.isPrimary === false || this.downing || this.resizing) return
+  private classifyEditorPointerDown(event: PointerEvent): 'pan' | 'passthrough' | 'ignore' {
+    if (event.pointerType !== 'touch' && (this.downing || this.resizing)) return 'ignore'
     if (this.selector.editing) this.selector.closeInnerEditor()
     const corner = this.selectionLayer.hit(event)
     if (corner) {
@@ -750,39 +562,22 @@ export class EditorView extends EventDispatcher {
       const point = this.tree.getWorldByClient(event.clientX, event.clientY)
       this.resizing = { pointer: event.pointerId, gesture: new ResizeGesture(corner.shape, corner.index, point) }
       this.cursor.setCursor(corner.cursor)
-      return
+      return 'passthrough'
+    }
+    if (event.pointerType === 'touch' && this.tool.getActiveToolName() === 'operationGraph' && !this.isTouchOnSelectedTarget(event)) {
+      return 'pan'
     }
     this.pointer = { id: event.pointerId, x: event.clientX, y: event.clientY }
     this.downing = true
     this.dispatchEvent(MyPointerEvent.DOWN, new MyPointerEvent('down', event))
+    return 'passthrough'
   }
 
-  onPointermove = (event: PointerEvent) => {
-    if (this.suspended) return
-    if (event.pointerType === 'touch') {
-      if (
-        !this.touchPointers?.has(event.pointerId) &&
-        this.pointer?.id !== event.pointerId &&
-        this.resizing?.pointer !== event.pointerId
-      ) {
-        return
-      }
-      ;(this.pendingTouchMoves ??= new Map()).set(event.pointerId, event)
-      if (this.touchMoveRaf == null) {
-        if (typeof requestAnimationFrame === 'function') {
-          this.touchMoveRaf = requestAnimationFrame(() => {
-            this.touchMoveRaf = null
-            this.doFlushPendingTouchMove()
-          })
-        } else {
-          this.doFlushPendingTouchMove()
-        }
-      }
+  private handleEditorHoverMove(event: PointerEvent) {
+    if (this.resizing) {
+      this.resizeAt(event)
       return
     }
-
-    if (this.resizing) return this.resizeAt(event)
-    if (this.pointer && this.pointer.id !== event.pointerId) return
     this.dispatchEvent(MyPointerEvent.MOVE, new MyPointerEvent('move', event))
     if (!this.downing) {
       const corner = this.selectionLayer.hit(event)
@@ -791,13 +586,22 @@ export class EditorView extends EventDispatcher {
         this.cursor.setCursor(this.selector.hoverTarget ? 'move' : 'auto')
       }
     }
+  }
+
+  private handleEditorPassthroughMove(event: PointerEvent) {
+    if (this.resizing) {
+      this.resizeAt(event)
+      return
+    }
+    if (this.pointer && this.pointer.id !== event.pointerId) return
+    if (event.pointerType !== 'touch') {
+      this.dispatchEvent(MyPointerEvent.MOVE, new MyPointerEvent('move', event))
+    }
     if (this.downing) {
       if (!this.dragging) {
-        if (
-          this.pointer &&
-          Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) <
-            EditorView.DESKTOP_DRAG_THRESHOLD_PX
-        ) {
+        const dist = this.pointer ? Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) : 0
+        const isTouch = event.pointerType === 'touch'
+        if (isTouch ? dist <= EditorView.TOUCH_DRAG_THRESHOLD_PX : dist < EditorView.DESKTOP_DRAG_THRESHOLD_PX) {
           return
         }
         this.lastTap = undefined
@@ -809,63 +613,17 @@ export class EditorView extends EventDispatcher {
     }
   }
 
-  onPointerup = (event: PointerEvent) => {
-    if (this.suspended) return
-    if (event.pointerType === 'touch') {
-      this.doFlushPendingTouchMove()
-      const hadTouch = Boolean(this.touchPointers?.delete(event.pointerId))
-      if ((this.touchPointers?.size ?? 0) > 0) {
-        const [remaining] = this.touchPointers.values()
-        if (remaining) {
-          this.touchPinch = undefined
-          this.touchPendingPanOrTap = undefined
-          this.touchPanning = true
-          this.touchGestureMoved = true
-          this.orbitControler.pointerdown(remaining)
-        }
-        return
-      }
-      if (this.touchPinch || this.touchPanning) {
-        this.touchPinch = undefined
-        this.touchPanning = false
-        this.touchPendingPanOrTap = undefined
-        this.touchGestureMoved = false
-        this.orbitControler.pointerup()
-        return
-      }
-      if (this.touchPendingPanOrTap && this.touchPendingPanOrTap.pointerId === event.pointerId) {
-        const pending = this.touchPendingPanOrTap
-        const moved = this.touchGestureMoved
-        this.touchPendingPanOrTap = undefined
-        this.touchGestureMoved = false
-        if (!moved) {
-          this.dispatchEvent(MyPointerEvent.DOWN, new MyPointerEvent('down', pending.downEvent))
-          this.dispatchEvent(MyPointerEvent.UP, new MyPointerEvent('up', event))
-          this.vertexEditor.cancel()
-          if (!event.target || (this.domElement?.contains?.(event.target as Node) ?? true)) {
-            this.onTap(event)
-          }
-        }
-        return
-      }
-      if (hadTouch && this.touchGestureMoved && !this.resizing && !this.downing) {
-        this.touchGestureMoved = false
-        return
-      }
-      this.touchGestureMoved = false
-    }
-
+  private handleEditorPassthroughUp(event: PointerEvent) {
     if (this.resizing) {
       if (this.resizing.pointer !== event.pointerId) return
       const { gesture } = this.resizing
       this.resizeAt(event)
       this.resizing = undefined
-      // 缩放结束补齐非交互终态平行车道分离与跳弧同步（视口未变，不重绘 ground 网格层）
       this.renderContent(false)
       if (gesture.changed) this.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: gesture.shape }))
       return
     }
-    if (!this.downing || this.pointer?.id !== event.pointerId || event.button !== 0) return
+    if (!this.downing || this.pointer?.id !== event.pointerId) return
     this.pointer = undefined
     this.downing = false
     this.dispatchEvent(MyPointerEvent.UP, new MyPointerEvent('up', event))
@@ -874,8 +632,24 @@ export class EditorView extends EventDispatcher {
       this.dispatchEvent(MyDragEvent.END, new MyDragEvent('end', event))
     } else {
       this.vertexEditor.cancel()
-      if (event.target && this.domElement.contains(event.target as Node)) this.onTap(event)
+      const hitInside =
+        event.pointerType === 'touch'
+          ? !event.target || (this.domElement?.contains?.(event.target as Node) ?? true)
+          : Boolean(event.target && this.domElement.contains(event.target as Node))
+      if (hitInside) this.onTap(event)
     }
+  }
+
+  onPointerdown = (event: PointerEvent) => {
+    this.orbitControler?.handlePointerDown?.(event)
+  }
+
+  onPointermove = (event: PointerEvent) => {
+    this.orbitControler?.handlePointerMove?.(event)
+  }
+
+  onPointerup = (event: PointerEvent) => {
+    this.orbitControler?.handlePointerUp?.(event)
   }
   onTap = (event: PointerEvent) => {
     // Each drawing click is a vertex. Only nearby clicks in selection mode
@@ -1024,14 +798,7 @@ export class EditorView extends EventDispatcher {
   }
 
   private finishInput() {
-    if (
-      this.downing ||
-      this.resizing ||
-      (this.touchPointers?.size ?? 0) > 0 ||
-      this.touchPendingPanOrTap ||
-      this.touchPanning ||
-      (this.pendingTouchMoves?.size ?? 0) > 0
-    ) {
+    if (this.downing || this.resizing || this.orbitControler?.hasActivePointers) {
       this.cancelPointer()
     }
     this.lastTap = undefined
@@ -1366,14 +1133,7 @@ export class EditorView extends EventDispatcher {
     if (this.selector?.editing) {
       this.selector.closeInnerEditor(false)
     }
-    if (
-      this.downing ||
-      this.resizing ||
-      (this.touchPointers?.size ?? 0) > 0 ||
-      this.touchPendingPanOrTap ||
-      this.touchPanning ||
-      (this.pendingTouchMoves?.size ?? 0) > 0
-    ) {
+    if (this.downing || this.resizing || this.orbitControler?.hasActivePointers) {
       this.cancelPointer()
     }
     this.lastTap = undefined
@@ -2058,16 +1818,8 @@ export class EditorView extends EventDispatcher {
   }
 
   listen() {
-    /* 滑动滚轮缩放 */
-    this.domElement.addEventListener('wheel', this.onWheel, { passive: false })
-    this.domElement.addEventListener('pointerdown', this.onPointerdown)
-    this.domElement.addEventListener('lostpointercapture', this.onLostPointerCapture)
-    this.domElement.addEventListener('gesturestart', this.onGesture, { passive: false })
-    this.domElement.addEventListener('gesturechange', this.onGesture, { passive: false })
-    window.addEventListener('pointermove', this.onPointermove, { passive: true })
-    window.addEventListener('pointerup', this.onPointerup)
-    window.addEventListener('pointercancel', this.onPointercancel)
-    window.addEventListener('blur', this.cancelPointer)
+    /* 视口滚轮、双指捏合与指针手势监听统一挂载至 ViewportController */
+    this.orbitControler.attach(this.domElement)
     this.addEventListener(EditorEvent.VIEW_CHANGE, () => {
       this.drawingPointer = undefined
       this.sky.render()
@@ -2147,16 +1899,11 @@ export class EditorView extends EventDispatcher {
     this.tool.destroy()
     this.keybord.destroy()
     this.history.destroy()
-    /* 滑动滚轮缩放 */
-    this.domElement.removeEventListener('wheel', this.onWheel)
-    this.domElement.removeEventListener('pointerdown', this.onPointerdown)
-    this.domElement.removeEventListener('lostpointercapture', this.onLostPointerCapture)
-    this.domElement.removeEventListener('gesturestart', this.onGesture)
-    this.domElement.removeEventListener('gesturechange', this.onGesture)
-    window.removeEventListener('pointermove', this.onPointermove)
-    window.removeEventListener('pointerup', this.onPointerup)
-    window.removeEventListener('pointercancel', this.onPointercancel)
-    window.removeEventListener('blur', this.cancelPointer)
+    if (typeof this.orbitControler?.destroy === 'function') {
+      this.orbitControler.destroy()
+    } else {
+      this.orbitControler?.removeAllListeners?.()
+    }
     this.domElement.removeEventListener('contextmenu', this.onContextMenu)
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
@@ -2177,7 +1924,6 @@ export class EditorView extends EventDispatcher {
     this.ruler.destroy()
 
     this.removeAllListeners()
-    this.orbitControler.removeAllListeners()
   }
 
 

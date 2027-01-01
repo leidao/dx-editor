@@ -5,12 +5,12 @@ import {
   Group,
   Line,
   Object2D,
-  OrbitControler,
   OrbitEvent,
   Rect,
   Scene,
   Text,
   Vector2,
+  ViewportController,
   type FitPadding
 } from '@/dxCanvas'
 import { Creator } from '@/dxCanvas/utils'
@@ -109,7 +109,8 @@ function isDarkHex(color?: string): boolean {
 /** One preview = one scene + camera. It has no EditorView, keyboard commands,
  * history, storage or editing controls. */
 export class MonitorBoard extends Scene {
-  private controls: OrbitControler
+  private controls: ViewportController
+  private destroyedBoard = false
   private area?: Pick<Object2D, 'bounds'>[]
   private effects: Presentation[] = []
   private targets: PreviewTargets
@@ -119,7 +120,6 @@ export class MonitorBoard extends Scene {
   private resizeBoard: ResizeObserver
   private animate?: number
   private animateTimer?: ReturnType<typeof setTimeout>
-  private flyFrame?: number
   private pulseUntil = 0
   private pulseDuration = 1600
   private pulseFrame?: number
@@ -127,9 +127,6 @@ export class MonitorBoard extends Scene {
   private elapsed = 0
   private rate = 1
   private previousTime?: number
-  private pointers = new Map<number, PointerEvent>()
-  private pinch?: { anchor: Vector2, distance: number, zoom: number }
-  private moving = false
   private playing = false
   private hasMotion = false
 
@@ -195,13 +192,62 @@ export class MonitorBoard extends Scene {
     this.currentStagePageId = this.multiPageStage ? getActiveDrawingPage(drawing).id : ''
     this.rawBackground = drawing.project.background
     this.darkSurface = isDarkHex(drawing.project.background)
-    this.controls = new OrbitControler(this, { minZoom: 0.04, maxZoom: 16, zoomSpeed: 3 })
-    this.controls.addEventListener(OrbitEvent.CHANGE, () => {
-      if (this.boundsLimitEnabled) this.clampGridCamera()
+    this.controls = new ViewportController(this, {
+      minZoom: 0.04,
+      maxZoom: 16,
+      zoomSpeed: 3,
+      desktopDragThreshold: 4,
+      touchDragThreshold: 8,
+      domElement: container,
+      clampWorldBounds: {
+        bounds: () => this.gridWorldBounds,
+        enabled: () => this.boundsLimitEnabled && Boolean(this.gridWorldBounds) && !this.isTinyContentFixture,
+        keepRatio: () => (this.gridMode ? 0.48 : 0.40)
+      },
+      hooks: {
+        onBeforeWheel: () => {
+          this.fitToWindow = false
+          this.pinned = false
+        },
+        onGestureStateChange: active => {
+          if (active) {
+            this.cancelHoverFrame()
+            this.container.style.cursor = 'grabbing'
+            this.pauseAnimationTick()
+            this.hoveredNode = undefined
+            this.onHover?.(undefined)
+            this.fitToWindow = false
+            this.pinned = false
+          } else {
+            this.container.style.cursor = 'grab'
+            if (!this.destroyedBoard) this.syncAnimationLoop()
+          }
+        },
+        onPinchStart: () => {
+          this.cancelHoverFrame()
+          this.pauseAnimationTick()
+          this.hoveredNode = undefined
+          this.onHover?.(undefined)
+          this.onPinchStart?.()
+        },
+        onHoverMove: event => {
+          this.pendingHover = {
+            clientX: event.clientX,
+            clientY: event.clientY,
+            pointerType: event.pointerType
+          }
+          this.hoverFrame ??= requestAnimationFrame(this.flushHover)
+        },
+        onPointerLeave: () => this.onLeave(),
+        onTap: event => this.handleCanvasTap(event)
+      }
+    })
+    this.controls.addEventListener(OrbitEvent.CHANGE, event => {
       this.zoomChanged(this.camera.zoom)
       if (this.gridMode) this.updateLabelLod()
-      this.onViewportInteract?.()
-      this.render()
+      if (event.type !== 'fly') this.onViewportInteract?.()
+      if (event.type === 'fly') this.flushRender()
+      else this.render()
     })
     const points = new Map(drawing.project.points.map(point => [point.id, point]))
     // Recreate with the original UUIDs. The paste/clone API would replace them.
@@ -234,7 +280,7 @@ export class MonitorBoard extends Scene {
         const bounds = visibleBounds(this.pointed)
         if (bounds) this.centerOn(bounds)
       }
-      if (this.boundsLimitEnabled) this.clampGridCamera()
+      if (this.boundsLimitEnabled) this.controls.applyClamp()
       if (this.gridMode) {
         this.updateLabelLod()
       }
@@ -242,17 +288,7 @@ export class MonitorBoard extends Scene {
     this.watchFonts(reframe)
     this.resizeBoard = new ResizeObserver(reframe)
     this.resizeBoard.observe(container)
-    container.addEventListener('wheel', this.onWheel, { passive: false })
-    container.addEventListener('pointerdown', this.onDown)
-    container.addEventListener('pointermove', this.onMove)
-    container.addEventListener('pointerup', this.onUp)
     container.addEventListener('dblclick', this.onDblClick)
-    container.addEventListener('pointerleave', this.onLeave)
-    container.addEventListener('pointercancel', this.onCancel)
-    container.addEventListener('lostpointercapture', this.onLostCapture)
-    container.addEventListener('gesturestart', this.onGesture, { passive: false })
-    container.addEventListener('gesturechange', this.onGesture, { passive: false })
-    window.addEventListener('blur', this.cancelPan)
     document.addEventListener('visibilitychange', this.onVisibilityChange)
     this.fit()
   }
@@ -354,7 +390,7 @@ export class MonitorBoard extends Scene {
     this.refreshContentBounds()
     this.syncGridCameraLimits()
     if (this.fitToWindow) this.controls.zoomGraph(this.area ?? this.activeFitGraph, this.fitBoxPadding, 2.5)
-    if (this.boundsLimitEnabled) this.clampGridCamera()
+    if (this.boundsLimitEnabled) this.controls.applyClamp()
 
     this.syncFlowSuppression()
     this.updateLabelLod()
@@ -592,7 +628,7 @@ export class MonitorBoard extends Scene {
     this.boundsLimitEnabled = enabled
     this.syncGridCameraLimits()
     if (enabled) {
-      this.clampGridCamera()
+      this.controls.applyClamp()
       this.zoomChanged(this.camera.zoom)
     }
     this.render()
@@ -623,49 +659,7 @@ export class MonitorBoard extends Scene {
       this.controls.minZoom = Math.max(0.02, Math.min(0.08, Number((baseFit * 0.5).toFixed(3))))
       this.controls.maxZoom = Math.max(4.0, Number((baseFit * 8).toFixed(2)))
     }
-    if (this.camera.zoom < this.controls.minZoom) this.camera.zoom = this.controls.minZoom
-    else if (this.camera.zoom > this.controls.maxZoom) this.camera.zoom = this.controls.maxZoom
-  }
-
-  /** 计算给定缩放与目标相机坐标在图幅边界内的安全限位坐标（始终保留主体画幅在屏内，绝不拖出可视区域） */
-  private clampGridCameraPos(zoom: number, rawX: number, rawY: number): { x: number; y: number } {
-    if (!this.boundsLimitEnabled || !this.gridWorldBounds || this.isTinyContentFixture) return { x: rawX, y: rawY }
-    const { minX, minY, maxX, maxY } = this.gridWorldBounds
-    const { viewportWidth, viewportHeight } = this.viewPort
-    if (viewportWidth <= 20 || viewportHeight <= 20) return { x: rawX, y: rawY }
-
-    const scaledW = (maxX - minX) * zoom
-    const scaledH = (maxY - minY) * zoom
-    const ratio = this.gridMode ? 0.48 : 0.40
-    const keepX = Math.min(scaledW * 0.86, viewportWidth * ratio)
-    const keepY = Math.min(scaledH * 0.86, viewportHeight * ratio)
-
-    const minCamX = minX * zoom - (viewportWidth - keepX)
-    const maxCamX = maxX * zoom - keepX
-    const minCamY = minY * zoom - (viewportHeight - keepY)
-    const maxCamY = maxY * zoom - keepY
-
-    const x = minCamX <= maxCamX ? Math.max(minCamX, Math.min(maxCamX, rawX)) : (minCamX + maxCamX) / 2
-    const y = minCamY <= maxCamY ? Math.max(minCamY, Math.min(maxCamY, rawY)) : (minCamY + maxCamY) / 2
-    return { x, y }
-  }
-
-  private clampGridCamera() {
-    if (!this.boundsLimitEnabled || !this.gridWorldBounds || this.isTinyContentFixture) return
-    const clampedZoom = Math.max(this.controls.minZoom, Math.min(this.controls.maxZoom, this.camera.zoom))
-    if (clampedZoom !== this.camera.zoom) this.camera.zoom = clampedZoom
-
-    const rawX = this.camera.position.x
-    const rawY = this.camera.position.y
-    const { x, y } = this.clampGridCameraPos(this.camera.zoom, rawX, rawY)
-    if (x !== rawX || y !== rawY) {
-      this.camera.position.set(x, y)
-      // 同步修正拖拽基准点，保证撞到边界后反向回拖第 1 像素即可跟手响应，零死区粘滞
-      if (this.controls.panning) {
-        this.controls.stage.cameraPosition.x += x - rawX
-        this.controls.stage.cameraPosition.y += y - rawY
-      }
-    }
+    this.controls.applyClamp()
   }
 
   setFocusEntities(entityIds: ReadonlySet<string> | null) {
@@ -750,7 +744,7 @@ export class MonitorBoard extends Scene {
       layer.visible = visible
       this.refreshContentBounds()
       this.syncGridCameraLimits()
-      if (this.boundsLimitEnabled) this.clampGridCamera()
+      if (this.boundsLimitEnabled) this.controls.applyClamp()
       this.syncAnimationLoop()
       this.render()
     }
@@ -1033,64 +1027,14 @@ export class MonitorBoard extends Scene {
     this.prevVisibleLabels = nextVisible
   }
 
-  private stopFly() {
-    if (this.flyFrame !== undefined) {
-      cancelAnimationFrame(this.flyFrame)
-      this.flyFrame = undefined
-    }
-  }
-
-  private animateCameraTo(targetZoom: number, targetX: number, targetY: number, durationMs = 300) {
-    this.stopFly()
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    const clampedZoom = Math.max(this.controls.minZoom, Math.min(this.controls.maxZoom, targetZoom))
-    const clampedTarget = this.clampGridCameraPos(clampedZoom, targetX, targetY)
-    const finalX = clampedTarget.x
-    const finalY = clampedTarget.y
-    const startZoom = this.camera.zoom
-    const startX = this.camera.position.x
-    const startY = this.camera.position.y
-
-    if (
-      reduced ||
-      durationMs <= 0 ||
-      (Math.abs(clampedZoom - startZoom) < 1e-4 && Math.hypot(finalX - startX, finalY - startY) < 1.5)
-    ) {
-      this.camera.zoom = clampedZoom
-      this.camera.position.set(finalX, finalY)
-      this.clampGridCamera()
-      this.zoomChanged(this.camera.zoom)
-      if (this.gridMode) this.updateLabelLod()
-      this.render()
-      return
-    }
-
-    const t0 = performance.now()
-    const step = (now: number) => {
-      this.flyFrame = undefined
-      const raw = Math.min(1, (now - t0) / durationMs)
-      const ease = 1 - Math.pow(1 - raw, 3)
-      this.camera.zoom = startZoom + (clampedZoom - startZoom) * ease
-      this.camera.position.set(startX + (finalX - startX) * ease, startY + (finalY - startY) * ease)
-      this.clampGridCamera()
-      this.zoomChanged(this.camera.zoom)
-      if (this.gridMode) this.updateLabelLod()
-      this.flushRender()
-      if (raw < 1) {
-        this.flyFrame = requestAnimationFrame(step)
-      }
-    }
-    this.flyFrame = requestAnimationFrame(step)
-  }
-
   fit(smooth = false) {
-    this.stopFly()
+    this.controls.cancelFly()
     this.area = undefined
     this.fitToWindow = true
     this.clearFocus()
     const fitTargets = this.activeFitGraph
     if (smooth) {
-      this.flyBoundsList(fitTargets)
+      this.controls.fitBounds(fitTargets, { padding: 44, maxZoom: 2.2, minBoxSize: 40, animate: true, durationMs: 340 })
       return
     }
     this.controls.zoomGraph(fitTargets, this.fitBoxPadding, 2.5)
@@ -1108,7 +1052,7 @@ export class MonitorBoard extends Scene {
     this.fitToWindow = true
     this.area = nodes
     if (smooth) {
-      this.flyBoundsList(nodes)
+      this.controls.fitBounds(nodes, { padding: 44, maxZoom: 2.2, minBoxSize: 40, animate: true, durationMs: 340 })
       return true
     }
     this.controls.zoomGraph(nodes, this.fitBoxPadding, 2.5)
@@ -1117,22 +1061,8 @@ export class MonitorBoard extends Scene {
     return true
   }
 
-  private flyBoundsList(list: Pick<Object2D, 'bounds'>[]) {
-    const box = new Bounds()
-    for (const item of list) box.include(item.bounds)
-    if (!Number.isFinite(box.x) || !Number.isFinite(box.y)) return
-    const { viewportWidth, viewportHeight } = this.viewPort
-    const pad = 44
-    const zx = (viewportWidth - pad * 2) / Math.max(40, box.width)
-    const zy = (viewportHeight - pad * 2) / Math.max(40, box.height)
-    const targetZoom = Math.max(this.controls.minZoom, Math.min(2.2, Math.min(zx, zy)))
-    const targetX = box.x * targetZoom - viewportWidth / 2
-    const targetY = box.y * targetZoom - viewportHeight / 2
-    this.animateCameraTo(targetZoom, targetX, targetY, 340)
-  }
-
   zoomBy(factor: number) {
-    this.stopFly()
+    this.controls.cancelFly()
     this.fitToWindow = false
     this.pinned = false
     if (this.gridMode) {
@@ -1143,7 +1073,7 @@ export class MonitorBoard extends Scene {
       if (Math.abs(nextZoom - this.camera.zoom) < 1e-4) return
       const worldX = (this.camera.position.x + cx) / this.camera.zoom
       const worldY = (this.camera.position.y + cy) / this.camera.zoom
-      this.animateCameraTo(nextZoom, worldX * nextZoom - cx, worldY * nextZoom - cy, 150)
+      this.controls.flyTo({ zoom: nextZoom, x: worldX * nextZoom - cx, y: worldY * nextZoom - cy }, { durationMs: 150 })
       return
     }
     this.controls.zoom(factor)
@@ -1156,7 +1086,7 @@ export class MonitorBoard extends Scene {
   private centerOn(bounds: Bounds) {
     const { viewportWidth, viewportHeight } = this.viewPort
     this.camera.position.set(bounds.x * this.camera.zoom - viewportWidth / 2, bounds.y * this.camera.zoom - viewportHeight / 2)
-    if (this.boundsLimitEnabled) this.clampGridCamera()
+    if (this.boundsLimitEnabled) this.controls.applyClamp()
     if (this.gridMode) {
       this.updateLabelLod()
     }
@@ -1245,11 +1175,9 @@ export class MonitorBoard extends Scene {
         desiredZoom = Math.max(this.camera.zoom, minZoom || 0.72)
       }
       this.startPulse(pulseMs || 1600)
-      this.animateCameraTo(
-        desiredZoom,
-        bounds.x * desiredZoom - viewportWidth / 2,
-        bounds.y * desiredZoom - safeCenterY,
-        300
+      this.controls.flyTo(
+        { zoom: desiredZoom, x: bounds.x * desiredZoom - viewportWidth / 2, y: bounds.y * desiredZoom - safeCenterY },
+        { durationMs: 300 }
       )
       return 'ready'
     }
@@ -1298,11 +1226,9 @@ export class MonitorBoard extends Scene {
     this.startPulse()
 
     if (smooth) {
-      this.animateCameraTo(
-        desired,
-        bounds.x * desired - viewportWidth / 2,
-        bounds.y * desired - safeCenterY,
-        300
+      this.controls.flyTo(
+        { zoom: desired, x: bounds.x * desired - viewportWidth / 2, y: bounds.y * desired - safeCenterY },
+        { durationMs: 300 }
       )
       return 'ready' as const
     }
@@ -1338,63 +1264,6 @@ export class MonitorBoard extends Scene {
     return base
   }
 
-  private onWheel = (event: WheelEvent) => {
-    event.preventDefault()
-    this.stopFly()
-    this.fitToWindow = false
-    this.pinned = false
-    const dy = event.deltaMode === 1 ? event.deltaY * 18 : event.deltaMode === 2 ? event.deltaY * 120 : event.deltaY
-    if (dy === 0) return
-    const intensity = event.ctrlKey ? 0.009 : 0.0022
-    const factor = Math.exp(-Math.max(-160, Math.min(160, dy)) * intensity)
-    this.controls.zoom(factor, this.getPageByClient(event.clientX, event.clientY), event)
-  }
-
-  private touchPair() {
-    const [a, b] = this.pointers.values()
-    const center = this.getPageByClient((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2)
-    const distance = Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))
-    return { center, distance }
-  }
-
-  private onGesture = (event: Event) => {
-    event.preventDefault()
-  }
-
-  private onDown = (event: PointerEvent) => {
-    if (event.pointerType !== 'touch') {
-      if (event.button !== 0 || !event.isPrimary || this.pointers.size > 0) return
-      this.stopFly()
-      this.pointers.set(event.pointerId, event)
-      this.container.setPointerCapture(event.pointerId)
-      this.controls.pointerdown(event)
-      return
-    }
-    // 触控输入：放行任意 pointerId 进入 pointers Map，不因持机手指擦碰外层 UI 占走 isPrimary=true 而瘫痪
-    for (const [id, existing] of this.pointers) {
-      if (existing.pointerType !== 'touch') this.pointers.delete(id)
-    }
-    this.stopFly()
-    if (!this.pointers.has(event.pointerId) && this.pointers.size >= 2) {
-      return
-    }
-    this.pointers.set(event.pointerId, event)
-    this.container.setPointerCapture(event.pointerId)
-    if (this.pointers.size === 1) {
-      this.controls.pointerdown(event)
-      return
-    }
-    // Once a second contact arrives, neither release can be a device tap.
-    this.controls.pointerup()
-    this.moving = true
-    this.pauseAnimationTick()
-    this.hoveredNode = undefined
-    this.onHover?.(undefined)
-    this.onPinchStart?.()
-    const { center, distance } = this.touchPair()
-    this.pinch = { anchor: this.getWorldByPage(center.x, center.y), distance, zoom: this.camera.zoom }
-  }
-
   private cancelHoverFrame() {
     if (this.hoverFrame !== undefined) {
       cancelAnimationFrame(this.hoverFrame)
@@ -1407,7 +1276,7 @@ export class MonitorBoard extends Scene {
     this.hoverFrame = undefined
     const pending = this.pendingHover
     this.pendingHover = undefined
-    if (!pending || this.pointers.size > 0) return
+    if (!pending || this.controls.isGestureActive) return
     const worldPt = this.getWorldByClient(pending.clientX, pending.clientY)
     let { target, candidates } = this.targets.hitAt(worldPt, this, 0)
     if (this.topologySimActive) {
@@ -1470,42 +1339,6 @@ export class MonitorBoard extends Scene {
     }
   }
 
-  private onMove = (event: PointerEvent) => {
-    if (!this.pointers.size) {
-      if (event.pointerType !== 'touch') {
-        this.pendingHover = {
-          clientX: event.clientX,
-          clientY: event.clientY,
-          pointerType: event.pointerType
-        }
-        this.hoverFrame ??= requestAnimationFrame(this.flushHover)
-      }
-      return
-    }
-    this.cancelHoverFrame()
-    const pointer = this.pointers.get(event.pointerId)
-    if (!pointer) return
-    if (!this.moving && Math.hypot(event.clientX - pointer.clientX, event.clientY - pointer.clientY) < 4) return
-    this.pointers.set(event.pointerId, event)
-    this.container.style.cursor = 'grabbing'
-    if (!this.moving) {
-      this.moving = true
-      this.pauseAnimationTick()
-    }
-    this.hoveredNode = undefined
-    this.onHover?.(undefined)
-    this.fitToWindow = false
-    this.pinned = false
-    if (!this.pinch) return this.controls.pointermove(event)
-    const { center, distance } = this.touchPair()
-    const { minZoom, maxZoom } = this.controls
-    const { anchor, zoom } = this.pinch
-    const scale = Math.max(minZoom, Math.min(maxZoom, zoom * distance / this.pinch.distance))
-    this.camera.zoom = scale
-    this.camera.position.set(anchor.x * scale - center.x, anchor.y * scale - center.y)
-    this.controls.dispatchEvent(OrbitEvent.CHANGE, new OrbitEvent('move', event))
-  }
-
   private onLeave = () => {
     this.cancelHoverFrame()
     if (this.hoveredEntityId || this.hoveredNode) {
@@ -1530,130 +1363,106 @@ export class MonitorBoard extends Scene {
     const nextZoom = Math.min(this.controls.maxZoom, this.camera.zoom * 1.8)
     this.fitToWindow = false
     this.pinned = false
-    this.animateCameraTo(nextZoom, worldPt.x * nextZoom - pagePt.x, worldPt.y * nextZoom - pagePt.y, 240)
+    this.controls.flyTo(
+      { zoom: nextZoom, x: worldPt.x * nextZoom - pagePt.x, y: worldPt.y * nextZoom - pagePt.y },
+      { durationMs: 240 }
+    )
   }
 
-  private onUp = (event: PointerEvent) => {
-    if (!this.pointers.delete(event.pointerId)) return
-    const [remaining] = this.pointers.values()
-    if (remaining) {
-      this.pinch = undefined
-      this.controls.pointerdown(remaining)
-      return
-    }
-    if (!this.moving) {
-      this.pinned = false
-      const sameSpot =
-        this.lastClickSpot && Math.hypot(event.clientX - this.lastClickSpot.x, event.clientY - this.lastClickSpot.y) <= 6
-      const nextCycle = sameSpot ? this.lastClickSpot!.cycle + 1 : 0
-      const { target, candidates } = this.hit(event, nextCycle)
-      this.lastClickSpot = target ? { x: event.clientX, y: event.clientY, cycle: nextCycle } : undefined
-      this.pointed = target
-      this.setLocation(undefined)
+  private handleCanvasTap(event: PointerEvent) {
+    this.pinned = false
+    const sameSpot =
+      this.lastClickSpot && Math.hypot(event.clientX - this.lastClickSpot.x, event.clientY - this.lastClickSpot.y) <= 6
+    const nextCycle = sameSpot ? this.lastClickSpot!.cycle + 1 : 0
+    const { target, candidates } = this.hit(event, nextCycle)
+    this.lastClickSpot = target ? { x: event.clientX, y: event.clientY, cycle: nextCycle } : undefined
+    this.pointed = target
+    this.setLocation(undefined)
 
-      if (this.pointed) {
-        const swMeta =
-          this.topologySimActive && this.topologyGraph
-            ? this.topologyGraph.switches.get(this.pointed.uuid)
-            : undefined
-        if (swMeta && this.onTopologySwitchClick) {
-          const sel = this.targets.selection(this.pointed)
-          const effectiveLink = sel?.pageLink ?? this.readValidDirectPageLink(this.pointed)
-          const closed =
-            this.topologyResult?.switchStates.get(swMeta.uuid) ?? swMeta.defaultClosed
-          const containerRect = this.container.getBoundingClientRect()
-          const b = visibleBounds(this.pointed)
-          const pMin = b ? this.getPageByWorld(b.minX, b.minY) : { x: event.clientX - containerRect.left, y: event.clientY - containerRect.top }
-          const pMax = b ? this.getPageByWorld(b.maxX, b.maxY) : pMin
-          this.onTopologySwitchClick({
-            uuid: swMeta.uuid,
-            name: swMeta.name,
-            closed,
-            shiftKey: event.shiftKey,
-            clientX: event.clientX,
-            clientY: event.clientY,
-            anchorLeft: containerRect.left + Math.min(pMin.x, pMax.x),
-            anchorTop: containerRect.top + Math.min(pMin.y, pMax.y),
-            anchorRight: containerRect.left + Math.max(pMin.x, pMax.x),
-            anchorBottom: containerRect.top + Math.max(pMin.y, pMax.y),
-            pageLink: effectiveLink
-          })
-          if (sel?.entityId) {
-            this.selectEntity(sel)
-          }
-          this.onCoLocated?.(undefined)
-          this.startPulse(900)
-          this.render()
-          this.cancelPan()
-          return
+    if (this.pointed) {
+      const swMeta =
+        this.topologySimActive && this.topologyGraph
+          ? this.topologyGraph.switches.get(this.pointed.uuid)
+          : undefined
+      if (swMeta && this.onTopologySwitchClick) {
+        const sel = this.targets.selection(this.pointed)
+        const effectiveLink = sel?.pageLink ?? this.readValidDirectPageLink(this.pointed)
+        const closed =
+          this.topologyResult?.switchStates.get(swMeta.uuid) ?? swMeta.defaultClosed
+        const containerRect = this.container.getBoundingClientRect()
+        const b = visibleBounds(this.pointed)
+        const pMin = b ? this.getPageByWorld(b.minX, b.minY) : { x: event.clientX - containerRect.left, y: event.clientY - containerRect.top }
+        const pMax = b ? this.getPageByWorld(b.maxX, b.maxY) : pMin
+        this.onTopologySwitchClick({
+          uuid: swMeta.uuid,
+          name: swMeta.name,
+          closed,
+          shiftKey: event.shiftKey,
+          clientX: event.clientX,
+          clientY: event.clientY,
+          anchorLeft: containerRect.left + Math.min(pMin.x, pMax.x),
+          anchorTop: containerRect.top + Math.min(pMin.y, pMax.y),
+          anchorRight: containerRect.left + Math.max(pMin.x, pMax.x),
+          anchorBottom: containerRect.top + Math.max(pMin.y, pMax.y),
+          pageLink: effectiveLink
+        })
+        if (sel?.entityId) {
+          this.selectEntity(sel)
         }
-
-        this.onViewportInteract?.()
-        const w = this.pointed.userData?.widget
-        const sel = this.targets.selection(this.pointed)!
-        const isSwitchControl =
-          w === 'breaker' || w === 'tie' || w === 'actionOn' || w === 'actionOff' || w === 'actionToggle'
-        if (sel.pageLink && !isSwitchControl && this.onPageLink) {
-          this.pointed = undefined
-          this.hoveredNode = undefined
-          this.hoveredEntityId = ''
-          this.onHover?.(undefined)
-          this.onCoLocated?.(undefined)
-          this.cancelPan()
-          this.onPageLink(sel.pageLink)
-          return
-        }
-        if (this.onControlAction && (w === 'actionOn' || w === 'actionOff' || w === 'actionToggle')) {
-          const actionRule = ((this.pointed.userData?.bindings ?? []) as Binding[]).find(b => Boolean(b.pointId))
-          if (actionRule) {
-            this.onControlAction(
-              actionRule.pointId,
-              w === 'actionOn' ? 'on' : w === 'actionOff' ? 'off' : 'toggle'
-            )
-          }
-        }
-        this.selectEntity(sel)
-        if (this.onCoLocated) {
-          if (candidates.length > 1) {
-            const entities = candidates
-              .map(node => {
-                const s = this.targets.selection(node)
-                return s ? { entityId: s.entityId, label: node.name || s.entityId, pointId: s.pointId, node } : undefined
-              })
-              .filter((x): x is NonNullable<typeof x> => Boolean(x))
-            const activeIndex = Math.max(0, entities.findIndex(e => e.entityId === sel.entityId))
-            this.onCoLocated(entities.length > 1 ? { entities, activeIndex } : undefined)
-          } else {
-            this.onCoLocated(undefined)
-          }
-        }
-        this.startPulse(1100)
-      } else {
-        this.onViewportInteract?.()
         this.onCoLocated?.(undefined)
-        if (this.gridMode) {
-          this.selectEntity({ entityId: '' })
+        this.startPulse(900)
+        this.render()
+        return
+      }
+
+      this.onViewportInteract?.()
+      const w = this.pointed.userData?.widget
+      const sel = this.targets.selection(this.pointed)!
+      const isSwitchControl =
+        w === 'breaker' || w === 'tie' || w === 'actionOn' || w === 'actionOff' || w === 'actionToggle'
+      if (sel.pageLink && !isSwitchControl && this.onPageLink) {
+        this.pointed = undefined
+        this.hoveredNode = undefined
+        this.hoveredEntityId = ''
+        this.onHover?.(undefined)
+        this.onCoLocated?.(undefined)
+        this.onPageLink(sel.pageLink)
+        return
+      }
+      if (this.onControlAction && (w === 'actionOn' || w === 'actionOff' || w === 'actionToggle')) {
+        const actionRule = ((this.pointed.userData?.bindings ?? []) as Binding[]).find(b => Boolean(b.pointId))
+        if (actionRule) {
+          this.onControlAction(
+            actionRule.pointId,
+            w === 'actionOn' ? 'on' : w === 'actionOff' ? 'off' : 'toggle'
+          )
         }
       }
-      if (this.gridMode) this.updateLabelLod()
-      this.render()
+      this.selectEntity(sel)
+      if (this.onCoLocated) {
+        if (candidates.length > 1) {
+          const entities = candidates
+            .map(node => {
+              const s = this.targets.selection(node)
+              return s ? { entityId: s.entityId, label: node.name || s.entityId, pointId: s.pointId, node } : undefined
+            })
+            .filter((x): x is NonNullable<typeof x> => Boolean(x))
+          const activeIndex = Math.max(0, entities.findIndex(e => e.entityId === sel.entityId))
+          this.onCoLocated(entities.length > 1 ? { entities, activeIndex } : undefined)
+        } else {
+          this.onCoLocated(undefined)
+        }
+      }
+      this.startPulse(1100)
+    } else {
+      this.onViewportInteract?.()
+      this.onCoLocated?.(undefined)
+      if (this.gridMode) {
+        this.selectEntity({ entityId: '' })
+      }
     }
-    this.cancelPan()
-  }
-
-  private onCancel = (event: PointerEvent) => {
-    if (this.pointers.has(event.pointerId)) this.cancelPan()
-  }
-
-  private onLostCapture = (event: PointerEvent) => {
-    if (!this.pointers.delete(event.pointerId)) return
-    const [remaining] = this.pointers.values()
-    if (remaining) {
-      this.pinch = undefined
-      this.controls.pointerdown(remaining)
-      return
-    }
-    this.cancelPan()
+    if (this.gridMode) this.updateLabelLod()
+    this.render()
   }
 
   private pauseAnimationTick() {
@@ -1678,25 +1487,13 @@ export class MonitorBoard extends Scene {
     if (waitMs >= 14) {
       this.animateTimer = setTimeout(() => {
         this.animateTimer = undefined
-        if (this.destroyedBoard || !this.playing || !this.hasMotion || document.hidden || this.moving || this.pinch) {
+        if (this.destroyedBoard || !this.playing || !this.hasMotion || document.hidden || this.controls.isGestureActive) {
           return
         }
         this.animate = requestAnimationFrame(this.tick)
       }, waitMs)
     } else {
       this.animate = requestAnimationFrame(this.tick)
-    }
-  }
-
-  private cancelPan = () => {
-    const wasActive = this.moving || Boolean(this.pinch)
-    this.pointers.clear()
-    this.pinch = undefined
-    this.moving = false
-    this.controls.pointerup()
-    this.container.style.cursor = 'grab'
-    if (wasActive && !this.destroyedBoard) {
-      this.syncAnimationLoop()
     }
   }
 
@@ -1711,8 +1508,7 @@ export class MonitorBoard extends Scene {
 
   private syncAnimationLoop() {
     this.hasMotion = Boolean(this.vfx25d) || this.effects.some(effect => effect.animated && shown(effect.node))
-    const gestureActive = this.moving || Boolean(this.pinch)
-    if (this.playing && this.hasMotion && !document.hidden && !gestureActive) {
+    if (this.playing && this.hasMotion && !document.hidden && !this.controls.isGestureActive) {
       this.previousTime ??= performance.now()
       this.scheduleNextAnimationTick()
     } else {
@@ -1736,7 +1532,7 @@ export class MonitorBoard extends Scene {
 
   private tick = (now: number) => {
     this.animate = undefined
-    if (!this.playing || !this.hasMotion || document.hidden || this.moving || this.pinch) return
+    if (!this.playing || !this.hasMotion || document.hidden || this.controls.isGestureActive) return
     const targetInterval = isMobileCoarseViewport()
       ? MOBILE_MOTION_FRAME_INTERVAL_MS
       : MOTION_FRAME_INTERVAL_MS
@@ -2953,28 +2749,16 @@ export class MonitorBoard extends Scene {
   }
 
   destroy() {
+    this.destroyedBoard = true
     this.playing = false
-    this.stopFly()
     this.stopPulse()
     this.cancelHoverFrame()
     this.pauseAnimationTick()
     this.resizeBoard.disconnect()
-    this.container.removeEventListener('wheel', this.onWheel)
-    this.container.removeEventListener('pointerdown', this.onDown)
-    this.container.removeEventListener('pointermove', this.onMove)
-    this.container.removeEventListener('pointerup', this.onUp)
     this.container.removeEventListener('dblclick', this.onDblClick)
-    this.container.removeEventListener('pointerleave', this.onLeave)
-    this.container.removeEventListener('pointercancel', this.onCancel)
-    this.container.removeEventListener('lostpointercapture', this.onLostCapture)
-    this.container.removeEventListener('gesturestart', this.onGesture)
-    this.container.removeEventListener('gesturechange', this.onGesture)
-    window.removeEventListener('blur', this.cancelPan)
     document.removeEventListener('visibilitychange', this.onVisibilityChange)
-    this.cancelPan()
-    this.controls.removeAllListeners()
+    this.controls.destroy()
     this.pointed = undefined
-    this.hoveredNode = undefined
     this.hoveredNode = undefined
     this.restoreTopologyVisuals()
     this.topologyConductiveNodes.clear()

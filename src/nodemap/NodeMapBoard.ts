@@ -1,4 +1,4 @@
-import { Object2D, OrbitControler, OrbitEvent, Scene, Vector2 } from '@/dxCanvas'
+import { Object2D, OrbitEvent, Scene, Vector2, ViewportController } from '@/dxCanvas'
 import { computeVisibleLabelIds } from './lod'
 import { GridSpatialIndex, type VisibilityFilter } from './spatialIndex'
 import { externalCapsuleSize, NODE_MAP_THEMES, nodeVisualRadius, type ThemePalette } from './theme'
@@ -24,17 +24,6 @@ type PathBatch = {
   all: Path2D
   dashed?: Path2D
   corridorLabels: Array<{ text: string; x: number; y: number; vertical: boolean }>
-}
-
-type FlyTween = {
-  startZoom: number
-  targetZoom: number
-  startPosX: number
-  startPosY: number
-  targetPosX: number
-  targetPosY: number
-  startTime: number
-  durationMs: number
 }
 
 const ALL_NODE_CATEGORIES: readonly NodeCategory[] = [
@@ -179,7 +168,7 @@ export type NodeMapBoardCallbacks = {
  * 2. 动效叠加 Canvas（motionCanvas）：独立承载六工况真实 tide 潮流粒子/方向箭头与选中脉冲光环，相机静止时底图零开销。
  */
 export class NodeMapBoard extends Scene {
-  private readonly controls: OrbitControler
+  private readonly controls: ViewportController
   private readonly motionCanvas = document.createElement('canvas')
   private readonly motionCtx: CanvasRenderingContext2D
   private motionDpr = 1
@@ -205,12 +194,7 @@ export class NodeMapBoard extends Scene {
   private prevShownLabels = new Set<string>()
 
   private lastClickSpot?: { x: number; y: number; index: number; candidateKey: string }
-  private pointers = new Map<number, PointerEvent>()
-  private pinch?: { anchor: Vector2; distance: number; zoom: number }
-  private dragging = false
-  private downClient = { x: 0, y: 0 }
 
-  private flyTween: FlyTween | null = null
   private rafId: number | null = null
   private tickTimer: ReturnType<typeof setTimeout> | null = null
   private lastMotionDrawTime = -Infinity
@@ -241,28 +225,59 @@ export class NodeMapBoard extends Scene {
     this.spatial = new GridSpatialIndex(initialDataset)
     this.rebuildPathBatches()
 
-    this.controls = new OrbitControler(this, { minZoom: 0.1, maxZoom: 3.2, zoomSpeed: 2.8 })
-    this.controls.addEventListener(OrbitEvent.CHANGE, () => {
-      this.clampCamera()
+    this.controls = new ViewportController(this, {
+      minZoom: 0.1,
+      maxZoom: 3.2,
+      zoomSpeed: 2.8,
+      desktopDragThreshold: 4,
+      touchDragThreshold: 8,
+      domElement: container,
+      clampWorldBounds: {
+        bounds: () => this.getPaddedBounds(),
+        keepRatio: 0.48,
+        rightInset: () => this.rightInsetPx,
+        minUsableWidth: 200
+      },
+      hooks: {
+        onGestureStateChange: active => {
+          if (active) {
+            this.cancelLoopHandles()
+            container.style.cursor = 'grabbing'
+            if (this.hovered) {
+              this.hovered = null
+              this.callbacks.onHover(null)
+            }
+          } else if (!this.cleanedUp) {
+            container.style.cursor = this.hovered ? 'pointer' : 'grab'
+            this.ensureLoopState()
+          }
+        },
+        onPinchStart: () => {
+          this.callbacks.onHover(null)
+        },
+        onHoverMove: event => this.handleHoverMove(event),
+        onPointerLeave: () => {
+          if (this.hovered) {
+            this.hovered = null
+            this.callbacks.onHover(null)
+            this.render()
+            this.drawMotionFrame()
+          }
+        },
+        onTap: event => this.handleCanvasTap(event)
+      }
+    })
+    this.controls.addEventListener(OrbitEvent.CHANGE, event => {
       this.callbacks.onZoomChange(this.camera.zoom)
-      this.render()
+      if (event.type === 'fly') this.flushRender()
+      else this.render()
       this.drawMotionFrame()
     })
 
     this.add(new GridBaseLayer(ctx => this.paintBaseScene(ctx)))
 
-    container.addEventListener('wheel', this.onWheel, { passive: false })
-    container.addEventListener('pointerdown', this.onPointerDown)
-    container.addEventListener('pointermove', this.onPointerMove)
-    container.addEventListener('pointerup', this.onPointerUp)
-    container.addEventListener('pointerleave', this.onPointerLeave)
-    container.addEventListener('pointercancel', this.onPointerCancel)
-    container.addEventListener('lostpointercapture', this.onLostPointerCapture)
-    container.addEventListener('gesturestart', this.onGesture, { passive: false })
-    container.addEventListener('gesturechange', this.onGesture, { passive: false })
     container.addEventListener('dblclick', this.onDoubleClick)
     document.addEventListener('visibilitychange', this.onVisibilityChange)
-    window.addEventListener('blur', this.resetPointerGesture)
 
     this.fitAll(false)
     this.ensureLoopState()
@@ -274,7 +289,7 @@ export class NodeMapBoard extends Scene {
     if (this.motionCanvas) this.syncMotionCanvasSize()
     if (this.controls && this.dataset) {
       this.syncCameraLimits()
-      this.clampCamera()
+      this.controls.applyClamp()
     }
   }
 
@@ -301,43 +316,7 @@ export class NodeMapBoard extends Scene {
     )
     this.controls.minZoom = Math.max(0.02, Math.min(0.05, Number((fitZoom * 0.65).toFixed(3))))
     this.controls.maxZoom = 3.2
-    if (this.camera.zoom < this.controls.minZoom) this.camera.zoom = this.controls.minZoom
-    else if (this.camera.zoom > this.controls.maxZoom) this.camera.zoom = this.controls.maxZoom
-  }
-
-  private clampCameraPos(zoom: number, rawX: number, rawY: number): { x: number; y: number } {
-    const { viewportWidth, viewportHeight } = this.viewPort
-    if (viewportWidth <= 20 || viewportHeight <= 20) return { x: rawX, y: rawY }
-    const usableW = Math.max(200, viewportWidth - this.rightInsetPx)
-    const b = this.getPaddedBounds()
-    const scaledW = (b.maxX - b.minX) * zoom
-    const scaledH = (b.maxY - b.minY) * zoom
-    const keepX = Math.min(scaledW * 0.86, usableW * 0.48)
-    const keepY = Math.min(scaledH * 0.86, viewportHeight * 0.48)
-
-    const minCamX = b.minX * zoom - (usableW - keepX)
-    const maxCamX = b.maxX * zoom - keepX
-    const minCamY = b.minY * zoom - (viewportHeight - keepY)
-    const maxCamY = b.maxY * zoom - keepY
-
-    const x = minCamX <= maxCamX ? Math.max(minCamX, Math.min(maxCamX, rawX)) : (minCamX + maxCamX) / 2
-    const y = minCamY <= maxCamY ? Math.max(minCamY, Math.min(maxCamY, rawY)) : (minCamY + maxCamY) / 2
-    return { x, y }
-  }
-
-  private clampCamera() {
-    const clampedZoom = Math.max(this.controls.minZoom, Math.min(this.controls.maxZoom, this.camera.zoom))
-    if (clampedZoom !== this.camera.zoom) this.camera.zoom = clampedZoom
-    const rawX = this.camera.position.x
-    const rawY = this.camera.position.y
-    const { x, y } = this.clampCameraPos(this.camera.zoom, rawX, rawY)
-    if (x !== rawX || y !== rawY) {
-      this.camera.position.set(x, y)
-      if (this.controls.panning) {
-        this.controls.stage.cameraPosition.x += x - rawX
-        this.controls.stage.cameraPosition.y += y - rawY
-      }
-    }
+    this.controls.applyClamp()
   }
 
   private syncMotionCanvasSize() {
@@ -519,7 +498,7 @@ export class NodeMapBoard extends Scene {
   }
 
   zoomBy(factor: number) {
-    this.cancelFly()
+    this.controls.cancelFly()
     const { viewportWidth, viewportHeight } = this.viewPort
     const usableW = Math.max(200, viewportWidth - this.rightInsetPx)
     this.controls.zoom(factor, new Vector2(usableW / 2, viewportHeight / 2))
@@ -559,53 +538,38 @@ export class NodeMapBoard extends Scene {
     maxZoomCap: number,
     animate: boolean
   ) {
-    const { viewportWidth, viewportHeight } = this.viewPort
+    const { viewportWidth } = this.viewPort
     const usableW = Math.max(240, viewportWidth - this.rightInsetPx)
-    const boxW = Math.max(40, maxX - minX)
-    const boxH = Math.max(40, maxY - minY)
-    const fitZoom = Math.min(
-      Math.max(80, usableW - paddingPx * 2) / boxW,
-      Math.max(80, viewportHeight - paddingPx * 2) / boxH,
-      maxZoomCap
+    const rightPad = Math.max(0, viewportWidth - usableW) + paddingPx
+    this.controls.fitBounds(
+      { minX, minY, maxX, maxY },
+      {
+        padding: { top: paddingPx, right: rightPad, bottom: paddingPx, left: paddingPx },
+        maxZoom: maxZoomCap,
+        minBoxSize: 40,
+        animate: animate && this.motionEnabled,
+        respectReducedMotion: false,
+        durationMs: 380
+      }
     )
-    const targetZoom = Math.max(this.controls.minZoom, Math.min(this.controls.maxZoom, fitZoom))
-    this.startFlyToCenter((minX + maxX) / 2, (minY + maxY) / 2, targetZoom, animate)
   }
 
   private startFlyToCenter(worldX: number, worldY: number, targetZoom: number, animate: boolean) {
-    const { viewportWidth, viewportHeight } = this.viewPort
-    const usableCenterX = Math.max(160, viewportWidth - this.rightInsetPx) / 2
-    const centerY = viewportHeight / 2
-    const rawPosX = worldX * targetZoom - usableCenterX
-    const rawPosY = worldY * targetZoom - centerY
-    const { x: targetPosX, y: targetPosY } = this.clampCameraPos(targetZoom, rawPosX, rawPosY)
-
-    if (!animate || !this.motionEnabled) {
-      this.cancelFly()
-      this.camera.zoom = targetZoom
-      this.camera.position.set(targetPosX, targetPosY)
-      this.clampCamera()
-      this.callbacks.onZoomChange(targetZoom)
-      this.render()
-      this.drawMotionFrame()
-      return
-    }
-
-    this.flyTween = {
-      startZoom: this.camera.zoom,
-      targetZoom,
-      startPosX: this.camera.position.x,
-      startPosY: this.camera.position.y,
-      targetPosX,
-      targetPosY,
-      startTime: performance.now(),
-      durationMs: 380
-    }
-    this.ensureLoopState()
-  }
-
-  private cancelFly() {
-    this.flyTween = null
+    const { viewportWidth } = this.viewPort
+    const usableW = Math.max(160, viewportWidth - this.rightInsetPx)
+    this.controls.flyTo(
+      {
+        zoom: targetZoom,
+        worldX,
+        worldY,
+        padding: { top: 0, right: Math.max(0, viewportWidth - usableW), bottom: 0, left: 0 }
+      },
+      {
+        animate: animate && this.motionEnabled,
+        respectReducedMotion: false,
+        durationMs: 380
+      }
+    )
   }
 
   private rebuildPathBatches() {
@@ -1118,7 +1082,6 @@ export class NodeMapBoard extends Scene {
   }
 
   private hasActiveAnimations(): boolean {
-    if (this.flyTween) return true
     if (!this.motionEnabled || document.hidden) return false
     if (this.selection || this.batchNodeIds.size > 0) return true
     for (const edge of this.dataset.edges) {
@@ -1140,11 +1103,6 @@ export class NodeMapBoard extends Scene {
 
   private scheduleNextLoopTick(now: number) {
     if (this.cleanedUp || this.rafId !== null || this.tickTimer !== null) return
-    // flyTween 飞行动画保持 60fps 逐帧推进；纯潮流粒子层锁 30fps 并以低唤醒定时器避免高刷屏空转
-    if (this.flyTween !== null) {
-      this.rafId = requestAnimationFrame(this.tick)
-      return
-    }
     const elapsedSinceDraw = now - this.lastMotionDrawTime
     const waitMs = Math.max(0, Math.floor(PARTICLE_FRAME_INTERVAL_MS - elapsedSinceDraw - 10))
     if (waitMs >= 12) {
@@ -1160,10 +1118,8 @@ export class NodeMapBoard extends Scene {
 
   private ensureLoopState() {
     if (this.cleanedUp) return
-    const gestureActive = this.dragging || Boolean(this.pinch)
     const needLoop =
-      this.flyTween !== null ||
-      (!gestureActive && this.motionEnabled && !document.hidden && this.hasActiveAnimations())
+      !this.controls.isGestureActive && this.motionEnabled && !document.hidden && this.hasActiveAnimations()
     if (needLoop) {
       if (this.rafId === null && this.tickTimer === null) {
         this.lastTickTime = performance.now()
@@ -1179,39 +1135,17 @@ export class NodeMapBoard extends Scene {
     this.rafId = null
     if (this.cleanedUp) return
 
-    let cameraMoved = false
-    if (this.flyTween) {
-      const t = Math.min(1, (now - this.flyTween.startTime) / this.flyTween.durationMs)
-      const ease = 1 - Math.pow(1 - t, 3)
-      const nextZoom = this.flyTween.startZoom + (this.flyTween.targetZoom - this.flyTween.startZoom) * ease
-      const nextX = this.flyTween.startPosX + (this.flyTween.targetPosX - this.flyTween.startPosX) * ease
-      const nextY = this.flyTween.startPosY + (this.flyTween.targetPosY - this.flyTween.startPosY) * ease
-      this.camera.zoom = nextZoom
-      this.camera.position.set(nextX, nextY)
-      this.clampCamera()
-      this.callbacks.onZoomChange(this.camera.zoom)
-      if (t >= 1) this.flyTween = null
-      cameraMoved = true
-    }
-
-    const shouldPaintMotion = cameraMoved || now - this.lastMotionDrawTime >= PARTICLE_FRAME_INTERVAL_MS
-    if (shouldPaintMotion) {
+    if (now - this.lastMotionDrawTime >= PARTICLE_FRAME_INTERVAL_MS) {
       if (this.motionEnabled && !document.hidden) {
         const dt = this.lastTickTime !== null ? Math.min(0.08, Math.max(0, (now - this.lastTickTime) / 1000)) : 0
         this.elapsedSec += dt
       }
       this.lastTickTime = now
       this.lastMotionDrawTime = now
-
-      if (cameraMoved) this.drawFrame()
       this.drawMotionFrame()
     }
 
-    const gestureActive = this.dragging || Boolean(this.pinch)
-    if (
-      this.flyTween !== null ||
-      (!gestureActive && this.motionEnabled && !document.hidden && this.hasActiveAnimations())
-    ) {
+    if (!this.controls.isGestureActive && this.motionEnabled && !document.hidden && this.hasActiveAnimations()) {
       this.scheduleNextLoopTick(now)
     } else {
       this.lastTickTime = null
@@ -1401,188 +1335,50 @@ export class NodeMapBoard extends Scene {
     ctx.restore()
   }
 
-  /* ── 指针手势、防误触点击、共址轮换与缩放交互 ────────────── */
-
-  private onWheel = (event: WheelEvent) => {
-    event.preventDefault()
-    this.cancelFly()
-    const dy = event.deltaMode === 1 ? event.deltaY * 18 : event.deltaMode === 2 ? event.deltaY * 120 : event.deltaY
-    if (dy === 0) return
-    const intensity = event.ctrlKey ? 0.009 : 0.0022
-    const factor = Math.exp(-Math.max(-160, Math.min(160, dy)) * intensity)
-    this.controls.zoom(factor, this.getPageByClient(event.clientX, event.clientY), event)
-  }
+  /* ── 节点悬停、轻点拾取、共址轮换与双击缩放业务策略 ────────────── */
 
   private onDoubleClick = (event: MouseEvent) => {
     event.preventDefault()
-    this.cancelFly()
-    const origin = this.getPageByClient(event.clientX, event.clientY)
-    this.controls.zoom(1.45, origin)
+    this.controls.cancelFly()
+    this.controls.zoom(1.45, this.getPageByClient(event.clientX, event.clientY))
   }
 
-  private touchPair() {
-    const [a, b] = this.pointers.values()
-    const center = this.getPageByClient((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2)
-    const distance = Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))
-    return { center, distance }
-  }
-
-  private onGesture = (event: Event) => {
-    event.preventDefault()
-  }
-
-  private onPointerDown = (event: PointerEvent) => {
-    if (event.pointerType !== 'touch') {
-      if (event.button !== 0 || !event.isPrimary || this.pointers.size > 0) return
-      this.cancelFly()
-      this.pointers.set(event.pointerId, event)
-      this.container.setPointerCapture?.(event.pointerId)
-      this.dragging = false
-      this.downClient = { x: event.clientX, y: event.clientY }
-      this.controls.pointerdown(event)
-      return
-    }
-    // 触控输入：放行任意触点进入 pointers Map，防止左手擦碰顶栏占走 isPrimary=true 后右手双指瘫痪
-    for (const [id, existing] of this.pointers) {
-      if (existing.pointerType !== 'touch') this.pointers.delete(id)
-    }
-    if (!this.pointers.has(event.pointerId) && this.pointers.size >= 2) {
-      return
-    }
-    this.cancelFly()
-    this.pointers.set(event.pointerId, event)
-    this.container.setPointerCapture?.(event.pointerId)
-    if (this.pointers.size === 1) {
-      this.dragging = false
-      this.downClient = { x: event.clientX, y: event.clientY }
-      this.controls.pointerdown(event)
-      return
-    }
-    this.controls.pointerup()
-    this.dragging = true
-    this.cancelLoopHandles()
-    this.callbacks.onHover(null)
-    const { center, distance } = this.touchPair()
-    this.pinch = { anchor: this.getWorldByPage(center.x, center.y), distance, zoom: this.camera.zoom }
-  }
-
-  private onPointerMove = (event: PointerEvent) => {
-    if (!this.pointers.size) {
-      if (event.pointerType === 'touch') return
-      const world = this.getWorldByClient(event.clientX, event.clientY)
-      const hits = this.hitTestWorld(world.x, world.y)
-      const top = hits[0] ?? null
-      const changed = (this.hovered?.kind !== top?.kind) || (this.hovered?.id !== top?.id)
-      this.hovered = top
-      this.container.style.cursor = top ? 'pointer' : 'grab'
-      this.callbacks.onHover(top ? { candidate: top, clientX: event.clientX, clientY: event.clientY } : null)
-      if (changed) {
-        this.render()
-        this.drawMotionFrame()
-        this.ensureLoopState()
-      }
-      return
-    }
-
-    const prev = this.pointers.get(event.pointerId)
-    if (!prev) return
-    if (!this.dragging && Math.hypot(event.clientX - this.downClient.x, event.clientY - this.downClient.y) < 4) {
-      return
-    }
-    this.pointers.set(event.pointerId, event)
-    if (!this.dragging) {
-      this.dragging = true
-      this.cancelLoopHandles()
-    }
-    this.container.style.cursor = 'grabbing'
-    if (this.hovered) {
-      this.hovered = null
-      this.callbacks.onHover(null)
-    }
-
-    if (!this.pinch) {
-      this.controls.pointermove(event)
-      return
-    }
-
-    const { center, distance } = this.touchPair()
-    const scale = Math.max(
-      this.controls.minZoom,
-      Math.min(this.controls.maxZoom, (this.pinch.zoom * distance) / this.pinch.distance)
-    )
-    this.camera.zoom = scale
-    this.camera.position.set(this.pinch.anchor.x * scale - center.x, this.pinch.anchor.y * scale - center.y)
-    this.controls.dispatchEvent(OrbitEvent.CHANGE, new OrbitEvent('move', event))
-  }
-
-  private onPointerUp = (event: PointerEvent) => {
-    if (!this.pointers.delete(event.pointerId)) return
-    const [remaining] = this.pointers.values()
-    if (remaining) {
-      this.pinch = undefined
-      this.controls.pointerdown(remaining)
-      return
-    }
-
-    if (!this.dragging) {
-      const world = this.getWorldByClient(event.clientX, event.clientY)
-      const candidates = this.hitTestWorld(world.x, world.y)
-      if (!candidates.length) {
-        this.lastClickSpot = undefined
-        this.clearSelection()
-      } else {
-        const candidateKey = candidates.map(c => `${c.kind}:${c.id}`).join('|')
-        let pickIdx = 0
-        if (
-          candidates.length > 1 &&
-          this.lastClickSpot &&
-          this.lastClickSpot.candidateKey === candidateKey &&
-          Math.hypot(event.clientX - this.lastClickSpot.x, event.clientY - this.lastClickSpot.y) <= 10
-        ) {
-          pickIdx = (this.lastClickSpot.index + 1) % candidates.length
-        }
-        this.lastClickSpot = { x: event.clientX, y: event.clientY, index: pickIdx, candidateKey }
-        const chosen = candidates[pickIdx]
-        this.selectItem({ kind: chosen.kind, id: chosen.id, candidates }, false)
-      }
-    }
-
-    this.resetPointerGesture()
-  }
-
-  private onPointerLeave = () => {
-    if (!this.pointers.size && this.hovered) {
-      this.hovered = null
-      this.callbacks.onHover(null)
+  private handleHoverMove(event: PointerEvent) {
+    const world = this.getWorldByClient(event.clientX, event.clientY)
+    const hits = this.hitTestWorld(world.x, world.y)
+    const top = hits[0] ?? null
+    const changed = (this.hovered?.kind !== top?.kind) || (this.hovered?.id !== top?.id)
+    this.hovered = top
+    this.container.style.cursor = top ? 'pointer' : 'grab'
+    this.callbacks.onHover(top ? { candidate: top, clientX: event.clientX, clientY: event.clientY } : null)
+    if (changed) {
       this.render()
       this.drawMotionFrame()
-    }
-  }
-
-  private onPointerCancel = (event: PointerEvent) => {
-    if (this.pointers.has(event.pointerId)) this.resetPointerGesture()
-  }
-
-  private onLostPointerCapture = (event: PointerEvent) => {
-    if (!this.pointers.delete(event.pointerId)) return
-    const [remaining] = this.pointers.values()
-    if (remaining) {
-      this.pinch = undefined
-      this.controls.pointerdown(remaining)
-      return
-    }
-    this.resetPointerGesture()
-  }
-
-  private resetPointerGesture = () => {
-    this.pointers.clear()
-    this.pinch = undefined
-    this.dragging = false
-    this.controls.pointerup()
-    if (!this.cleanedUp) {
-      this.container.style.cursor = this.hovered ? 'pointer' : 'grab'
       this.ensureLoopState()
     }
+  }
+
+  private handleCanvasTap(event: PointerEvent) {
+    const world = this.getWorldByClient(event.clientX, event.clientY)
+    const candidates = this.hitTestWorld(world.x, world.y)
+    if (!candidates.length) {
+      this.lastClickSpot = undefined
+      this.clearSelection()
+      return
+    }
+    const candidateKey = candidates.map(c => `${c.kind}:${c.id}`).join('|')
+    let pickIdx = 0
+    if (
+      candidates.length > 1 &&
+      this.lastClickSpot &&
+      this.lastClickSpot.candidateKey === candidateKey &&
+      Math.hypot(event.clientX - this.lastClickSpot.x, event.clientY - this.lastClickSpot.y) <= 10
+    ) {
+      pickIdx = (this.lastClickSpot.index + 1) % candidates.length
+    }
+    this.lastClickSpot = { x: event.clientX, y: event.clientY, index: pickIdx, candidateKey }
+    const chosen = candidates[pickIdx]
+    this.selectItem({ kind: chosen.kind, id: chosen.id, candidates }, false)
   }
 
   private onVisibilityChange = () => {
@@ -1597,21 +1393,10 @@ export class NodeMapBoard extends Scene {
   override destroy() {
     if (this.cleanedUp) return
     this.cleanedUp = true
-    this.cancelFly()
     this.cancelLoopHandles()
-    this.container.removeEventListener('wheel', this.onWheel)
-    this.container.removeEventListener('pointerdown', this.onPointerDown)
-    this.container.removeEventListener('pointermove', this.onPointerMove)
-    this.container.removeEventListener('pointerup', this.onPointerUp)
-    this.container.removeEventListener('pointerleave', this.onPointerLeave)
-    this.container.removeEventListener('pointercancel', this.onPointerCancel)
-    this.container.removeEventListener('lostpointercapture', this.onLostPointerCapture)
-    this.container.removeEventListener('gesturestart', this.onGesture)
-    this.container.removeEventListener('gesturechange', this.onGesture)
     this.container.removeEventListener('dblclick', this.onDoubleClick)
     document.removeEventListener('visibilitychange', this.onVisibilityChange)
-    window.removeEventListener('blur', this.resetPointerGesture)
-    this.controls.removeAllListeners()
+    this.controls.destroy()
     this.motionCanvas.width = 0
     this.motionCanvas.height = 0
     this.motionCanvas.remove()
