@@ -1,6 +1,7 @@
 import { Bounds, generateUUID, type Vector2 } from '../math'
 import { StandStyle, type StandStyleType } from '../style'
 import { type IObject, Object2D, type Object2DType } from './Object2D'
+import { isUnsafeOptionKey } from './types'
 
 export type EllipseType = Object2DType & {
   style?: StandStyleType
@@ -75,6 +76,7 @@ export class Ellipse extends Object2D {
   override setOption(attr: EllipseType) {
     this._bindStyle()
     for (const [key, val] of Object.entries(attr)) {
+      if (isUnsafeOptionKey(key)) continue
       switch (key) {
         case 'position':
         case 'scale':
@@ -85,8 +87,7 @@ export class Ellipse extends Object2D {
           this._style.syncFrom(this.style)
           break
         case 'offset':
-        case 'tag':
-          // 宽容忽略历史废弃死属性 offset 与只读 tag
+          // 宽容忽略历史废弃死属性 offset
           break
         default:
           this[key] = val

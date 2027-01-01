@@ -50,7 +50,7 @@ export default class ImgEditOuter extends EditTool {
       this.editor.sky.render()
       return
     }
-    element.src = element.style.src || element.src
+    element.showTransientSrc(element.style.src || element.src)
     this.updateEditBox(element)
   }
 
@@ -59,15 +59,15 @@ export default class ImgEditOuter extends EditTool {
     const state = element.state
     switch (state) {
       case 'hoverEnter':
-        element.src = element.hoverStyle.src || element.style.src || element.src
+        element.showTransientSrc(element.hoverStyle.src || element.style.src || element.src)
         break;
       case 'select':
-        element.src = element.selectStyle.src || element.style.src || element.src
+        element.showTransientSrc(element.selectStyle.src || element.style.src || element.src)
         break;
       case 'hoverLeave':
       case 'none':
       default:
-        element.src = element.style.src || element.src
+        element.showTransientSrc(element.style.src || element.src)
         break;
     }
     this.editor.sky.render()

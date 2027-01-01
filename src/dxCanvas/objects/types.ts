@@ -33,6 +33,10 @@ export const DIRTY_BOUNDS = 4
 export const DIRTY_CHILD_BOUNDS = 8
 export const DIRTY_ALL = DIRTY_LOCAL_MATRIX | DIRTY_WORLD_MATRIX | DIRTY_BOUNDS
 
+export function isUnsafeOptionKey(key: string): boolean {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype' || key === 'tag'
+}
+
 export interface IObject {
   [key: string]: any
 }

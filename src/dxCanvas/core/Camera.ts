@@ -21,7 +21,7 @@ export class Camera {
   }
   set position(v: Vector2) {
     if (this._position !== v) {
-      this._position.bindChange(undefined)
+      this._position.unbindChange(this._onPositionChange)
       this._position = v
       v?.bindChange?.(this._onPositionChange)
       this._pvDirty = true

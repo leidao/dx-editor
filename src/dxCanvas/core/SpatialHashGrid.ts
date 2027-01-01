@@ -6,6 +6,7 @@ export interface SpatialBoundsLike {
 export interface SpatialNode {
   readonly tag: string
   readonly bounds: SpatialBoundsLike
+  readonly parent?: SpatialNode
   readonly children?: readonly SpatialNode[]
   _paintOrder: number
   _lastQueryTag: number
@@ -20,6 +21,43 @@ const KEY_STRIDE = 67108864
 
 function cellKey(cx: number, cy: number): number {
   return (cx + KEY_OFF) * KEY_STRIDE + (cy + KEY_OFF)
+}
+
+function compareRealTreeOrderDesc(a: SpatialNode, b: SpatialNode): number {
+  if (a === b) return 0
+  let da = 0, db = 0
+  for (let p = a.parent; p; p = p.parent) da++
+  for (let p = b.parent; p; p = p.parent) db++
+  const origDa = da, origDb = db
+  let ca: SpatialNode = a, cb: SpatialNode = b
+  while (da > db) { ca = ca.parent!; da-- }
+  while (db > da) { cb = cb.parent!; db-- }
+  if (ca === cb) return origDb - origDa
+  while (ca.parent && ca.parent !== cb.parent) {
+    ca = ca.parent
+    cb = cb.parent!
+  }
+  const siblings = ca.parent?.children
+  if (Array.isArray(siblings)) {
+    const ia = siblings.indexOf(ca), ib = siblings.indexOf(cb)
+    if (ia !== -1 && ib !== -1 && ia !== ib) return ib - ia
+  }
+  return b._paintOrder - a._paintOrder
+}
+
+function sortRealTreeDesc<T extends SpatialNode>(arr: T[]): T[] {
+  const len = arr.length
+  if (len <= 1) return arr
+  if (len <= 16) {
+    for (let i = 1; i < len; i++) {
+      const cur = arr[i]
+      let j = i - 1
+      while (j >= 0 && compareRealTreeOrderDesc(arr[j], cur) > 0) { arr[j + 1] = arr[j]; j-- }
+      arr[j + 1] = cur
+    }
+    return arr
+  }
+  return arr.sort(compareRealTreeOrderDesc)
 }
 
 function sortDesc<T extends SpatialNode>(arr: T[]): T[] {
@@ -100,11 +138,10 @@ export class SpatialHashGrid<TNode extends SpatialNode> {
       for (let i = 0; i < list.length; i++) {
         const node = list[i]
         node._paintOrder = ++order
+        nextIndexed.add(node)
+        if (!this.indexedSet.has(node)) this.dirtyNodes.add(node)
         if (node.tag === 'Group' && Array.isArray(node.children)) {
           walk(node.children)
-        } else {
-          nextIndexed.add(node)
-          if (!this.indexedSet.has(node)) this.dirtyNodes.add(node)
         }
       }
     }
@@ -163,6 +200,28 @@ export class SpatialHashGrid<TNode extends SpatialNode> {
     }
   }
 
+  /** 帧级绘制顺序同步：零分配刷新 _paintOrder，若检测到绕过 add/remove 的成员变更则自动标记结构脏 */
+  syncPaintOrder(): void {
+    if (this.structureDirty || !this.root) return
+    let order = 0
+    let count = 0
+    const walk = (list: readonly TNode[]): boolean => {
+      for (let i = 0; i < list.length; i++) {
+        const node = list[i]
+        if (!this.indexedSet.has(node)) { this.structureDirty = true; return false }
+        node._paintOrder = ++order
+        count++
+        if (node.tag === 'Group' && Array.isArray(node.children)) {
+          if (!walk(node.children)) return false
+        }
+      }
+      return true
+    }
+    if (walk(this.root.children) && count !== this.indexedSet.size) {
+      this.structureDirty = true
+    }
+  }
+
   flush(): void {
     if (this.structureDirty) this._rebuildStructure()
     if (this.dirtyNodes.size === 0) return
@@ -181,16 +240,18 @@ export class SpatialHashGrid<TNode extends SpatialNode> {
       const bucket = this.cells.get(cellKey(cx, cy))
       if (bucket) {
         for (const node of bucket) {
+          if (node.tag === 'Group') continue
           const b = node.bounds
           if (wx >= b.min.x && wx <= b.max.x && wy >= b.min.y && wy <= b.max.y) res.push(node)
         }
       }
     }
     for (const node of this.oversizedSet) {
+      if (node.tag === 'Group') continue
       const b = node.bounds
       if (wx >= b.min.x && wx <= b.max.x && wy >= b.min.y && wy <= b.max.y) res.push(node)
     }
-    return sortDesc(res)
+    return sortRealTreeDesc(res)
   }
 
   queryBounds(bounds: SpatialBoundsLike): TNode[] {

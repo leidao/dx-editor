@@ -9,13 +9,21 @@ import type { TextType } from './Text'
 type GroupType = TextType & { hitChildren?: boolean }
 
 class Group extends Object2D {
-  children: Object2D[] = []
+  private _children: Object2D[] = []
   override _style = new TextStyle()
   name = '组'
   hitChildren = true
   updatingChildren = false
 
   public override get tag() { return 'Group' }
+
+  get children(): Object2D[] { return this._children }
+  set children(next: Object2D[]) {
+    const arr = Array.isArray(next) ? next : []
+    this._children = arr
+    this._markChildBoundsDirtyOnly()
+    this.getScene()?._markSpatialStructureDirty?.()
+  }
 
   constructor(attr: GroupType = {}) {
     super()
@@ -213,17 +221,19 @@ class Group extends Object2D {
   override computeBoundsBox = (updateChildBoundsBox = false) => {
     if (this.updatingChildren) return
     void this.anchorWorldMatrixRef
+    this._dirtyFlags |= DIRTY_BOUNDS
     const worldChanged = this._boundsWorldVersion !== this._worldVersion
-    if (!worldChanged && (this._dirtyFlags & (DIRTY_BOUNDS | DIRTY_CHILD_BOUNDS)) === 0) {
-      return
-    }
     if (updateChildBoundsBox || worldChanged) {
-      this.updateChildBounds(this.children)
+      this.updateChildBounds(this._children)
     }
+    const x0 = this._bounds.min.x, y0 = this._bounds.min.y, x1 = this._bounds.max.x, y1 = this._bounds.max.y
     this.mergeChildBounds()
     this._boundsWorldVersion = this._worldVersion
     this._dirtyFlags &= ~(DIRTY_BOUNDS | DIRTY_CHILD_BOUNDS)
     this._notifySpatialDirty()
+    if (x0 !== this._bounds.min.x || y0 !== this._bounds.min.y || x1 !== this._bounds.max.x || y1 !== this._bounds.max.y) {
+      this._propagateBoundsDirtyUp()
+    }
     if (this.parent && !this.parent.updatingChildren) {
       this.parent.computeBoundsBox()
     }

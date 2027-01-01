@@ -117,6 +117,7 @@ const Layer: React.FC<Props> = ({ editor: editorProp, focus, onLocate, onClear }
     siblings.splice(siblings.indexOf(source), 1)
     siblings.splice(siblings.indexOf(target) + 1, 0, source)
     siblings.forEach((item, index) => { item.index = index })
+    target.parent.getScene()?.['_markSpatialStructureDirty']?.()
     editor.render()
     editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target: source }))
   }

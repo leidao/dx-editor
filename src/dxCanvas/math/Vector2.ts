@@ -4,7 +4,7 @@ export class Vector2 {
   private _x = 0
   private _y = 0
   readonly isVector2 = true
-  declare private _onChange?: () => void
+  declare private _onChange?: (() => void) | Set<() => void>
 
   constructor(x = 0, y = x) {
     this._x = x
@@ -17,8 +17,38 @@ export class Vector2 {
     })
   }
 
+  private _emitChange(): void {
+    const cb = this._onChange
+    if (!cb) return
+    if (typeof cb === 'function') cb()
+    else for (const fn of cb) fn()
+  }
+
   bindChange(fn?: () => void): this {
-    this._onChange = fn
+    if (!fn) {
+      this._onChange = undefined
+      return this
+    }
+    const cur = this._onChange
+    if (!cur) this._onChange = fn
+    else if (typeof cur === 'function') {
+      if (cur !== fn) this._onChange = new Set([cur, fn])
+    } else {
+      cur.add(fn)
+    }
+    return this
+  }
+
+  unbindChange(fn: () => void): this {
+    const cur = this._onChange
+    if (!cur) return this
+    if (typeof cur === 'function') {
+      if (cur === fn) this._onChange = undefined
+    } else {
+      cur.delete(fn)
+      if (cur.size === 0) this._onChange = undefined
+      else if (cur.size === 1) this._onChange = cur.values().next().value
+    }
     return this
   }
 
@@ -27,7 +57,7 @@ export class Vector2 {
     const cy = this._y !== ny && !(Number.isNaN(this._y) && Number.isNaN(ny))
     this._x = nx
     this._y = ny
-    if (cx || cy) this._onChange?.()
+    if (cx || cy) this._emitChange()
     return this
   }
 
@@ -38,7 +68,7 @@ export class Vector2 {
   set x(value: number) {
     const changed = this._x !== value && !(Number.isNaN(this._x) && Number.isNaN(value))
     this._x = value
-    if (changed) this._onChange?.()
+    if (changed) this._emitChange()
   }
 
   get y(): number {
@@ -48,7 +78,7 @@ export class Vector2 {
   set y(value: number) {
     const changed = this._y !== value && !(Number.isNaN(this._y) && Number.isNaN(value))
     this._y = value
-    if (changed) this._onChange?.()
+    if (changed) this._emitChange()
   }
 
   get width(): number { return this._x }
@@ -85,65 +115,21 @@ export class Vector2 {
     }
   }
 
-  clone(): Vector2 {
-    return new Vector2(this._x, this._y)
-  }
-
-  copy(v: { x: number; y: number }): this {
-    return this._commit(v.x, v.y)
-  }
-
-  add(v: { x: number; y: number }): this {
-    return this._commit(this._x + v.x, this._y + v.y)
-  }
-
-  addScalar(s: number): this {
-    return this._commit(this._x + s, this._y + s)
-  }
-
-  addVectors(a: { x: number; y: number }, b: { x: number; y: number }): this {
-    return this._commit(a.x + b.x, a.y + b.y)
-  }
-
-  addScaledVector(v: { x: number; y: number }, s: number): this {
-    return this._commit(this._x + v.x * s, this._y + v.y * s)
-  }
-
-  sub(v: { x: number; y: number }): this {
-    return this._commit(this._x - v.x, this._y - v.y)
-  }
-
-  subScalar(s: number): this {
-    return this._commit(this._x - s, this._y - s)
-  }
-
-  subVectors(a: { x: number; y: number }, b: { x: number; y: number }): this {
-    return this._commit(a.x - b.x, a.y - b.y)
-  }
-
-  multiply(v: { x: number; y: number }): this {
-    return this._commit(this._x * v.x, this._y * v.y)
-  }
-
-  multiplyScalar(scalar: number): this {
-    return this._commit(this._x * scalar, this._y * scalar)
-  }
-
-  divide(v: { x: number; y: number }): this {
-    return this._commit(this._x / v.x, this._y / v.y)
-  }
-
-  divideScalar(scalar: number): this {
-    return this.multiplyScalar(1 / scalar)
-  }
-
-  min(v: { x: number; y: number }): this {
-    return this._commit(Math.min(this._x, v.x), Math.min(this._y, v.y))
-  }
-
-  max(v: { x: number; y: number }): this {
-    return this._commit(Math.max(this._x, v.x), Math.max(this._y, v.y))
-  }
+  clone(): Vector2 { return new Vector2(this._x, this._y) }
+  copy(v: { x: number; y: number }): this { return this._commit(v.x, v.y) }
+  add(v: { x: number; y: number }): this { return this._commit(this._x + v.x, this._y + v.y) }
+  addScalar(s: number): this { return this._commit(this._x + s, this._y + s) }
+  addVectors(a: { x: number; y: number }, b: { x: number; y: number }): this { return this._commit(a.x + b.x, a.y + b.y) }
+  addScaledVector(v: { x: number; y: number }, s: number): this { return this._commit(this._x + v.x * s, this._y + v.y * s) }
+  sub(v: { x: number; y: number }): this { return this._commit(this._x - v.x, this._y - v.y) }
+  subScalar(s: number): this { return this._commit(this._x - s, this._y - s) }
+  subVectors(a: { x: number; y: number }, b: { x: number; y: number }): this { return this._commit(a.x - b.x, a.y - b.y) }
+  multiply(v: { x: number; y: number }): this { return this._commit(this._x * v.x, this._y * v.y) }
+  multiplyScalar(scalar: number): this { return this._commit(this._x * scalar, this._y * scalar) }
+  divide(v: { x: number; y: number }): this { return this._commit(this._x / v.x, this._y / v.y) }
+  divideScalar(scalar: number): this { return this.multiplyScalar(1 / scalar) }
+  min(v: { x: number; y: number }): this { return this._commit(Math.min(this._x, v.x), Math.min(this._y, v.y)) }
+  max(v: { x: number; y: number }): this { return this._commit(Math.max(this._x, v.x), Math.max(this._y, v.y)) }
 
   clamp(min: { x: number; y: number }, max: { x: number; y: number }): this {
     return this._commit(
@@ -261,6 +247,10 @@ export class Vector2 {
     array[offset] = this._x
     array[offset + 1] = this._y
     return array as [number, number]
+  }
+
+  toJSON(): { x: number; y: number } {
+    return { x: this._x, y: this._y }
   }
 
   rotate(angle: number): this {

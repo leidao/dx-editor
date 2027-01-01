@@ -1860,6 +1860,7 @@ export class EditorView extends EventDispatcher {
       if (order.every((item, index) => item === parent.children[index])) continue
       parent.children = order
       order.forEach((item, index) => { item.index = index })
+      parent.getScene()?.['_markSpatialStructureDirty']?.()
       changed = true
     }
     if (changed) {

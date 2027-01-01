@@ -238,6 +238,11 @@ export class Line extends Object2D {
     this._bounds.max.set(maxX + padX, maxY + padY)
   }
 
+  override computeBoundsBox(updateParentBoundsBox = true) {
+    this.outline = undefined
+    super.computeBoundsBox(updateParentBoundsBox)
+  }
+
   /** 零分配标量拾取：世界空间直接计算点到折线段距离平方（0 Vector2 分配） */
   isPointInGraph(point: Vector2) {
     if (!this.isPointInBounds(point)) return false

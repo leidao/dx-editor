@@ -7,7 +7,7 @@ import { BasicStyle, type BasicStyleType } from '../style'
 import { computeVisualOverflowPad, crtPath } from './ObjectUtils'
 import {
   cloneJsonObject, DIRTY_ALL, DIRTY_BOUNDS, DIRTY_CHILD_BOUNDS,
-  DIRTY_LOCAL_MATRIX, DIRTY_WORLD_MATRIX, type IObject, type IParentNode, type Object2DType
+  DIRTY_LOCAL_MATRIX, DIRTY_WORLD_MATRIX, isUnsafeOptionKey, type IObject, type IParentNode, type Object2DType
 } from './types'
 import type { Scene } from '../core/Scene'
 import type { Group } from './Group'
@@ -78,7 +78,7 @@ abstract class Object2D extends EventDispatcher {
   get position(): Vector2 { return this._position }
   set position(v: Vector2) {
     if (this._position === v) return
-    this._position.bindChange(undefined)
+    this._position.unbindChange(this._onTransformChange)
     this._position = v
     v?.bindChange?.(this._onTransformChange)
     this.markTransformDirty()
@@ -87,7 +87,7 @@ abstract class Object2D extends EventDispatcher {
   get scale(): Vector2 { return this._scale }
   set scale(v: Vector2) {
     if (this._scale === v) return
-    this._scale.bindChange(undefined)
+    this._scale.unbindChange(this._onTransformChange)
     this._scale = v
     v?.bindChange?.(this._onTransformChange)
     this.markTransformDirty()
@@ -210,9 +210,10 @@ abstract class Object2D extends EventDispatcher {
   setOption(attr: Object2DType) {
     this._bindStyle()
     for (const [key, val] of Object.entries(attr)) {
+      if (isUnsafeOptionKey(key)) continue
       if (key === 'position' || key === 'scale') this[key].fromArray(val)
       else if (key === 'style') { this.style = val ?? {}; this._style.syncFrom(this.style) }
-      else if (key !== 'tag') this[key] = val
+      else this[key] = val
     }
   }
 
@@ -229,11 +230,8 @@ abstract class Object2D extends EventDispatcher {
   }
 
   transform(ctx: CanvasRenderingContext2D) {
-    ctx.translate(this._position.x, this._position.y)
-    ctx.rotate(this._rotate)
-    ctx.scale(this._scale.x, this._scale.y)
+    ctx.translate(this._position.x, this._position.y); ctx.rotate(this._rotate); ctx.scale(this._scale.x, this._scale.y)
   }
-
   remove() { if (this.parent) this.parent.remove(this) }
   getScene(): Scene | null {
     return this.tag === 'Scene' ? (this as unknown as Scene) : (typeof this.parent?.getScene === 'function' ? this.parent.getScene() : null)
@@ -265,14 +263,11 @@ abstract class Object2D extends EventDispatcher {
     const { min: { x: x0, y: y0 }, max: { x: x1, y: y1 } } = this.bounds
     crtPath(ctx, [x0, y0, x1, y0, x1, y1, x0, y1])
   }
-
   isPointInBounds({ x, y }: Vector2) {
     const { min: { x: minX, y: minY }, max: { x: maxX, y: maxY } } = this.bounds
     return x >= minX && x <= maxX && y >= minY && y <= maxY
   }
-
   abstract drawShape(ctx: CanvasRenderingContext2D): void
-
   getLocalContentBounds(out: Bounds = new Bounds()): Bounds { out.clear(); return out }
 
   expandTransformedContentBounds(target: Bounds, matrix: Matrix3): void {
@@ -311,10 +306,16 @@ abstract class Object2D extends EventDispatcher {
   }
 
   public computeBoundsBox(updateParentBoundsBox = true) {
+    this._dirtyFlags |= DIRTY_BOUNDS
+    const x0 = this._bounds.min.x, y0 = this._bounds.min.y, x1 = this._bounds.max.x, y1 = this._bounds.max.y
     this._refreshBoundsOnly()
     const p = this.parent as IParentNode | undefined
-    if (updateParentBoundsBox && p && !p.updatingChildren && typeof p.computeBoundsBox === 'function') {
-      if (p.tag === 'Scene' || (p._dirtyFlags & (DIRTY_BOUNDS | DIRTY_CHILD_BOUNDS)) !== 0) p.computeBoundsBox()
+    if (!p) return
+    if (x0 !== this._bounds.min.x || y0 !== this._bounds.min.y || x1 !== this._bounds.max.x || y1 !== this._bounds.max.y) {
+      this._propagateBoundsDirtyUp()
+    }
+    if (updateParentBoundsBox && !p.updatingChildren && typeof p.computeBoundsBox === 'function') {
+      p.computeBoundsBox()
     }
   }
 

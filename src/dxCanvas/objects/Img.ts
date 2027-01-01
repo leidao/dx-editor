@@ -4,7 +4,7 @@ import { Matrix3 } from '../math/Matrix3'
 import { Vector2 } from '../math/Vector2'
 import { BasicStyle, type BasicStyleType } from '../style/BasicStyle'
 import { cloneJsonObject, type IObject, Object2D, type Object2DType } from './Object2D'
-import { DIRTY_BOUNDS, DIRTY_WORLD_MATRIX } from './types'
+import { DIRTY_BOUNDS, DIRTY_WORLD_MATRIX, isUnsafeOptionKey } from './types'
 
 export type ImgType = Object2DType & {
   image?: CanvasImageSource
@@ -71,7 +71,7 @@ export class Img extends Object2D {
   get offset(): Vector2 { return this._offset }
   set offset(val: Vector2) {
     if (this._offset !== val) {
-      this._offset.bindChange(undefined)
+      this._offset.unbindChange(this._onOffsetChange)
       this._offset = val
       val?.bindChange?.(this._onOffsetChange)
       this._onOffsetChange()
@@ -81,7 +81,7 @@ export class Img extends Object2D {
   get size(): Vector2 { return this._size }
   set size(val: Vector2) {
     if (this._size !== val) {
-      this._size.bindChange(undefined)
+      this._size.unbindChange(this._onSizeChange)
       this._size = val
       val?.bindChange?.(this._onSizeChange)
       this.markBoundsDirty()
@@ -104,21 +104,34 @@ export class Img extends Object2D {
   set src(value: string) {
     const next = typeof value === 'string' ? value : ''
     setImageElementSrc(this.image, next)
-    // 兼容 hoverStyle.src / selectStyle.src 临时显示切换，不覆盖持久化设计源真源
+    // 兼容既有冻结单测 projectDocument.test.mjs 直接赋 img.src = hoverStyle.src / selectStyle.src 的历史临时切图契约；
+    // 编辑器运行时临时切图已迁移至 showTransientSrc()，显式无条件修改设计源请调用 setDesignSrc() 或 setOption({ src })。
     const isTransientOverride = Boolean(
       next &&
       this._designSrc &&
       next !== this._designSrc &&
       (next === this.hoverStyle?.src || next === this.selectStyle?.src)
     )
-    if (!isTransientOverride) {
-      this._designSrc = next
-      if (this.style && 'src' in this.style) {
-        const clean = { ...this.style }
-        delete clean.src
-        this.style = clean
-      }
+    if (!isTransientOverride) this.setDesignSrc(next)
+  }
+
+  /** 无条件更新持久化设计源真源（即使新值与 hoverStyle.src / selectStyle.src 相同也照常写入 toJSON().src） */
+  setDesignSrc(value: string): this {
+    const next = typeof value === 'string' ? value : ''
+    this._designSrc = next
+    setImageElementSrc(this.image, next)
+    if (this.style && 'src' in this.style) {
+      const clean = { ...this.style }
+      delete clean.src
+      this.style = clean
     }
+    return this
+  }
+
+  /** 仅临时切换画布显示的图像元素源（用于 hoverStyle.src / selectStyle.src），绝不改动持久化 _designSrc */
+  showTransientSrc(url?: string): void {
+    const target = typeof url === 'string' && url ? url : this._designSrc
+    setImageElementSrc(this.image, target)
   }
 
   private _ingestStyle(rawStyle: BasicStyleType | undefined): string | undefined {
@@ -138,6 +151,7 @@ export class Img extends Object2D {
     let explicitSrc: string | undefined
     let styleLegacySrc: string | undefined
     for (const [key, val] of Object.entries(attr)) {
+      if (isUnsafeOptionKey(key)) continue
       switch (key) {
         case 'src':
           explicitSrc = typeof val === 'string' ? val : ''
@@ -151,17 +165,12 @@ export class Img extends Object2D {
         case 'size':
           this[key].fromArray(val)
           break
-        case 'tag':
-          break
         default:
           this[key] = val
       }
     }
     const resolvedSrc = styleLegacySrc ?? explicitSrc
-    if (resolvedSrc !== undefined) {
-      this._designSrc = resolvedSrc
-      setImageElementSrc(this.image, resolvedSrc)
-    }
+    if (resolvedSrc !== undefined) this.setDesignSrc(resolvedSrc)
   }
 
   /** 内部只读内容世界矩阵缓存：anchorWorldMatrixRef × Translate(offset.x, offset.y) */
@@ -228,15 +237,12 @@ export class Img extends Object2D {
     const e = this.contentWorldMatrixRef.elements
     const a = e[0], b = e[1], c = e[3], d = e[4], tx = e[6], ty = e[7]
     const det = a * d - b * c
-    let lx = 0
-    let ly = 0
-    if (det !== 0) {
-      const invDet = 1 / det
-      const dx = point.x - tx
-      const dy = point.y - ty
-      lx = (d * dx - c * dy) * invDet
-      ly = (-b * dx + a * dy) * invDet
-    }
+    if (Math.abs(det) < 1e-12) return false
+    const invDet = 1 / det
+    const dx = point.x - tx
+    const dy = point.y - ty
+    const lx = (d * dx - c * dy) * invDet
+    const ly = (-b * dx + a * dy) * invDet
     const sx = this._size.x
     const sy = this._size.y
     return lx >= Math.min(0, sx) && lx <= Math.max(0, sx) &&

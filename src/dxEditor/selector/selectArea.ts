@@ -57,7 +57,7 @@ export class SelectArea {
         }
       }
       for (const selected of [...this.editor.selector.leafList.data.values()]) {
-        if (!hitTopSet.has(selected)) {
+        if (selected.parent === tree && !hitTopSet.has(selected)) {
           oldList ??= this.editor.selector.leafList.clone()
           this.editor.selector.removeItem(selected)
         }

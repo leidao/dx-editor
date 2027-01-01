@@ -130,6 +130,7 @@ class Scene extends Group {
     if (this.pendingSize) this.setViewPort(this.pendingSize.width, this.pendingSize.height)
     const { ctx, children, autoClear, camera } = this
     const { width, height } = this.viewPort
+    this._spatialGrid?.syncPaintOrder()
     this.computeBoundsBox()
     ctx.save()
     if (autoClear) ctx.clearRect(0, 0, width, height)

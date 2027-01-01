@@ -1,7 +1,7 @@
 import { Bounds, generateUUID, Matrix3, Vector2 } from '../math'
 import { TextStyle, type TextStyleType } from '../style'
 import { type IObject, Object2D, type Object2DType } from './Object2D'
-import { DIRTY_BOUNDS, DIRTY_WORLD_MATRIX } from './types'
+import { DIRTY_BOUNDS, DIRTY_WORLD_MATRIX, isUnsafeOptionKey } from './types'
 
 export type TextType = Object2DType & {
   text?: string
@@ -103,7 +103,7 @@ export class Text extends Object2D {
   get offset(): Vector2 { return this._offset }
   set offset(val: Vector2) {
     if (this._offset !== val) {
-      this._offset.bindChange(undefined)
+      this._offset.unbindChange(this._onOffsetChange)
       this._offset = val
       val?.bindChange?.(this._onOffsetChange)
       this._onOffsetChange()
@@ -157,13 +157,12 @@ export class Text extends Object2D {
   override setOption(attr: TextType) {
     this._bindStyle()
     for (const [key, val] of Object.entries(attr)) {
+      if (isUnsafeOptionKey(key)) continue
       switch (key) {
         case 'position':
         case 'scale':
         case 'offset':
           this[key].fromArray(val)
-          break
-        case 'tag':
           break
         case 'style':
           this.style = val ?? {}
