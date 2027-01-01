@@ -5,7 +5,7 @@ import {
   InfoCircleOutlined
 } from '@ant-design/icons'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { isEffectiveBusbar } from '#core/topology/lineRole'
+import { getEffectiveLineRole, isEffectiveBusbar } from '#core/topology/lineRole'
 import type { IObject } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
 import { BUILTIN_SYMBOL_IDS_SET } from '@/dxEditor/customSymbol/schema'
@@ -35,6 +35,57 @@ const PRESET_CAPSULE_LABELS: Record<string, string> = {
   'interlock-10kv-bay': '10kV 五防检修间隔'
 }
 
+export function partitionDslPreviewChildren(children: readonly IObject[]) {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+
+  const wireList: IObject[] = []
+  const busList: IObject[] = []
+  const imgList: IObject[] = []
+  const textList: IObject[] = []
+
+  for (const item of children) {
+    const box = computeObjectAabb(item)
+    if (box) {
+      minX = Math.min(minX, box.minX)
+      minY = Math.min(minY, box.minY)
+      maxX = Math.max(maxX, box.maxX)
+      maxY = Math.max(maxY, box.maxY)
+    }
+    if (item.tag === 'Line') {
+      if (isEffectiveBusbar(item)) busList.push(item)
+      else if (getEffectiveLineRole(item) === 'wire') wireList.push(item)
+    } else if (item.tag === 'Img') {
+      imgList.push(item)
+    } else if (item.tag === 'Text') {
+      textList.push(item)
+    }
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
+    minX = 0
+    minY = 0
+    maxX = 600
+    maxY = 400
+  }
+
+  const pad = 36
+  const vx = Math.floor(minX - pad)
+  const vy = Math.floor(minY - pad)
+  const vw = Math.max(240, Math.ceil(maxX - minX + pad * 2))
+  const vh = Math.max(180, Math.ceil(maxY - minY + pad * 2))
+
+  return {
+    viewBox: `${vx} ${vy} ${vw} ${vh}`,
+    wires: wireList,
+    busbars: busList,
+    images: imgList,
+    texts: textList
+  }
+}
+
 export function DslLiveSvgPreview({
   compiled,
   theme
@@ -42,56 +93,10 @@ export function DslLiveSvgPreview({
   compiled: CompileDslSuccess
   theme: 'light' | 'dark'
 }) {
-  const { viewBox, wires, busbars, images, texts } = useMemo(() => {
-    let minX = Infinity
-    let minY = Infinity
-    let maxX = -Infinity
-    let maxY = -Infinity
-
-    const wireList: IObject[] = []
-    const busList: IObject[] = []
-    const imgList: IObject[] = []
-    const textList: IObject[] = []
-
-    for (const item of compiled.children) {
-      const box = computeObjectAabb(item)
-      if (box) {
-        minX = Math.min(minX, box.minX)
-        minY = Math.min(minY, box.minY)
-        maxX = Math.max(maxX, box.maxX)
-        maxY = Math.max(maxY, box.maxY)
-      }
-      if (item.tag === 'Line') {
-        if (isEffectiveBusbar(item)) busList.push(item)
-        else if (item.userData?.role !== 'drawing') wireList.push(item)
-      } else if (item.tag === 'Img') {
-        imgList.push(item)
-      } else if (item.tag === 'Text') {
-        textList.push(item)
-      }
-    }
-
-    if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
-      minX = 0
-      minY = 0
-      maxX = 600
-      maxY = 400
-    }
-
-    const pad = 36
-    const vx = Math.floor(minX - pad)
-    const vy = Math.floor(minY - pad)
-    const vw = Math.max(240, Math.ceil(maxX - minX + pad * 2))
-    const vh = Math.max(180, Math.ceil(maxY - minY + pad * 2))
-
-    return {
-      viewBox: `${vx} ${vy} ${vw} ${vh}`,
-      wires: wireList,
-      busbars: busList,
-      images: imgList,
-      texts: textList
-    }
-  }, [compiled])
+  const { viewBox, wires, busbars, images, texts } = useMemo(
+    () => partitionDslPreviewChildren(compiled.children),
+    [compiled.children]
+  )
 
   return (
     <svg

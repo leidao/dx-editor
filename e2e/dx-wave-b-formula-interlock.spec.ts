@@ -674,9 +674,12 @@ test('AC5 & AC6: 含公式工程导入导出还原、循环依赖坏 JSON 安全
     expect(await computeContrast(page, '[data-testid="interlock-block-message"]')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '[data-testid="interlock-temp-disable"]')).toBeGreaterThanOrEqual(4.5)
 
-    void themeSwitch
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: themeSwitch }).click()
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-theme',
+      themeSwitch === '切换暗色主题' ? 'dark' : 'light'
+    )
     await page.waitForTimeout(100)
   }
 
@@ -752,7 +755,8 @@ if (shotsDir) {
     await expect(run).toBeVisible()
     await expectDrawing(page, '.dx-run-canvas canvas')
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: '切换暗色主题' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await run.getByTestId('drill-menu-trigger').click()
     await page.getByTestId('switching-ticket-toggle').click()
     await disableBoundsLimitIfActive(run)
@@ -771,7 +775,8 @@ if (shotsDir) {
     // 3) wave-b-ticket-mobile-390.png（390×844 手机端：顶栏下方 >= 44px 单行当前步骤条 + 裸露画布零遮挡）
     await run.getByTestId('ticket-reset-btn').click()
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: '切换亮色主题' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await page.setViewportSize({ width: 390, height: 844 })
     await run.getByRole('button', { name: '适合窗口' }).click()
     await expect(run.getByTestId('ticket-mobile-bar')).toBeVisible()

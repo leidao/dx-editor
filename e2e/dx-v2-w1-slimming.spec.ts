@@ -98,7 +98,7 @@ test('运行预览顶栏 5 主入口瘦身：拓扑仿真动态显隐、演练�
   // 切到东港配电室模拟一次越限告警，核对顶栏监控抽屉红点计数与无 2.5D 工程隐藏 2.5D 菜单项
   // 先在澄江站核实「⋯」菜单包含 2.5D 视图、主题切换、导出运行记录、显示设置、全屏
   await header.getByTestId('preview-more-menu').click()
-  await expect(page.getByTestId('more-theme-toggle')).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '切换暗色主题' })).toBeVisible()
   await expect(page.getByTestId('more-export-records')).toBeVisible()
   await expect(page.getByTestId('more-display-settings')).toBeVisible()
   await expect(page.getByTestId('more-fullscreen')).toBeVisible()
@@ -196,7 +196,7 @@ if (shotsDir) {
 
     // 3. v2-w1-preview-topbar-sim-dark.png（1440×900 暗色，开启拓扑仿真露出五防/重置 + 展开「演练 ▾」与右侧监控抽屉）
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: '切换暗色主题' }).click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await run.getByTestId('topology-sim-toggle').click()
     await expect(run.getByTestId('five-prevention-toggle')).toBeVisible()
@@ -213,7 +213,7 @@ if (shotsDir) {
     await page.keyboard.press('Escape')
     await run.getByTestId('topology-sim-toggle').click()
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: '切换亮色主题' }).click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 
     // 4. v2-w1-preview-mobile-390.png（390×844 移动端预览顶栏与状态栏）

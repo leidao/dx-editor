@@ -458,13 +458,16 @@ test('AC6 + AC7: 1280×800 / 1024×800 / 390×844 响应式布局零裁切零重
   expect(rectsOverlap(logBox, ctrlBox)).toBe(false)
 
   for (const themeToggleName of ['切换暗色主题', '切换亮色主题'] as const) {
-    void themeToggleName
     expect(await computeContrast(page, '[data-testid="playback-header-badge"]')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '[data-testid="playback-time-readout"]')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '[data-testid="playback-play-btn"]')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '[data-testid="playback-log-item-0"]')).toBeGreaterThanOrEqual(4.5)
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: themeToggleName }).click()
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-theme',
+      themeToggleName === '切换暗色主题' ? 'dark' : 'light'
+    )
     await page.waitForTimeout(160)
   }
 
@@ -555,7 +558,8 @@ if (shotsDir) {
     await expect(run).toBeVisible()
     await expectDrawing(page, '.dx-run-canvas canvas')
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: '切换暗色主题' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await run.getByTestId('drill-menu-trigger').click()
     await page.getByTestId('playback-toggle').click()
     await run.getByTestId('playback-next-btn').click()

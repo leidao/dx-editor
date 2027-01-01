@@ -622,7 +622,8 @@ test('AC5 & AC7: 1280×800 与 390×844 双视口顶栏零重叠零溢出，宣�
 
   // 1280×800 深黛玄墨夜间主题对比度与布局
   await run.getByTestId('preview-more-menu').click()
-  await page.getByTestId('more-theme-toggle').click()
+  await page.getByRole('menuitem', { name: '切换暗色主题' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await assertHeaderGeometry(1280)
   await expect.poll(() => computeContrast(page, '[data-testid="topology-sim-toggle"]')).toBeGreaterThanOrEqual(4.5)
   await expect.poll(() => computeContrast(page, '[data-testid="topology-energized-count"]')).toBeGreaterThanOrEqual(4.5)
@@ -647,7 +648,8 @@ test('AC5 & AC7: 1280×800 与 390×844 双视口顶栏零重叠零溢出，宣�
   expect(narrowLabels.resetWidth).toBeGreaterThanOrEqual(20)
   await assertZeroHardClipWithoutEllipsis(page, 'wave4-preview-dark@390x844')
   await run.getByTestId('preview-more-menu').click()
-  await page.getByTestId('more-theme-toggle').click()
+  await page.getByRole('menuitem', { name: '切换亮色主题' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await assertHeaderGeometry(390)
   await assertZeroHardClipWithoutEllipsis(page, 'wave4-preview-light@390x844')
 })
@@ -710,7 +712,8 @@ if (shotsDir) {
     await expect(run).toBeVisible()
     await expectDrawing(page, '.dx-run-canvas canvas')
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: '切换暗色主题' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await run.getByTestId('topology-sim-toggle').click()
 
     await disableBoundsLimitIfActive(run)
@@ -739,7 +742,8 @@ if (shotsDir) {
 
     // 切回亮色宣纸主题并返回编辑，打开东港配电室示例
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: '切换亮色主题' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await run.getByRole('button', { name: '视野范围限制' }).click()
     await run.getByRole('button', { name: '返回编辑' }).click()
 

@@ -649,11 +649,13 @@ test('东港多页预览与 ?mode=viewer 跨页回放零串染 + 面包屑/拓�
     }
     await assertAllConcurrentHudClean(vp.width, vp.height, `modeA-light@${vp.width}x${vp.height}`)
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: '切换暗色主题' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await page.waitForTimeout(80)
     await assertAllConcurrentHudClean(vp.width, vp.height, `modeA-dark@${vp.width}x${vp.height}`)
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: '切换亮色主题' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await page.waitForTimeout(80)
   }
 
@@ -685,11 +687,13 @@ test('东港多页预览与 ?mode=viewer 跨页回放零串染 + 面包屑/拓�
     await expect(run.getByTestId('playback-log-drawer')).toBeVisible()
     await assertAllConcurrentHudClean(vp.width, vp.height, `modeB-light@${vp.width}x${vp.height}`)
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: '切换暗色主题' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await page.waitForTimeout(80)
     await assertAllConcurrentHudClean(vp.width, vp.height, `modeB-dark@${vp.width}x${vp.height}`)
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: '切换亮色主题' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await page.waitForTimeout(80)
   }
 

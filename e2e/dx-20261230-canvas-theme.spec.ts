@@ -382,7 +382,8 @@ test('DX-20261230-VIEWER-25D: 查看器 6 张封面随亮暗双主题实时切�
   await expect(run.locator('.dx-run-map')).not.toHaveClass(/is-light-framed-dark/)
 
   await run.getByTestId('preview-more-menu').click()
-  await page.getByTestId('more-theme-toggle').click()
+  await page.getByRole('menuitem', { name: '切换亮色主题' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await expect(run.locator('.dx-run-map')).toHaveClass(/is-light-framed-dark/)
   const lightFramedOuterBg = parseRgbString(await run.locator('.dx-run-map').evaluate(el => getComputedStyle(el).backgroundColor))
   const lightFramedStageBg = parseRgbString(await run.locator('.dx-run-stage').evaluate(el => getComputedStyle(el).backgroundColor))

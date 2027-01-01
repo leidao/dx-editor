@@ -153,8 +153,9 @@ test('独立 ?mode=viewer 三大示范工程暗色主题下拉菜单一致性、
   // 确保切至暗色主题
   if ((await page.locator('html').getAttribute('data-theme')) !== 'dark') {
     await run.getByTestId('preview-more-menu').click()
-    await page.getByTestId('more-theme-toggle').click()
+    await page.getByRole('menuitem', { name: '切换暗色主题' }).click()
   }
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 
   expect(await page.evaluate(() => document.querySelectorAll('select, datalist').length)).toBe(0)
 
@@ -317,8 +318,9 @@ if (shotsDir) {
     await expectDrawing(page, '.dx-run-canvas canvas')
     if ((await page.locator('html').getAttribute('data-theme')) !== 'dark') {
       await run.getByTestId('preview-more-menu').click()
-      await page.getByTestId('more-theme-toggle').click()
+      await page.getByRole('menuitem', { name: '切换暗色主题' }).click()
     }
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await run.getByTestId('drill-menu-trigger').click()
   await page.getByTestId('playback-toggle').click()
     await expect(run.getByTestId('playback-bar')).toBeVisible()

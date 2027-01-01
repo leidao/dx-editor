@@ -1567,22 +1567,24 @@ button:disabled .dx-key-hint {
   }
 }
 
-.ant-message,
-.ant-message .ant-message-notice,
-.ant-message .ant-message-notice-wrapper,
-.ant-message .ant-message-notice-wrapper .ant-message-notice-content {
-  pointer-events: none;
-
-  a,
-  button {
-    pointer-events: auto;
-  }
-}
-
 @media (max-width: 820px) {
   .ant-message.ant-message-top {
     margin-top: 56px;
     overflow-wrap: anywhere;
+  }
+
+  body:has(.dx-run) {
+    .ant-message,
+    .ant-message .ant-message-notice,
+    .ant-message .ant-message-notice-wrapper,
+    .ant-message .ant-message-notice-wrapper .ant-message-notice-content {
+      pointer-events: none;
+
+      a,
+      button {
+        pointer-events: auto;
+      }
+    }
   }
 
   .dx-work-area .dx-library-side {

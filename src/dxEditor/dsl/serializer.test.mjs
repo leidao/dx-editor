@@ -7,7 +7,7 @@ let server
 let parseDsl, compileDslToDrawing, serializeDrawingToDsl, DSL_PRESETS
 let generateTemplateSvg, validateCustomSymbolDef, instantiateCustomSymbol
 let normalizeDocument, inspectDrawing, emptyProject
-let DisjointSet
+let DisjointSet, partitionDslPreviewChildren
 
 before(async () => {
   globalThis.document = {
@@ -89,6 +89,9 @@ before(async () => {
   ;({ inspectDrawing } = await server.ssrLoadModule('/src/monitor/inspection.ts'))
   ;({ emptyProject } = await server.ssrLoadModule('/src/monitor/model.ts'))
   ;({ DisjointSet } = await server.ssrLoadModule('/src/dxEditor/topologyCore.ts'))
+  ;({ partitionDslPreviewChildren } = await server.ssrLoadModule(
+    '/src/dxEditor/dsl/DslGeneratorModal.tsx'
+  ))
 })
 
 after(async () => {
@@ -565,4 +568,56 @@ test('WA-T1-DSL-3: Group 组合展平 + Junction T 接分叉簇收缩 + dsl-lbl-
   const nextSig = computeConductiveComponentSignature(recompiled.children)
   assert.equal(nextSig.conductiveNodeCount, 5)
   assert.deepEqual(nextSig, origSig, 'Junction T 接收缩前后节点数与连通分量应 100% 等价')
+})
+
+test('DSL 实时拓扑预览分桶：旧存档 hittable=false 且 role=busbar 的装饰线既不计入母线也不误画为导线', () => {
+  const buckets = partitionDslPreviewChildren([
+    {
+      tag: 'Line',
+      uuid: 'real-bus-1',
+      name: '母线',
+      hittable: true,
+      position: [0, 0],
+      points: [[0, 0], [200, 0]],
+      userData: { role: 'busbar' }
+    },
+    {
+      tag: 'Line',
+      uuid: 'legacy-fake-busbar',
+      name: '旧装饰边框',
+      hittable: false,
+      position: [0, 20],
+      points: [[0, 0], [200, 0]],
+      userData: { role: 'busbar' }
+    },
+    {
+      tag: 'Line',
+      uuid: 'explicit-drawing-line',
+      name: '分隔虚线',
+      hittable: false,
+      position: [0, 40],
+      points: [[0, 0], [200, 0]],
+      userData: { role: 'drawing' }
+    },
+    {
+      tag: 'Line',
+      uuid: 'real-wire-1',
+      name: '连接线',
+      hittable: true,
+      position: [0, 60],
+      points: [[0, 0], [0, 80]],
+      userData: { role: 'wire' }
+    }
+  ])
+
+  assert.deepEqual(
+    buckets.busbars.map(item => item.uuid),
+    ['real-bus-1'],
+    '仅真实可命中母线应进入预览母线列表'
+  )
+  assert.deepEqual(
+    buckets.wires.map(item => item.uuid),
+    ['real-wire-1'],
+    '旧存档 hittable=false, role=busbar 的装饰线不得被当成导线画进 DSL 预览'
+  )
 })
