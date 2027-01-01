@@ -15,6 +15,8 @@ import {
 } from './exportPng'
 import { hasInk } from './ink'
 import type { Drawing } from './model'
+import { getAllDrawingPages } from './pages'
+import { adaptSvgForWhitePaperPrint } from '../dxEditor/delivery/printInk'
 
 export type SvgViewport = {
   width: number
@@ -38,6 +40,21 @@ export type ExportSvgResult = {
   width: number
   height: number
   viewBox: string
+}
+
+export type ExportDrawingPagesSvgOptions = {
+  pageIds?: readonly string[]
+  background?: 'project' | 'white' | 'transparent'
+  routing?: PartialRoutingConfig
+  /** 开启打印白底深墨保护：当原工程背景为深色时，自动强制白底并将过浅线条/文字转为深墨 */
+  printFriendlyInk?: boolean
+}
+
+export type ExportedPageSvg = ExportSvgResult & {
+  pageId: string
+  pageName: string
+  sourceBackground: string
+  hasVisibleInk: boolean
 }
 
 const DEFAULT_EMPTY_WIDTH = 640
@@ -219,7 +236,13 @@ type RenderContext = {
 }
 
 /** 基于图纸元信息与节点拓扑生成确定性 8 位十六进制作用域前缀，防止多张导出 SVG 同页内联时 <defs> ID 相互串扰。 */
-function computeDefsScope(projectName: string, mode: string, background: string, nodes: Object2D[]): string {
+function computeDefsScope(
+  projectName: string,
+  mode: string,
+  background: string,
+  nodes: Object2D[],
+  pageId?: string
+): string {
   let hash = 0x811c9dc5
   const feed = (str: string) => {
     for (let i = 0; i < str.length; i++) {
@@ -232,6 +255,7 @@ function computeDefsScope(projectName: string, mode: string, background: string,
   feed(projectName)
   feed(mode)
   feed(background)
+  if (pageId) feed(pageId)
   const walk = (list: Object2D[]) => {
     for (const item of list) {
       feed(item.tag)
@@ -857,13 +881,15 @@ function tryMeasureContext(): CanvasRenderingContext2D | null {
 }
 
 async function waitFonts() {
-  if (typeof document === 'undefined' || !document.fonts?.ready) return
+  if (typeof document === 'undefined') return
+  const ready = document.fonts?.ready
+  if (!ready) return
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new SvgError('字体加载超时，请稍后重试')), 15000)
   })
   try {
-    await Promise.race([document.fonts.ready, timeout])
+    await Promise.race([ready, timeout])
   } finally {
     clearTimeout(timer)
   }
@@ -970,5 +996,108 @@ export async function exportSvg(drawing: Drawing, options: ExportSvgOptions = {}
     throw new SvgError(error instanceof Error ? error.message : 'SVG 导出失败，请检查图纸内容后重试')
   } finally {
     for (const node of nodes) node.destroy()
+  }
+}
+
+/**
+ * 多页离线高保真矢量导出：仅执行 1 次 normalizeDocument 与 1 次 waitFonts，
+ * 在内存离屏 Group 中逐页同步接线与跳弧并把 page.id 混入 defs 作用域哈希，彻底杜绝多页同文档 ID 冲突与主画布闪烁。
+ */
+export async function exportDrawingPagesSvg(
+  drawing: Drawing,
+  options: ExportDrawingPagesSvgOptions = {}
+): Promise<ExportedPageSvg[]> {
+  const { pageIds, printFriendlyInk = false, background = printFriendlyInk ? 'white' : 'project' } = options
+  const normalized = normalizeDocument(drawing)
+  const { project } = normalized
+  const allPages = getAllDrawingPages(normalized)
+  const filterSet = Array.isArray(pageIds) && pageIds.length > 0 ? new Set(pageIds) : null
+  const targetPages = filterSet ? allPages.filter(p => filterSet.has(p.id)) : allPages
+
+  try {
+    await waitFonts()
+    const measureCtx = tryMeasureContext()
+    const sharedUsedIds = new Set<string>()
+    const results: ExportedPageSvg[] = []
+
+    for (const page of targetPages) {
+      let nodes: Object2D[] = []
+      try {
+        const srcByImg = new Map<Img, string>()
+        nodes = buildExportNodes(page.children, undefined, false, true, false, srcByImg)
+        const staging = new Group()
+        staging.add(...nodes)
+        syncWireConnections(staging)
+        syncWireJumpArcs(staging, options.routing ?? project.routing)
+        hideOrphanJunctions(staging)
+        staging.clear()
+
+        let left = 0
+        let top = 0
+        let width = DEFAULT_EMPTY_WIDTH
+        let height = DEFAULT_EMPTY_HEIGHT
+        const { drawing: inkBounds, shadows } = measureInkBounds(nodes, measureCtx)
+        const hasVisibleInk = inkBounds.minX !== Infinity
+        if (hasVisibleInk) {
+          let { minX, minY, maxX, maxY } = inkBounds
+          for (const { min, max, sx, sy, blur } of shadows) {
+            minX = Math.min(minX, min.x + (sx - blur))
+            minY = Math.min(minY, min.y + (sy - blur))
+            maxX = Math.max(maxX, max.x + (sx + blur))
+            maxY = Math.max(maxY, max.y + (sy + blur))
+          }
+          left = minX - EXPORT_MARGIN
+          top = minY - EXPORT_MARGIN
+          width = Math.max(1, Math.ceil(maxX - minX + EXPORT_MARGIN * 2 - 1e-8))
+          height = Math.max(1, Math.ceil(maxY - minY + EXPORT_MARGIN * 2 - 1e-8))
+        }
+
+        const scope = computeDefsScope(project.name || '未命名工程', 'full', background, nodes, page.id)
+        const rctx: RenderContext = {
+          scope,
+          defs: [],
+          usedIds: sharedUsedIds,
+          shadowIds: new Map(),
+          clipSeq: 0,
+          camScale: 1,
+          measureCtx,
+          srcByImg
+        }
+        const body = nodes.map(node => renderNode(node, rctx)).filter(Boolean).join('')
+        const viewBox = `${fmt(left)} ${fmt(top)} ${fmt(width)} ${fmt(height)}`
+        const bgColor = background === 'transparent' ? undefined : (background === 'white' ? '#ffffff' : project.background)
+        const bgRect = bgColor
+          ? `<rect data-role="background" x="${fmt(left)}" y="${fmt(top)}" width="${fmt(width)}" height="${fmt(height)}" fill="${escapeXml(bgColor)}" stroke="none"/>`
+          : ''
+        const title = `<title>${escapeXml(`${project.name || '未命名工程'} · ${page.name}`)}</title>`
+        const defs = rctx.defs.length ? `<defs>${rctx.defs.join('')}</defs>` : ''
+        const rawSvg =
+          `<?xml version="1.0" encoding="UTF-8"?>\n` +
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(width)}" height="${fmt(height)}" viewBox="${viewBox}">` +
+          `${title}${defs}${bgRect}${body}</svg>`
+
+        const svg = printFriendlyInk
+          ? adaptSvgForWhitePaperPrint(rawSvg, project.background)
+          : rawSvg
+
+        results.push({
+          pageId: page.id,
+          pageName: page.name,
+          svg,
+          width,
+          height,
+          viewBox,
+          sourceBackground: project.background,
+          hasVisibleInk
+        })
+      } finally {
+        for (const node of nodes) node.destroy()
+      }
+    }
+
+    return results
+  } catch (error) {
+    if (error instanceof SvgError) throw error
+    throw new SvgError(error instanceof Error ? error.message : '多页 SVG 导出失败，请检查图纸内容后重试')
   }
 }
