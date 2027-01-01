@@ -922,6 +922,141 @@
     }
   }
 
+  // 计算点公式低门槛编辑器与实时试算条（宣纸青绿 / 深黛玄墨双主题 WCAG >= 4.5:1）
+  &__formula-panel {
+    display: flex;
+    flex-direction: column;
+
+    .dx-data-manager__field {
+      margin-bottom: var(--dx-space-2);
+
+      &:last-child {
+        margin-bottom: 0;
+      }
+    }
+  }
+
+  &__formula-templates {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  &__formula-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: var(--dx-radius-sm);
+    border: 1px solid var(--dx-accent-border);
+    background: var(--dx-accent-soft);
+    color: var(--dx-accent-text);
+    font-size: var(--dx-font-sm);
+    line-height: 24px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background-color var(--dx-transition-fast),
+      border-color var(--dx-transition-fast),
+      color var(--dx-transition-fast);
+
+    &:hover {
+      background: var(--dx-cta-bg);
+      border-color: var(--dx-cta-bg);
+      color: var(--dx-cta-text);
+    }
+
+    &:active {
+      background: var(--dx-cta-active);
+      border-color: var(--dx-cta-active);
+      color: var(--dx-cta-text);
+    }
+  }
+
+  &__formula-textarea {
+    font-size: var(--dx-font-sm);
+    line-height: 1.5;
+  }
+
+  &__formula-zero-row {
+    display: flex;
+    align-items: center;
+    gap: var(--dx-space-2);
+    min-height: var(--dx-control-sm);
+    padding: 4px 8px;
+    border-radius: var(--dx-radius-sm);
+    border: 1px solid var(--dx-border);
+    background: var(--dx-bg-panel);
+  }
+
+  &__formula-zero-label {
+    font-size: var(--dx-font-sm);
+    line-height: var(--dx-lh-sm);
+    color: var(--dx-text);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  &__formula-preview {
+    padding: var(--dx-space-2) var(--dx-space-3);
+    border-radius: var(--dx-radius-sm);
+    font-size: var(--dx-font-sm);
+    line-height: var(--dx-lh-sm);
+    font-variant-numeric: tabular-nums;
+
+    &.is-ok {
+      background: var(--dx-ok-soft);
+      border: 1px solid var(--dx-ok-border);
+      color: var(--dx-ok);
+    }
+
+    &.is-error {
+      background: var(--dx-danger-soft);
+      border: 1px solid var(--dx-danger-border);
+      color: var(--dx-danger-text);
+    }
+  }
+
+  &__formula-preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dx-space-2);
+  }
+
+  &__formula-preview-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+  }
+
+  &__formula-preview-val {
+    font-size: var(--dx-font-lg);
+    font-weight: 700;
+    color: var(--dx-text);
+  }
+
+  &__formula-preview-meta {
+    margin-top: 3px;
+    color: var(--dx-text-2);
+    font-size: 11.5px;
+  }
+
+  &__formula-preview-err {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--dx-space-2);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+
+    .dx-data-manager__alert-icon {
+      color: var(--dx-danger);
+    }
+  }
+
   // 报错框：浅危险语义底 + 1px 整框 + 前置图标（无左侧 3px side-tab）
   &__error-box {
     display: flex;

@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Input, InputNumber, Pagination, Popconfirm, Segmented, Select, Switch, App as AntApp } from 'antd'
 import type { InputRef } from 'antd'
+import type { TextAreaRef } from 'antd/es/input/TextArea'
 import {
   AimOutlined,
+  CheckCircleOutlined,
   ExclamationCircleOutlined,
+  FunctionOutlined,
   InfoCircleOutlined,
   LockOutlined,
   PlusCircleOutlined,
@@ -11,10 +14,20 @@ import {
   SearchOutlined,
 } from '@ant-design/icons'
 import {
+  FORMULA_TEMPLATES,
+  MAX_FORMULA_LENGTH,
+  buildFormulaExecutionPlan,
+  evaluateCompiledFormula,
+  parseFormula,
+  type FormulaTemplate,
+} from '../formulaEngine'
+import {
   createPoint,
+  newId,
   type Entity,
   type Point,
   type Project,
+  type Sample,
   type Scalar,
   type SourceConfig,
 } from '../model'
@@ -47,6 +60,8 @@ type PointsPanelProps = {
 
 const PAGE_SIZE = 50
 
+type PointValueMode = 'source' | 'formula'
+
 type PointDraft = {
   entityId: string
   sourceId: string
@@ -63,6 +78,9 @@ type PointDraft = {
   simValue: Scalar | null
   simAmplitude: number | null
   simPeriodSec: number | null
+  valueMode: PointValueMode
+  formula: string
+  zeroWhenDeenergized: boolean
 }
 
 const FORBIDDEN_PATH_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor'])
@@ -87,6 +105,7 @@ function getAllowedSimModes(type: Point['type']): Point['simulation']['mode'][] 
 }
 
 function pointToDraft(point: Point): PointDraft {
+  const hasFormula = typeof point.formula === 'string' && point.formula.trim().length > 0
   return {
     entityId: point.entityId,
     sourceId: point.sourceId,
@@ -103,6 +122,9 @@ function pointToDraft(point: Point): PointDraft {
     simValue: point.simulation.value,
     simAmplitude: point.simulation.amplitude,
     simPeriodSec: point.simulation.periodSec,
+    valueMode: hasFormula ? 'formula' : 'source',
+    formula: hasFormula ? point.formula! : '',
+    zeroWhenDeenergized: hasFormula ? Boolean(point.zeroWhenDeenergized) : true,
   }
 }
 
@@ -111,7 +133,13 @@ function makeNewDraft(entityId: string, sourceId: string): PointDraft {
 }
 
 function isSamePointDraft(a: PointDraft, b: PointDraft): boolean {
+  const sameMode = a.valueMode === b.valueMode
+  const sameFormula =
+    a.valueMode === 'formula' && b.valueMode === 'formula'
+      ? a.formula === b.formula && a.zeroWhenDeenergized === b.zeroWhenDeenergized
+      : sameMode
   return (
+    sameFormula &&
     a.entityId === b.entityId &&
     a.sourceId === b.sourceId &&
     a.name === b.name &&
@@ -130,6 +158,190 @@ function isSamePointDraft(a: PointDraft, b: PointDraft): boolean {
   )
 }
 
+function fillTemplateWithProjectPoints(
+  tpl: FormulaTemplate,
+  points: readonly Point[],
+  excludeId: string | null,
+  preferredEntityId: string
+): string {
+  const eligible = points.filter(p => p.id !== excludeId)
+  const numericSameEntity = eligible.filter(p => p.type === 'number' && p.entityId === preferredEntityId)
+  const numericOther = eligible.filter(p => p.type === 'number' && p.entityId !== preferredEntityId)
+  const nonNumeric = eligible.filter(p => p.type !== 'number')
+  const ranked = [...numericSameEntity, ...numericOther, ...nonNumeric]
+  const first = ranked[0]?.id
+  const second = ranked[1]?.id ?? ranked[0]?.id
+  if (!first) return tpl.expression
+  return tpl.expression
+    .replace(/\$\{power\}/g, `\${${first}}`)
+    .replace(/\$\{p1\}/g, `\${${first}}`)
+    .replace(/\$\{p2\}/g, `\${${second}}`)
+}
+
+type FormulaPreviewDiagnostic =
+  | {
+      ok: true
+      formattedValue: string
+      dependencyCount: number
+    }
+  | {
+      ok: false
+      code: string
+      reason: string
+    }
+
+function evaluateDraftFormulaPreview(
+  draft: PointDraft,
+  points: readonly Point[],
+  editingId: string | null
+): FormulaPreviewDiagnostic {
+  const raw = draft.formula
+  if (!raw.trim()) {
+    return {
+      ok: false,
+      code: 'EMPTY_FORMULA',
+      reason: '请输入计算公式，或点击上方模板一键填入',
+    }
+  }
+  if (raw.length > MAX_FORMULA_LENGTH) {
+    return {
+      ok: false,
+      code: 'FORMULA_TOO_LONG',
+      reason: `计算公式长度不能超过 ${MAX_FORMULA_LENGTH} 个字符`,
+    }
+  }
+
+  const parsed = parseFormula(raw)
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      code: parsed.code,
+      reason: `语法错误：${parsed.message}`,
+    }
+  }
+
+  const draftId = editingId ?? '__draft_formula_point__'
+  const draftPoint: Point = createPoint(
+    draft.entityId || points[0]?.entityId || 'draft-entity',
+    draft.sourceId || points[0]?.sourceId || 'sim',
+    {
+      id: draftId,
+      name: draft.name.trim() || '当前计算点',
+      key: draft.key.trim() || `calc.${draftId}`,
+      type: draft.type,
+      unit: draft.type === 'number' ? draft.unit.trim() : '',
+      precision: draft.type === 'number' ? (draft.precision ?? 1) : 0,
+      trueText: draft.trueText.trim() || '合闸',
+      falseText: draft.falseText.trim() || '分闸',
+      formula: raw.trim(),
+      ...(draft.zeroWhenDeenergized ? { zeroWhenDeenergized: true } : {}),
+    }
+  )
+
+  const candidatePoints: Point[] = editingId
+    ? points.map(p => (p.id === editingId ? draftPoint : p))
+    : [...points, draftPoint]
+
+  const pointById = new Map<string, Point>()
+  for (const pt of candidatePoints) {
+    pointById.set(pt.id, pt)
+  }
+
+  for (const depId of parsed.dependencies) {
+    if (!pointById.has(depId)) {
+      return {
+        ok: false,
+        code: 'MISSING_FORMULA_POINT',
+        reason: `引用丢失：测点「${depId}」不存在`,
+      }
+    }
+  }
+
+  const plan = buildFormulaExecutionPlan(candidatePoints)
+  if (plan.cyclePointIds.length > 0) {
+    const cycleLabels = plan.cyclePointIds.map(id => {
+      const pt = pointById.get(id)
+      return pt?.name ? `${pt.name}(${id})` : id
+    })
+    return {
+      ok: false,
+      code: 'FORMULA_CYCLE',
+      reason: `循环依赖（FORMULA_CYCLE）：${cycleLabels.join(' → ')}`,
+    }
+  }
+
+  if (plan.invalidPointIds.has(draftId)) {
+    return {
+      ok: false,
+      code: 'UPSTREAM_FORMULA_INVALID',
+      reason: '上游被引用计算点的公式存在错误或缺失依赖，无法求值',
+    }
+  }
+
+  // 构建静态基值样本快照，并按拓扑序先行推演所有上游计算点
+  const workingSamples = new Map<string, Sample>()
+  for (const pt of candidatePoints) {
+    if (pt.id === draftId) continue
+    workingSamples.set(pt.id, {
+      value: pt.simulation.value,
+      quality: 'good',
+      ts: 0,
+    })
+  }
+
+  const getSample = (id: string) => workingSamples.get(id)
+  const getPoint = (id: string) => pointById.get(id)
+  const isEnergized = () => true
+
+  for (const item of plan.ordered) {
+    const evaluated = evaluateCompiledFormula(item.compiled, item.point.type, 0, {
+      getSample,
+      getPoint,
+      zeroWhenDeenergized: Boolean(item.point.zeroWhenDeenergized),
+      isEnergized,
+    })
+    workingSamples.set(item.point.id, evaluated)
+  }
+
+  const targetSample =
+    workingSamples.get(draftId) ??
+    evaluateCompiledFormula(parsed, draft.type, 0, {
+      getSample,
+      getPoint,
+      zeroWhenDeenergized: draft.zeroWhenDeenergized,
+      isEnergized,
+    })
+
+  if (targetSample.quality !== 'good' || targetSample.value === null) {
+    return {
+      ok: false,
+      code: 'FORMULA_EVAL_ERROR',
+      reason: '试算异常：当前参数下出现除零或非法数值（结果为 bad），请检查分母与表达式',
+    }
+  }
+
+  let formattedValue = ''
+  if (draft.type === 'number' && typeof targetSample.value === 'number') {
+    const prec =
+      draft.precision !== null && Number.isInteger(draft.precision) && draft.precision >= 0 && draft.precision <= 6
+        ? draft.precision
+        : 1
+    const unitSuffix = draft.unit.trim() ? ` ${draft.unit.trim()}` : ''
+    formattedValue = `${targetSample.value.toFixed(prec)}${unitSuffix}`
+  } else if (draft.type === 'boolean' && typeof targetSample.value === 'boolean') {
+    const label = targetSample.value ? draft.trueText.trim() || '合闸' : draft.falseText.trim() || '分闸'
+    formattedValue = `${label} (${String(targetSample.value)})`
+  } else {
+    formattedValue = String(targetSample.value)
+  }
+
+  return {
+    ok: true,
+    formattedValue,
+    dependencyCount: parsed.dependencies.length,
+  }
+}
+
 function filterPointList(
   points: Point[],
   entityFilter: string,
@@ -146,7 +358,7 @@ function filterPointList(
     if (!q) return true
     const ent = entityMap.get(p.entityId)
     const src = sourceMap.get(p.sourceId)
-    return [p.name, p.id, p.key, p.unit, ent?.code, ent?.name, src?.name, p.sourceId].some((field) =>
+    return [p.name, p.id, p.key, p.unit, p.formula, ent?.code, ent?.name, src?.name, p.sourceId].some((field) =>
       (field || '').toLowerCase().includes(q)
     )
   })
@@ -245,9 +457,11 @@ const PointTableRow = React.memo<PointTableRowProps>(function PointTableRow({
         </div>
         <div
           className="dx-data-manager__cell-sub dx-data-manager__mono"
-          title={point.key || '本地模拟'}
+          title={point.formula ? `计算公式：${point.formula}` : point.key || '本地模拟'}
         >
-          {point.key || `模拟 · ${SIM_MODE_LABELS[point.simulation.mode]}`}
+          {point.formula
+            ? `公式 · ${point.formula}`
+            : point.key || `模拟 · ${SIM_MODE_LABELS[point.simulation.mode]}`}
         </div>
         {showCompactSource && (
           <div className="dx-data-manager__compact-source" title={sourceLabel}>
@@ -430,6 +644,8 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
   const [listError, setListError] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const nameInputRef = useRef<InputRef>(null)
+  const formulaInputRef = useRef<TextAreaRef>(null)
+  const formulaCursorRef = useRef<{ start: number; end: number } | null>(null)
   const tableWrapRef = useRef<HTMLDivElement>(null)
   const lastSyncedRef = useRef<{ id: string; draft: PointDraft } | null>(
     initialMatch ? { id: initialMatch.id, draft: pointToDraft(initialMatch) } : null
@@ -460,6 +676,31 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
         label: `${e.code} · ${e.name}`,
       })),
     [project.entities]
+  )
+
+  const editingPointId = mode === 'edit' ? selectedId : null
+
+  const insertablePointOptions = useMemo(
+    () =>
+      project.points.map((pt) => {
+        const ent = entityMap.get(pt.entityId)
+        const prefix = ent?.code ? `${ent.code} · ` : ''
+        const unitHint = pt.type === 'number' && pt.unit ? ` (${pt.unit})` : ''
+        const selfHint = editingPointId === pt.id ? ' [当前测点]' : ''
+        return {
+          value: pt.id,
+          label: `${prefix}${pt.name}${unitHint} · ${pt.id}${selfHint}`,
+        }
+      }),
+    [project.points, entityMap, editingPointId]
+  )
+
+  const formulaPreview = useMemo(
+    () =>
+      draft.valueMode === 'formula'
+        ? evaluateDraftFormulaPreview(draft, project.points, editingPointId)
+        : null,
+    [draft, project.points, editingPointId]
   )
 
   const { labels, selectProps } = useSourceChoices(project.sources)
@@ -729,8 +970,98 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
 
   const getDependencyReason = (pointId: string): string | null => {
     const bindings = refs.pointObjects.get(pointId) ?? []
-    if (bindings.length === 0) return null
-    return `受 ${bindings.length} 个画布图形绑定引用，请先在画布解除绑定`
+    if (bindings.length > 0) {
+      return `受 ${bindings.length} 个画布图形绑定引用，请先在画布解除绑定`
+    }
+    const formulaRefs = project.points.filter((other) => {
+      if (other.id === pointId || !other.formula) return false
+      const parsed = parseFormula(other.formula)
+      return parsed.ok && parsed.dependencies.includes(pointId)
+    })
+    if (formulaRefs.length > 0) {
+      return `被计算点「${formulaRefs[0].name}」等 ${formulaRefs.length} 条公式引用，请先解除公式引用`
+    }
+    return null
+  }
+
+  const syncFormulaCursor = () => {
+    const el = formulaInputRef.current?.resizableTextArea?.textArea
+    if (el && typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number') {
+      formulaCursorRef.current = { start: el.selectionStart, end: el.selectionEnd }
+    }
+  }
+
+  const handleValueModeChange = (nextMode: PointValueMode) => {
+    setError(null)
+    formulaCursorRef.current = null
+    setDraft((prev) => {
+      if (prev.valueMode === nextMode) return prev
+      return {
+        ...prev,
+        valueMode: nextMode,
+        zeroWhenDeenergized:
+          nextMode === 'formula' && !prev.formula.trim() ? true : prev.zeroWhenDeenergized,
+      }
+    })
+  }
+
+  const handleApplyTemplate = (tpl: FormulaTemplate) => {
+    setError(null)
+    const filled = fillTemplateWithProjectPoints(
+      tpl,
+      project.points,
+      editingPointId,
+      draft.entityId
+    )
+    formulaCursorRef.current = { start: filled.length, end: filled.length }
+    setDraft((prev) => ({
+      ...prev,
+      valueMode: 'formula',
+      formula: filled,
+    }))
+    setTimeout(() => {
+      const el = formulaInputRef.current?.resizableTextArea?.textArea
+      if (el) {
+        el.focus()
+        el.setSelectionRange(filled.length, filled.length)
+      }
+    }, 0)
+  }
+
+  const handleInsertPointRef = (refPointId: string) => {
+    if (!refPointId) return
+    setError(null)
+    const token = `\${${refPointId}}`
+    const el = formulaInputRef.current?.resizableTextArea?.textArea
+    const currentText = draft.formula
+    const start =
+      formulaCursorRef.current !== null
+        ? Math.min(Math.max(0, formulaCursorRef.current.start), currentText.length)
+        : el && typeof el.selectionStart === 'number'
+          ? Math.min(Math.max(0, el.selectionStart), currentText.length)
+          : currentText.length
+    const end =
+      formulaCursorRef.current !== null
+        ? Math.min(Math.max(start, formulaCursorRef.current.end), currentText.length)
+        : el && typeof el.selectionEnd === 'number'
+          ? Math.min(Math.max(start, el.selectionEnd), currentText.length)
+          : currentText.length
+
+    const nextFormula = currentText.slice(0, start) + token + currentText.slice(end)
+    const nextPos = start + token.length
+    formulaCursorRef.current = { start: nextPos, end: nextPos }
+    setDraft((prev) => ({
+      ...prev,
+      valueMode: 'formula',
+      formula: nextFormula,
+    }))
+    setTimeout(() => {
+      const inputEl = formulaInputRef.current?.resizableTextArea?.textArea
+      if (inputEl) {
+        inputEl.focus()
+        inputEl.setSelectionRange(nextPos, nextPos)
+      }
+    }, 0)
   }
 
   const handleSave = () => {
@@ -738,10 +1069,11 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
     setListError(null)
 
     const name = draft.name.trim()
-    const key = draft.key.trim()
+    const rawKey = draft.key.trim()
     const unit = draft.unit.trim()
     const trueText = draft.trueText.trim() || '合闸'
     const falseText = draft.falseText.trim() || '分闸'
+    const trimmedFormula = draft.valueMode === 'formula' ? draft.formula.trim() : ''
 
     if (!draft.entityId || !entityMap.has(draft.entityId)) {
       setError('请选择所属设备。若尚无设备，请先在「设备台账」中创建。')
@@ -756,14 +1088,37 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
       return
     }
 
-    if (!key) {
+    const editingId = mode === 'edit' ? selectedId : null
+    const allocatedId = editingId ?? newId('pt')
+
+    // 新建测点且处于计算公式模式但未输入公式、也未填写字段路径时，给出直白提示
+    if (mode === 'create' && draft.valueMode === 'formula' && !trimmedFormula && !rawKey) {
+      setError('请输入计算公式，或切换回「数据源 / 模拟」模式。')
+      return
+    }
+
+    // 计算公式模式支持零门槛自动补齐合法字段路径；若切回数据源/模拟或清空公式，则按原规则校验字段路径并彻底清理公式键
+    const effectiveKey =
+      trimmedFormula.length > 0 && !rawKey
+        ? `calc.${allocatedId.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+        : rawKey
+
+    if (!effectiveKey) {
       setError('请填写 JSON 字段路径（例如 bay1.amps 或 qf101.closed）。')
       return
     }
-    const pathErr = validateFieldPath(key)
+    const pathErr = validateFieldPath(effectiveKey)
     if (pathErr) {
       setError(pathErr)
       return
+    }
+
+    if (draft.valueMode === 'formula' && trimmedFormula.length > 0) {
+      const diag = evaluateDraftFormulaPreview(draft, project.points, editingId)
+      if (!diag.ok) {
+        setError(diag.reason)
+        return
+      }
     }
 
     if (draft.type === 'number') {
@@ -793,11 +1148,10 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
       return
     }
 
-    const editingId = mode === 'edit' ? selectedId : null
     const patch: Partial<Point> = {
-      ...(editingId ? { id: editingId } : {}),
+      id: allocatedId,
       name,
-      key,
+      key: effectiveKey,
       type: draft.type,
       unit: draft.type === 'number' ? unit : '',
       precision: draft.type === 'number' ? (draft.precision ?? 1) : 0,
@@ -817,8 +1171,20 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
     }
     if (draft.type === 'number' && draft.low !== null) patch.low = draft.low
     if (draft.type === 'number' && draft.high !== null) patch.high = draft.high
+    if (trimmedFormula.length > 0) {
+      patch.formula = trimmedFormula
+      if (draft.zeroWhenDeenergized) {
+        patch.zeroWhenDeenergized = true
+      }
+    }
 
     const basePoint = createPoint(draft.entityId, draft.sourceId, patch)
+    if (trimmedFormula.length === 0) {
+      delete basePoint.formula
+      delete basePoint.zeroWhenDeenergized
+    } else if (!draft.zeroWhenDeenergized) {
+      delete basePoint.zeroWhenDeenergized
+    }
 
     const nextPoints =
       mode === 'edit' && editingId
@@ -1214,55 +1580,227 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
             </div>
           </div>
 
-          {/* 采集与字段路径 */}
+          {/* 取值来源模式切换：数据源 / 模拟 | 计算公式 */}
           <div className="dx-data-manager__form-section">
             <div className="dx-data-manager__section-label">
-              <span>采集映射</span>
-              {project.sources.length === 0 && (
-                <Button
-                  type="link"
-                  size="small"
-                  className="dx-data-manager__inline-link"
-                  onClick={onJumpToSources}
-                >
-                  去配置源
-                </Button>
+              <span>取值方式</span>
+              {draft.valueMode === 'formula' ? (
+                <span className="dx-data-manager__label-hint">实时联动重算</span>
+              ) : (
+                project.sources.length === 0 && (
+                  <Button
+                    type="link"
+                    size="small"
+                    className="dx-data-manager__inline-link"
+                    onClick={onJumpToSources}
+                  >
+                    去配置源
+                  </Button>
+                )
               )}
             </div>
 
             <div className="dx-data-manager__field">
-              <label className="dx-data-manager__label">
-                <span className="is-required">数据源</span>
-              </label>
-              <Select
+              <Segmented
                 size="small"
-                className="dx-data-manager__full-width"
-                placeholder="选择数据源"
-                {...selectProps}
-                value={draft.sourceId || undefined}
-                onChange={(val) => setDraft((prev) => ({ ...prev, sourceId: val }))}
+                block
+                data-testid="point-value-mode-switch"
+                aria-label="测点取值方式"
+                value={draft.valueMode}
+                onChange={(val) => handleValueModeChange(val as PointValueMode)}
+                options={[
+                  { label: '数据源 / 模拟', value: 'source' },
+                  { label: '计算公式', value: 'formula' },
+                ]}
               />
-              {selectedLabel && selectedLabel !== compactSourceLabel(selectedLabel) && (
-                <div className="dx-data-manager__source-full">{selectedLabel}</div>
-              )}
             </div>
 
-            <div className="dx-data-manager__field">
-              <label className="dx-data-manager__label">
-                <span className="is-required">JSON 字段路径</span>
-                <span className="dx-data-manager__label-hint">点分路径</span>
-              </label>
-              <Input
-                size="small"
-                className="dx-data-manager__mono"
-                placeholder="如 bay1.amps 或 qf101.closed"
-                value={draft.key}
-                onChange={(e) => setDraft((prev) => ({ ...prev, key: e.target.value }))}
-              />
-              <div className="dx-data-manager__help">
-                必填，仅读取对象自身属性，禁止原型路径（如 __proto__ / constructor）。
+            {draft.valueMode === 'source' ? (
+              <>
+                <div className="dx-data-manager__field">
+                  <label className="dx-data-manager__label">
+                    <span className="is-required">数据源</span>
+                  </label>
+                  <Select
+                    size="small"
+                    className="dx-data-manager__full-width"
+                    placeholder="选择数据源"
+                    {...selectProps}
+                    value={draft.sourceId || undefined}
+                    onChange={(val) => setDraft((prev) => ({ ...prev, sourceId: val }))}
+                  />
+                  {selectedLabel && selectedLabel !== compactSourceLabel(selectedLabel) && (
+                    <div className="dx-data-manager__source-full">{selectedLabel}</div>
+                  )}
+                </div>
+
+                <div className="dx-data-manager__field">
+                  <label className="dx-data-manager__label">
+                    <span className="is-required">JSON 字段路径</span>
+                    <span className="dx-data-manager__label-hint">点分路径</span>
+                  </label>
+                  <Input
+                    size="small"
+                    className="dx-data-manager__mono"
+                    placeholder="如 bay1.amps 或 qf101.closed"
+                    value={draft.key}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, key: e.target.value }))}
+                  />
+                  <div className="dx-data-manager__help">
+                    必填，仅读取对象自身属性，禁止原型路径（如 __proto__ / constructor）。
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="dx-data-manager__formula-panel" data-testid="point-formula-editor">
+                {/* 1. 3 个一键公式模板胶囊 */}
+                <div className="dx-data-manager__field">
+                  <label className="dx-data-manager__label">
+                    <span>快捷公式模板</span>
+                    <span className="dx-data-manager__label-hint">一键填入</span>
+                  </label>
+                  <div className="dx-data-manager__formula-templates" role="group" aria-label="快捷公式模板">
+                    {FORMULA_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        data-testid={`formula-template-${tpl.id}`}
+                        className="dx-data-manager__formula-pill"
+                        title={tpl.description}
+                        onClick={() => handleApplyTemplate(tpl)}
+                      >
+                        <FunctionOutlined aria-hidden />
+                        <span>{tpl.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 2. + 插入测点 下拉搜索 */}
+                <div className="dx-data-manager__field">
+                  <label className="dx-data-manager__label">
+                    <span>插入引用测点</span>
+                    <span className="dx-data-manager__label-hint">自动包裹 {'${id}'}</span>
+                  </label>
+                  <Select<string | null>
+                    size="small"
+                    className="dx-data-manager__full-width"
+                    data-testid="formula-insert-point-select"
+                    aria-label="插入测点"
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder="+ 插入测点（搜索名称、设备编码或 ID）"
+                    value={null}
+                    options={insertablePointOptions}
+                    onChange={(val) => {
+                      if (val) handleInsertPointRef(val)
+                    }}
+                  />
+                </div>
+
+                {/* 公式表达式输入框 */}
+                <div className="dx-data-manager__field">
+                  <label className="dx-data-manager__label" htmlFor="dx-point-formula-input">
+                    <span className="is-required">公式表达式</span>
+                    <span className="dx-data-manager__label-hint">
+                      {draft.formula.length}/{MAX_FORMULA_LENGTH}
+                    </span>
+                  </label>
+                  <Input.TextArea
+                    id="dx-point-formula-input"
+                    ref={formulaInputRef}
+                    data-testid="point-formula-input"
+                    aria-label="计算公式表达式"
+                    className="dx-data-manager__mono dx-data-manager__formula-textarea"
+                    autoSize={{ minRows: 2, maxRows: 4 }}
+                    spellCheck={false}
+                    placeholder="如 round(${t1-power} + ${t2-power}, 1) · 清空保存将自动退回普通测点"
+                    value={draft.formula}
+                    status={
+                      draft.formula.trim().length > 0 && formulaPreview && !formulaPreview.ok
+                        ? 'error'
+                        : undefined
+                    }
+                    onSelect={syncFormulaCursor}
+                    onKeyUp={syncFormulaCursor}
+                    onClick={syncFormulaCursor}
+                    onChange={(e) => {
+                      const nextText = e.target.value
+                      const pos = e.target.selectionStart
+                      if (typeof pos === 'number') {
+                        formulaCursorRef.current = { start: pos, end: pos }
+                      }
+                      setDraft((prev) => ({ ...prev, formula: nextText }))
+                    }}
+                  />
+                  <div className="dx-data-manager__help">
+                    支持 + - * / ( )、abs / min / max / round / clamp / if / energized(&quot;id&quot;)。
+                  </div>
+                </div>
+
+                {/* 4. 实时试算预览条（紧贴公式输入框下方，1440/1280 首屏免滚动直出） */}
+                {formulaPreview && (
+                  <div
+                    className={`dx-data-manager__field dx-data-manager__formula-preview ${
+                      formulaPreview.ok ? 'is-ok' : 'is-error'
+                    }`}
+                    role={formulaPreview.ok ? 'status' : 'alert'}
+                    data-testid="point-formula-preview"
+                  >
+                    {formulaPreview.ok ? (
+                      <>
+                        <div className="dx-data-manager__formula-preview-head">
+                          <span className="dx-data-manager__formula-preview-tag">
+                            <CheckCircleOutlined aria-hidden />
+                            <span>实时试算</span>
+                          </span>
+                          <strong
+                            className="dx-data-manager__mono dx-data-manager__formula-preview-val"
+                            data-testid="point-formula-preview-value"
+                          >
+                            {formulaPreview.formattedValue}
+                          </strong>
+                        </div>
+                        <div className="dx-data-manager__formula-preview-meta">
+                          按拓扑序校验通过 · 引用 {formulaPreview.dependencyCount} 个上游测点
+                        </div>
+                      </>
+                    ) : (
+                      <div className="dx-data-manager__formula-preview-err">
+                        <ExclamationCircleOutlined className="dx-data-manager__alert-icon" />
+                        <span data-testid="point-formula-preview-error">{formulaPreview.reason}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 3. 失电自动归零开关 */}
+                <div className="dx-data-manager__field">
+                  <div className="dx-data-manager__formula-zero-row">
+                    <Switch
+                      size="small"
+                      data-testid="point-zero-deenergized-switch"
+                      aria-label="引用测点所属设备失电时按 0 参与计算"
+                      checked={draft.zeroWhenDeenergized}
+                      onChange={(checked) =>
+                        setDraft((prev) => ({ ...prev, zeroWhenDeenergized: checked }))
+                      }
+                    />
+                    <span
+                      className="dx-data-manager__formula-zero-label"
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          zeroWhenDeenergized: !prev.zeroWhenDeenergized,
+                        }))
+                      }
+                    >
+                      引用测点所属设备失电时按 0 参与计算
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* 类型专属参数：数值 / 开关 */}
@@ -1359,7 +1897,8 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
             </div>
           )}
 
-          {/* 模拟波形参数 */}
+          {/* 模拟波形参数（仅数据源/模拟模式展示，计算公式模式自动按上游实时重算） */}
+          {draft.valueMode === 'source' && (
           <div className="dx-data-manager__form-section">
             <div className="dx-data-manager__section-label">
               <span>本地模拟参数</span>
@@ -1452,6 +1991,7 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* 绑定引用信息 */}
           {mode === 'edit' && selectedPoint && (
@@ -1502,10 +2042,17 @@ const PointsPanel: React.FC<PointsPanelProps> = ({
             <Button
               type="primary"
               size="small"
+              data-testid="point-save-btn"
               disabled={
                 project.entities.length === 0 ||
                 project.sources.length === 0 ||
-                (mode === 'edit' && !selectedPoint)
+                (mode === 'edit' && !selectedPoint) ||
+                Boolean(
+                  draft.valueMode === 'formula' &&
+                    draft.formula.trim().length > 0 &&
+                    formulaPreview &&
+                    !formulaPreview.ok
+                )
               }
               onClick={handleSave}
             >

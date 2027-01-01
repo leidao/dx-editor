@@ -195,9 +195,10 @@ test('AC1 + AC2 + AC3: 文本 DSL 三处克制入口、非法语法行号拦截�
   const afterTransferPair = await parseEnergizedPair(page)
   expect(afterTransferPair.energized).toBe(initPair.energized)
 
-  // 合回 QF101 1#进线：先定位使 QF101 居中，再点击合闸，全站 29/29 导电对象全部带电
+  // 合回 QF101 1#进线：先定位使 QF101 居中，再点击合闸（此时两侧双电源独立带电触发五防 R4 合环确认），确认合环后全站 29/29 导电对象全部带电
   const qf1BackPt = await locateToCanvasCenter(page, run, 'QF101 1#进线')
   await page.mouse.click(qf1BackPt.cx, qf1BackPt.cy)
+  await run.getByTestId('interlock-confirm-accept').click()
   const allClosedPair = await parseEnergizedPair(page)
   expect(allClosedPair.energized).toBe(initPair.total)
 

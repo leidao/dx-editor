@@ -487,6 +487,8 @@ test('AC4 & AC6: 无电源页零误涂灰与顶部轻提示、接地刀闸禁反
       return sum
     })
 
+  // 等待首帧 120ms 静止 SVG 高清离屏位图升级稳定后再采样基准哈希
+  await page.waitForTimeout(180)
   const beforeSimHash = await hashCanvasPixels()
   await run.getByTestId('topology-sim-toggle').click()
   const banner = run.getByTestId('topology-no-source-banner')

@@ -1,15 +1,43 @@
 import { useMemo, useRef, useState } from 'react'
-import { ApiOutlined, CheckCircleOutlined, CloudSyncOutlined, ExperimentOutlined, SearchOutlined } from '@ant-design/icons'
+import { AimOutlined, ApiOutlined, CheckCircleOutlined, CloudSyncOutlined, ExperimentOutlined, SafetyCertificateOutlined, SearchOutlined } from '@ant-design/icons'
 import { ConfigProvider, Input, Modal, Pagination } from 'antd'
+import type { InterlockRuleId } from '../interlockEngine'
 import type { SourceConfig } from '../model'
 import { ALARM_TEXT, alarmState, formatPair } from '../rules'
 import { RecordTime, type PanelProps } from './Telemetry'
 import './pagination.scss'
 
+export type InterlockLogEntry = {
+  readonly id: string
+  readonly at: number
+  readonly kind: 'block' | 'confirm' | 'order_mistake'
+  readonly ruleId?: InterlockRuleId
+  readonly ruleName: string
+  readonly switchUuid: string
+  readonly switchName: string
+  readonly message: string
+  readonly suggestion?: string
+}
+
+type AlarmsProps = PanelProps & {
+  interlockLogs?: readonly InterlockLogEntry[]
+  onLocateSwitch?: (switchUuid: string) => void
+  onClearInterlockLogs?: () => void
+}
+
 const PAGE_SIZE = 50
 type AckFilter = 'all' | 'unack' | 'ack'
 
-export function Alarms({ project, live, runtime, locate, labels }: PanelProps) {
+export function Alarms({
+  project,
+  live,
+  runtime,
+  locate,
+  labels,
+  interlockLogs = [],
+  onLocateSwitch,
+  onClearInterlockLogs,
+}: AlarmsProps) {
   const [view, setView] = useState<ReturnType<typeof alarmState>>('active')
   const [query, setQuery] = useState('')
   const [ackFilter, setAckFilter] = useState<AckFilter>('all')
@@ -83,6 +111,55 @@ export function Alarms({ project, live, runtime, locate, labels }: PanelProps) {
       </div>}
     </div>
     <div className="dx-live-scroll" ref={scrollRef}>
+      {interlockLogs.length > 0 && (
+        <section
+          className="dx-interlock-log"
+          data-testid="interlock-event-log"
+          aria-label="五防与操作事件日志"
+        >
+          <div className="dx-interlock-log-head">
+            <span className="dx-interlock-log-title">
+              <SafetyCertificateOutlined aria-hidden />
+              <strong>五防与倒闸事件日志 ({interlockLogs.length})</strong>
+            </span>
+            {onClearInterlockLogs && (
+              <button
+                type="button"
+                className="dx-interlock-log-clear"
+                onClick={onClearInterlockLogs}
+              >
+                清空
+              </button>
+            )}
+          </div>
+          {interlockLogs.map((entry) => (
+            <div
+              key={entry.id}
+              className={`dx-interlock-log-item is-${entry.kind}`}
+              data-testid="interlock-event-item"
+            >
+              <div className="dx-interlock-log-top">
+                <b className="dx-interlock-log-rule">{entry.ruleName}</b>
+                <RecordTime at={entry.at} />
+              </div>
+              <div className="dx-interlock-log-msg">{entry.message}</div>
+              {entry.suggestion && (
+                <div className="dx-interlock-log-sug">{entry.suggestion}</div>
+              )}
+              {onLocateSwitch && (
+                <div className="dx-interlock-log-foot">
+                  <button
+                    type="button"
+                    onClick={() => onLocateSwitch(entry.switchUuid)}
+                  >
+                    <AimOutlined aria-hidden /> 定位「{entry.switchName}」
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
       {!pageItems.length && <div className="dx-run-empty"><CheckCircleOutlined />
         {hasFilter && tabItems.length > 0 ? '没有匹配的告警记录' :
           view === 'stopped' ? '暂无手动断开的告警记录' : view === 'recovered' ? '本次预览暂无恢复记录' : '暂无活动告警'}</div>}

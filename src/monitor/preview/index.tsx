@@ -7,8 +7,8 @@ import {
 import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, DownOutlined, ExpandOutlined, GithubOutlined, LockOutlined,
-  MinusOutlined, PauseOutlined, PlusOutlined, ReloadOutlined, RightOutlined, LeftOutlined, SearchOutlined, StarFilled, UnlockOutlined
+  ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, DownOutlined, ExclamationCircleFilled, ExpandOutlined, FileDoneOutlined, GithubOutlined, LockOutlined,
+  MinusOutlined, PauseOutlined, PlusOutlined, ReloadOutlined, RightOutlined, LeftOutlined, SafetyCertificateOutlined, SearchOutlined, StarFilled, UnlockOutlined, WarningFilled
 } from '@ant-design/icons'
 import { App as AntApp, Select } from 'antd'
 import { usePanel } from '@/usePanel'
@@ -30,8 +30,19 @@ import {
   buildTopologyGraph,
   evaluateEnergization,
   isTopologyTargetEnergized,
+  type TopologyGraph,
   type TopologySwitchMeta
 } from '../topologyEnergize'
+import { evaluateSwitchInterlock, type SwitchInterlockResult } from '../interlockEngine'
+import {
+  advanceSwitchingTicket,
+  createSwitchingTicketState,
+  getApplicableSwitchingTickets,
+  resetSwitchingTicketState,
+  resolveTicketSwitchMeta,
+  type SwitchingTicket,
+  type SwitchingTicketState
+} from '../switchingTicket'
 import { visitObjects } from '../validation'
 import { MonitorRuntime, type OverrideSpec } from '../runtime'
 import {
@@ -59,16 +70,60 @@ import GridStudyBar from './GridStudyBar'
 import GridOverlay from './GridOverlay'
 import Telemetry from './Telemetry'
 import { readingLabel } from './readout'
-import { Alarms, Sources } from './Events'
+import { Alarms, Sources, type InterlockLogEntry } from './Events'
 import RecordExport from './RecordExport'
 import TagSearchDialog from '../TagSearchDialog'
 import { buildDeviceTagIndex, buildDrawingDeviceTagIndex, type DeviceTagEntry } from '../tagSearch'
 import './preview.scss'
 import './gridPreview.scss'
 import PlaybackBar from './PlaybackBar'
+import SwitchingTicketPanel from './SwitchingTicketPanel'
 
 const MAX_DRILLDOWN_DEPTH = 10
 const DRILLDOWN_CAP_MESSAGE = '已达最大下钻深度（10 层），请返回上级画面或通过页面下拉直切'
+const INTERLOCK_BANNER_DURATION_MS = 6000
+const INTERLOCK_LOG_LIMIT = 50
+
+function resolveApplicableOrFallbackTickets(
+  graph: TopologyGraph | null,
+  pageTitle: string
+): SwitchingTicket[] {
+  if (!graph) return []
+  const matched = getApplicableSwitchingTickets(graph)
+  if (matched.length > 0) return matched
+  const sw =
+    graph._csr.switchList.find(item => item.switchKind !== 'nonElectrical') ??
+    graph._csr.switchList[0]
+  if (!sw) return []
+  const initClosed = sw.defaultClosed
+  return [
+    {
+      id: `auto-ticket-${sw.uuid}`,
+      name: `${pageTitle || '当前画面'} · 开关倒闸巡检票`,
+      scenario: 'custom',
+      description: `针对开关「${sw.name}」执行一次规范分合演练。`,
+      initialSwitchStates: { [sw.uuid]: initClosed },
+      steps: [
+        {
+          id: 'auto-step-1',
+          index: 1,
+          title: `${initClosed ? '断开' : '合上'} ${sw.name}`,
+          targetSwitchId: sw.uuid,
+          targetSwitchLabel: sw.name,
+          expectedClosed: !initClosed
+        },
+        {
+          id: 'auto-step-2',
+          index: 2,
+          title: `${initClosed ? '恢复合上' : '恢复断开'} ${sw.name}`,
+          targetSwitchId: sw.uuid,
+          targetSwitchLabel: sw.name,
+          expectedClosed: initClosed
+        }
+      ]
+    }
+  ]
+}
 
 function resolveEffectiveSwitchClosed(
   sw: TopologySwitchMeta,
@@ -182,10 +237,49 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const [topologySimEnabled, setTopologySimEnabled] = useState(false)
   const topologySimEnabledRef = useRef(false)
   topologySimEnabledRef.current = topologySimEnabled
+  const [fivePreventionEnabled, setFivePreventionEnabled] = useState(true)
+  const fivePreventionEnabledRef = useRef(true)
+  fivePreventionEnabledRef.current = fivePreventionEnabled
   const [switchOverrides, setSwitchOverrides] = useState<Record<string, boolean>>({})
   const switchOverridesRef = useRef(switchOverrides)
   switchOverridesRef.current = switchOverrides
   const syncedSwitchPointIdsRef = useRef<Set<string>>(new Set())
+  const [interlockBanner, setInterlockBanner] = useState<{
+    ruleName: string
+    message: string
+    suggestion: string
+    switchUuid: string
+    switchName: string
+  } | null>(null)
+  const interlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [loopConfirmBanner, setLoopConfirmBanner] = useState<{
+    switchUuid: string
+    switchName: string
+    nextClosed: boolean
+    ruleName: string
+    message: string
+    suggestion: string
+    fromTicket: boolean
+  } | null>(null)
+  const [interlockLogs, setInterlockLogs] = useState<InterlockLogEntry[]>([])
+  const interlockLogSeqRef = useRef(0)
+
+  // 倒闸操作票演练瞬态状态（默认完全收起，与回放条严格互斥，退出/关闭 100% 还原进入前快照）
+  const [ticketOpen, setTicketOpen] = useState(false)
+  const ticketOpenRef = useRef(false)
+  ticketOpenRef.current = ticketOpen
+  const [ticketState, setTicketState] = useState<SwitchingTicketState | null>(null)
+  const ticketStateRef = useRef<SwitchingTicketState | null>(null)
+  ticketStateRef.current = ticketState
+  const [ticketDesktopCollapsed, setTicketDesktopCollapsed] = useState(false)
+  const [ticketMobileExpanded, setTicketMobileExpanded] = useState(false)
+  const ticketEntrySnapshotRef = useRef<{
+    prevTopologyEnabled: boolean
+    prevFivePreventionEnabled: boolean
+    prevSwitchOverrides: Record<string, boolean>
+    prevSyncedSwitchPointIds: Set<string>
+    prevRuntimeOverrides: Record<string, OverrideSpec>
+  } | null>(null)
   const [switchPopover, setSwitchPopover] = useState<{
     uuid: string
     name: string
@@ -294,6 +388,10 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       clearTimeout(zoomSyncTimerRef.current)
       zoomSyncTimerRef.current = null
     }
+    if (interlockTimerRef.current !== null) {
+      clearTimeout(interlockTimerRef.current)
+      interlockTimerRef.current = null
+    }
   }, [])
 
   const is25DPreview =
@@ -375,38 +473,154 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     [runtime]
   )
 
+  const clearInterlockBanners = useCallback(() => {
+    if (interlockTimerRef.current !== null) {
+      clearTimeout(interlockTimerRef.current)
+      interlockTimerRef.current = null
+    }
+    setInterlockBanner(null)
+    setLoopConfirmBanner(null)
+  }, [])
+
+  const showInterlockBlockBanner = useCallback(
+    (result: SwitchInterlockResult, sw: TopologySwitchMeta) => {
+      if (interlockTimerRef.current !== null) {
+        clearTimeout(interlockTimerRef.current)
+      }
+      setLoopConfirmBanner(null)
+      setInterlockBanner({
+        ruleName: result.ruleName ?? '电气五防闭锁',
+        message: result.message ?? `触发电气五防闭锁，禁止操作「${sw.name}」！`,
+        suggestion: result.suggestion ?? '请先核对关联断路器与接地刀闸状态后再操作。',
+        switchUuid: sw.uuid,
+        switchName: sw.name
+      })
+      interlockTimerRef.current = setTimeout(() => {
+        interlockTimerRef.current = null
+        setInterlockBanner(null)
+      }, INTERLOCK_BANNER_DURATION_MS)
+    },
+    []
+  )
+
+  const appendInterlockLog = useCallback(
+    (entry: Omit<InterlockLogEntry, 'id' | 'at'>) => {
+      const nextEntry: InterlockLogEntry = {
+        ...entry,
+        id: `ilog-${++interlockLogSeqRef.current}`,
+        at: Date.now()
+      }
+      setInterlockLogs(prev => [nextEntry, ...prev].slice(0, INTERLOCK_LOG_LIMIT))
+    },
+    []
+  )
+
+  const applyTicketSwitchStates = useCallback(
+    (graph: TopologyGraph, nextStates: Readonly<Record<string, boolean>>) => {
+      const nextLocal = { ...nextStates }
+      switchOverridesRef.current = nextLocal
+      setSwitchOverrides(nextLocal)
+      const batchPointOverrides: Record<string, OverrideSpec | undefined> = {}
+      let hasPointUpdates = false
+      for (const sw of graph._csr.switchList) {
+        if (sw.closedPointId && Object.hasOwn(nextStates, sw.uuid)) {
+          syncedSwitchPointIdsRef.current.add(sw.closedPointId)
+          batchPointOverrides[sw.closedPointId] = {
+            value: Boolean(nextStates[sw.uuid]),
+            quality: 'good'
+          }
+          hasPointUpdates = true
+        }
+      }
+      if (hasPointUpdates) {
+        runtime.setBatchOverrides(batchPointOverrides, { merge: true })
+      }
+    },
+    [runtime]
+  )
+
+  const restoreTicketEntrySnapshot = useCallback(() => {
+    clearInterlockBanners()
+    ticketStateRef.current = null
+    setTicketState(null)
+    setTicketDesktopCollapsed(false)
+    setTicketMobileExpanded(false)
+    const snap = ticketEntrySnapshotRef.current
+    if (!snap) return
+    ticketEntrySnapshotRef.current = null
+    topologySimEnabledRef.current = snap.prevTopologyEnabled
+    setTopologySimEnabled(snap.prevTopologyEnabled)
+    fivePreventionEnabledRef.current = snap.prevFivePreventionEnabled
+    setFivePreventionEnabled(snap.prevFivePreventionEnabled)
+    switchOverridesRef.current = { ...snap.prevSwitchOverrides }
+    setSwitchOverrides({ ...snap.prevSwitchOverrides })
+    syncedSwitchPointIdsRef.current = new Set(snap.prevSyncedSwitchPointIds)
+    runtime.setBatchOverrides(snap.prevRuntimeOverrides)
+  }, [clearInterlockBanners, runtime])
+
+  const handleCloseTicket = useCallback(() => {
+    if (!ticketOpenRef.current) return
+    ticketOpenRef.current = false
+    setTicketOpen(false)
+    restoreTicketEntrySnapshot()
+  }, [restoreTicketEntrySnapshot])
+
   const handleResetTopologySwitches = useCallback(() => {
     setSwitchPopover(null)
+    clearInterlockBanners()
+    if (ticketOpenRef.current && ticketStateRef.current) {
+      const resetState = resetSwitchingTicketState(ticketStateRef.current)
+      ticketStateRef.current = resetState
+      setTicketState(resetState)
+      applyTicketSwitchStates(resetState.graph, resetState.switchStates)
+      return
+    }
     switchOverridesRef.current = {}
     setSwitchOverrides({})
     clearSyncedSwitchPointOverrides(true)
-  }, [clearSyncedSwitchPointOverrides])
+  }, [clearInterlockBanners, applyTicketSwitchStates, clearSyncedSwitchPointOverrides])
 
   const handleToggleTopologySim = useCallback(() => {
     setSwitchPopover(null)
+    clearInterlockBanners()
+    if (topologySimEnabledRef.current && ticketOpenRef.current) {
+      ticketOpenRef.current = false
+      setTicketOpen(false)
+      ticketEntrySnapshotRef.current = null
+      ticketStateRef.current = null
+      setTicketState(null)
+      setTicketDesktopCollapsed(false)
+      setTicketMobileExpanded(false)
+    }
     setTopologySimEnabled(prev => {
       const next = !prev
-      if (!next) {
+      if (next) {
+        // 开启拓扑仿真时，五防闭锁默认开启
+        fivePreventionEnabledRef.current = true
+        setFivePreventionEnabled(true)
+      } else {
         switchOverridesRef.current = {}
         setSwitchOverrides({})
         clearSyncedSwitchPointOverrides(false)
       }
       return next
     })
-  }, [clearSyncedSwitchPointOverrides])
+  }, [clearInterlockBanners, clearSyncedSwitchPointOverrides])
 
-  const toggleTopologySwitch = useCallback(
-    (uuid: string) => {
-      const graph = topologyGraphRef.current
-      const sw = graph?.switches.get(uuid)
-      if (!sw) return
-      const currentClosed = resolveEffectiveSwitchClosed(
-        sw,
-        runtime.getSnapshot().samples,
-        switchOverridesRef.current
-      )
-      const nextClosed = !currentClosed
-      const nextLocal = { ...switchOverridesRef.current, [uuid]: nextClosed }
+  const handleToggleFivePrevention = useCallback(() => {
+    setFivePreventionEnabled(prev => {
+      const next = !prev
+      fivePreventionEnabledRef.current = next
+      if (!next) {
+        clearInterlockBanners()
+      }
+      return next
+    })
+  }, [clearInterlockBanners])
+
+  const executeRawSwitchToggle = useCallback(
+    (sw: TopologySwitchMeta, nextClosed: boolean) => {
+      const nextLocal = { ...switchOverridesRef.current, [sw.uuid]: nextClosed }
       switchOverridesRef.current = nextLocal
       setSwitchOverrides(nextLocal)
       if (sw.closedPointId) {
@@ -414,12 +628,17 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         runtime.override(sw.closedPointId, nextClosed)
       }
       if (playbackRecordingRef.current) {
-        const rawSec = Math.max(0.1, Math.round(((performance.now() - recordingStartMsRef.current) / 1000) * 10) / 10)
+        const rawSec = Math.max(
+          0.1,
+          Math.round(((performance.now() - recordingStartMsRef.current) / 1000) * 10) / 10
+        )
         const prevStep = recordedStepsRef.current[recordedStepsRef.current.length - 1]
-        const monotonicSec = prevStep ? Math.max(rawSec, Math.round((prevStep.tSec + 0.2) * 10) / 10) : rawSec
+        const monotonicSec = prevStep
+          ? Math.max(rawSec, Math.round((prevStep.tSec + 0.2) * 10) / 10)
+          : rawSec
         recordedStepsRef.current.push({
           tSec: monotonicSec,
-          switchId: uuid,
+          switchId: sw.uuid,
           closed: nextClosed,
           switchName: sw.name,
           pointId: sw.closedPointId
@@ -428,6 +647,208 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     },
     [runtime]
   )
+
+  const toggleTopologySwitch = useCallback(
+    (uuid: string) => {
+      const graph = topologyGraphRef.current
+      const sw = graph?.switches.get(uuid)
+      if (!graph || !sw) return
+
+      // 1) 操作票演练激活且尚未全部通关时，由操作票状态机统一仲裁五防与步序
+      if (
+        ticketOpenRef.current &&
+        ticketStateRef.current &&
+        !ticketStateRef.current.completed
+      ) {
+        const curTicket = ticketStateRef.current
+        const currentClosed = curTicket.switchStates[uuid] ?? sw.defaultClosed
+        const nextClosed = !currentClosed
+        const nextTicketState = advanceSwitchingTicket(curTicket, {
+          switchId: uuid,
+          nextClosed,
+          // 若用户在演练中显式临时关闭了五防，跳过 R4 二次确认；红牌规则在操作票模式下仍由状态机校验（除非开启自由演练）
+          confirmed: !fivePreventionEnabledRef.current,
+          timestampMs: Date.now()
+        })
+        const outcome = nextTicketState.lastOutcome
+
+        if (outcome?.status === 'interlock_blocked') {
+          if (fivePreventionEnabledRef.current) {
+            ticketStateRef.current = nextTicketState
+            setTicketState(nextTicketState)
+            if (outcome.interlock) {
+              showInterlockBlockBanner(outcome.interlock, sw)
+              appendInterlockLog({
+                kind: 'block',
+                ruleId: outcome.interlock.ruleId,
+                ruleName: outcome.interlock.ruleName ?? '电气五防闭锁',
+                switchUuid: sw.uuid,
+                switchName: sw.name,
+                message: outcome.interlock.message ?? outcome.message,
+                suggestion: outcome.interlock.suggestion
+              })
+            }
+            return
+          }
+        } else if (outcome?.status === 'order_mistake') {
+          clearInterlockBanners()
+          ticketStateRef.current = nextTicketState
+          setTicketState(nextTicketState)
+          appendInterlockLog({
+            kind: 'order_mistake',
+            ruleName: '操作票步序不符',
+            switchUuid: sw.uuid,
+            switchName: sw.name,
+            message: outcome.message
+          })
+          return
+        } else if (outcome?.status === 'confirm_required') {
+          if (interlockTimerRef.current !== null) {
+            clearTimeout(interlockTimerRef.current)
+            interlockTimerRef.current = null
+          }
+          setInterlockBanner(null)
+          ticketStateRef.current = nextTicketState
+          setTicketState(nextTicketState)
+          setLoopConfirmBanner({
+            switchUuid: sw.uuid,
+            switchName: sw.name,
+            nextClosed,
+            ruleName: outcome.interlock?.ruleName ?? '双电源合环风险确认',
+            message: outcome.interlock?.message ?? outcome.message,
+            suggestion:
+              outcome.interlock?.suggestion ??
+              '请确认两侧电源电压幅值、相角差与频率一致后再确认合环。',
+            fromTicket: true
+          })
+          return
+        } else if (
+          outcome?.status === 'step_passed' ||
+          outcome?.status === 'ticket_completed'
+        ) {
+          clearInterlockBanners()
+          ticketStateRef.current = nextTicketState
+          setTicketState(nextTicketState)
+          applyTicketSwitchStates(curTicket.graph, nextTicketState.switchStates)
+          return
+        }
+      }
+
+      // 2) 常规手操倒闸仿真模式：若五防闭锁开启，先执行五防校验
+      const currentSamples = runtime.getSnapshot().samples
+      const currentClosed = resolveEffectiveSwitchClosed(
+        sw,
+        currentSamples,
+        switchOverridesRef.current
+      )
+      const nextClosed = !currentClosed
+
+      if (fivePreventionEnabledRef.current) {
+        const interlock = evaluateSwitchInterlock(graph, uuid, nextClosed, item =>
+          resolveEffectiveSwitchClosed(item, currentSamples, switchOverridesRef.current)
+        )
+        if (interlock.verdict === 'block') {
+          showInterlockBlockBanner(interlock, sw)
+          appendInterlockLog({
+            kind: 'block',
+            ruleId: interlock.ruleId,
+            ruleName: interlock.ruleName ?? '电气五防闭锁',
+            switchUuid: sw.uuid,
+            switchName: sw.name,
+            message:
+              interlock.message ?? `触发电气五防闭锁，禁止操作「${sw.name}」！`,
+            suggestion: interlock.suggestion
+          })
+          return
+        }
+        if (interlock.verdict === 'confirm') {
+          if (interlockTimerRef.current !== null) {
+            clearTimeout(interlockTimerRef.current)
+            interlockTimerRef.current = null
+          }
+          setInterlockBanner(null)
+          setLoopConfirmBanner({
+            switchUuid: sw.uuid,
+            switchName: sw.name,
+            nextClosed,
+            ruleName: interlock.ruleName ?? '双电源合环风险确认',
+            message:
+              interlock.message ??
+              `断路器「${sw.name}」两侧均独立带电，合闸将形成双电源合环运行。`,
+            suggestion:
+              interlock.suggestion ??
+              '请确认两侧电源满足同期合环条件后再执行合闸。',
+            fromTicket: false
+          })
+          return
+        }
+      }
+
+      clearInterlockBanners()
+      executeRawSwitchToggle(sw, nextClosed)
+    },
+    [
+      runtime,
+      showInterlockBlockBanner,
+      appendInterlockLog,
+      clearInterlockBanners,
+      applyTicketSwitchStates,
+      executeRawSwitchToggle
+    ]
+  )
+
+  const handleConfirmLoopClose = useCallback(() => {
+    const pending = loopConfirmBanner
+    if (!pending) return
+    setLoopConfirmBanner(null)
+
+    appendInterlockLog({
+      kind: 'confirm',
+      ruleId: 'R4_LOOP_CLOSE',
+      ruleName: pending.ruleName,
+      switchUuid: pending.switchUuid,
+      switchName: pending.switchName,
+      message: `已核对同期条件并确认合环操作「${pending.switchName}」。`
+    })
+
+    if (
+      pending.fromTicket &&
+      ticketOpenRef.current &&
+      ticketStateRef.current &&
+      !ticketStateRef.current.completed
+    ) {
+      const nextTicketState = advanceSwitchingTicket(ticketStateRef.current, {
+        switchId: pending.switchUuid,
+        nextClosed: pending.nextClosed,
+        confirmed: true,
+        timestampMs: Date.now()
+      })
+      ticketStateRef.current = nextTicketState
+      setTicketState(nextTicketState)
+      applyTicketSwitchStates(nextTicketState.graph, nextTicketState.switchStates)
+      return
+    }
+
+    const sw = topologyGraphRef.current?.switches.get(pending.switchUuid)
+    if (sw) {
+      executeRawSwitchToggle(sw, pending.nextClosed)
+    }
+  }, [loopConfirmBanner, appendInterlockLog, applyTicketSwitchStates, executeRawSwitchToggle])
+
+  const handleCancelLoopClose = useCallback(() => {
+    setLoopConfirmBanner(null)
+    if (
+      ticketOpenRef.current &&
+      ticketStateRef.current?.lastOutcome?.status === 'confirm_required'
+    ) {
+      const cleaned: SwitchingTicketState = {
+        ...ticketStateRef.current,
+        lastOutcome: undefined
+      }
+      ticketStateRef.current = cleaned
+      setTicketState(cleaned)
+    }
+  }, [])
 
   const playbackSwitchPointMap = useMemo(() => {
     if (!playbackOpen) return new Map<string, string>()
@@ -478,19 +899,28 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   }, [clearRecordingBuffers, restorePlaybackEntrySnapshot])
 
   const settlePlaybackBeforePageSwitch = useCallback(() => {
+    clearInterlockBanners()
+    if (ticketOpenRef.current) {
+      handleCloseTicket()
+    }
     if (playbackOpenRef.current) {
       handleClosePlayback()
     } else if (playbackRecordingRef.current) {
       clearRecordingBuffers()
     }
     setLatestRecordedId(undefined)
-  }, [handleClosePlayback, clearRecordingBuffers])
+  }, [clearInterlockBanners, handleCloseTicket, handleClosePlayback, clearRecordingBuffers])
 
   const handleTogglePlayback = useCallback(() => {
     setSwitchPopover(null)
+    clearInterlockBanners()
     if (playbackOpenRef.current) {
       handleClosePlayback()
       return
+    }
+    // 严格互斥：打开回放时自动收起操作票并还原快照
+    if (ticketOpenRef.current) {
+      handleCloseTicket()
     }
     const currentRuntimeOverrides = runtime.getSnapshot().overrides
     const prevRuntimeOverrides: Record<string, OverrideSpec> = {}
@@ -506,7 +936,149 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     setPlaybackSec(0)
     playbackOpenRef.current = true
     setPlaybackOpen(true)
-  }, [handleClosePlayback, runtime])
+  }, [clearInterlockBanners, handleClosePlayback, handleCloseTicket, runtime])
+
+  const applicableTickets = useMemo(
+    () =>
+      ticketOpen && topologyGraph
+        ? resolveApplicableOrFallbackTickets(topologyGraph, currentPage?.name || project.name)
+        : [],
+    [ticketOpen, topologyGraph, currentPage?.name, project.name]
+  )
+
+  const handleToggleTicket = useCallback(() => {
+    setSwitchPopover(null)
+    clearInterlockBanners()
+    if (ticketOpenRef.current) {
+      handleCloseTicket()
+      return
+    }
+    // 严格互斥：打开操作票时自动收起底部回放条并还原回放前状态
+    if (playbackOpenRef.current) {
+      handleClosePlayback()
+    }
+
+    const currentRuntimeOverrides = runtime.getSnapshot().overrides
+    const prevRuntimeOverrides: Record<string, OverrideSpec> = {}
+    for (const [k, sampleVal] of Object.entries(currentRuntimeOverrides)) {
+      prevRuntimeOverrides[k] = { value: sampleVal.value, quality: sampleVal.quality }
+    }
+    ticketEntrySnapshotRef.current = {
+      prevTopologyEnabled: topologySimEnabledRef.current,
+      prevFivePreventionEnabled: fivePreventionEnabledRef.current,
+      prevSwitchOverrides: { ...switchOverridesRef.current },
+      prevSyncedSwitchPointIds: new Set(syncedSwitchPointIdsRef.current),
+      prevRuntimeOverrides
+    }
+
+    // 自动开启「⚡ 拓扑仿真」与「五防：开」
+    topologySimEnabledRef.current = true
+    setTopologySimEnabled(true)
+    fivePreventionEnabledRef.current = true
+    setFivePreventionEnabled(true)
+
+    const graph =
+      topologyGraphRef.current ?? buildTopologyGraph(activeDrawing.children, project)
+    const candidateTickets = resolveApplicableOrFallbackTickets(
+      graph,
+      currentPage?.name || project.name
+    )
+    const currentSamples = runtime.getSnapshot().samples
+    if (candidateTickets.length > 0) {
+      const initState = createSwitchingTicketState(candidateTickets[0], graph, sw =>
+        resolveEffectiveSwitchClosed(sw, currentSamples, switchOverridesRef.current)
+      )
+      ticketStateRef.current = initState
+      setTicketState(initState)
+      applyTicketSwitchStates(graph, initState.switchStates)
+    } else {
+      ticketStateRef.current = null
+      setTicketState(null)
+    }
+
+    setTicketDesktopCollapsed(false)
+    setTicketMobileExpanded(false)
+    ticketOpenRef.current = true
+    setTicketOpen(true)
+  }, [
+    clearInterlockBanners,
+    handleCloseTicket,
+    handleClosePlayback,
+    runtime,
+    activeDrawing.children,
+    project,
+    currentPage?.name,
+    applyTicketSwitchStates
+  ])
+
+  const handleSelectTicket = useCallback(
+    (nextTicketId: string) => {
+      clearInterlockBanners()
+      const graph =
+        topologyGraphRef.current ?? buildTopologyGraph(activeDrawing.children, project)
+      const candidates = resolveApplicableOrFallbackTickets(
+        graph,
+        currentPage?.name || project.name
+      )
+      const nextTicket = candidates.find(t => t.id === nextTicketId)
+      if (!nextTicket) return
+      fivePreventionEnabledRef.current = true
+      setFivePreventionEnabled(true)
+      const baseSnap = ticketEntrySnapshotRef.current?.prevSwitchOverrides ?? {}
+      const currentSamples = runtime.getSnapshot().samples
+      const nextState = createSwitchingTicketState(nextTicket, graph, sw =>
+        resolveEffectiveSwitchClosed(sw, currentSamples, baseSnap)
+      )
+      ticketStateRef.current = nextState
+      setTicketState(nextState)
+      applyTicketSwitchStates(graph, nextState.switchStates)
+    },
+    [
+      clearInterlockBanners,
+      activeDrawing.children,
+      project,
+      currentPage?.name,
+      runtime,
+      applyTicketSwitchStates
+    ]
+  )
+
+  const handleRestartTicket = useCallback(() => {
+    clearInterlockBanners()
+    if (!ticketStateRef.current) return
+    fivePreventionEnabledRef.current = true
+    setFivePreventionEnabled(true)
+    const reset = resetSwitchingTicketState(ticketStateRef.current)
+    ticketStateRef.current = reset
+    setTicketState(reset)
+    applyTicketSwitchStates(reset.graph, reset.switchStates)
+  }, [clearInterlockBanners, applyTicketSwitchStates])
+
+  const handleLocateTicketSwitch = useCallback(
+    (targetRef: string) => {
+      const graph =
+        ticketStateRef.current?.graph ??
+        topologyGraphRef.current ??
+        buildTopologyGraph(activeDrawing.children, project)
+      const sw = resolveTicketSwitchMeta(graph, targetRef) ?? graph.switches.get(targetRef)
+      if (!sw) {
+        message.info({ key: 'dx-ticket-locate', content: `未找到开关「${targetRef}」` })
+        return
+      }
+      const res = board.current?.focusObjectById(
+        sw.uuid,
+        undefined,
+        sw.closedPointId,
+        study ? 0.94 : 0.96,
+        false
+      )
+      if (res && res !== 'ready') {
+        message.info({ key: 'dx-ticket-locate', content: '目标开关当前不可见' })
+      }
+      setTicketMobileExpanded(false)
+    },
+    [activeDrawing.children, project, study, message]
+  )
 
   const handleApplyPlaybackFrame = useCallback(
     (evaluated: PlaybackEvaluatedState, requiresTopologySim: boolean) => {
@@ -588,27 +1160,50 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   }, [currentPageId, message])
 
   useEffect(() => {
-    if (!topologySimSupported && playbackOpenRef.current) {
-      handleClosePlayback()
+    if (!topologySimSupported) {
+      clearInterlockBanners()
+      if (playbackOpenRef.current) {
+        handleClosePlayback()
+      }
+      if (ticketOpenRef.current) {
+        handleCloseTicket()
+      }
     }
-  }, [topologySimSupported, handleClosePlayback])
+  }, [topologySimSupported, clearInterlockBanners, handleClosePlayback, handleCloseTicket])
 
   useEffect(() => {
     return () => {
+      clearInterlockBanners()
       clearRecordingBuffers()
+      if (ticketEntrySnapshotRef.current) {
+        restoreTicketEntrySnapshot()
+      }
       if (playbackEntrySnapshotRef.current) {
         restorePlaybackEntrySnapshot()
       }
     }
-  }, [clearRecordingBuffers, restorePlaybackEntrySnapshot])
+  }, [
+    clearInterlockBanners,
+    clearRecordingBuffers,
+    restoreTicketEntrySnapshot,
+    restorePlaybackEntrySnapshot
+  ])
 
   const handleStudyModeChange = useCallback(() => {
+    clearInterlockBanners()
+    if (ticketOpenRef.current) {
+      ticketOpenRef.current = false
+      setTicketOpen(false)
+      ticketEntrySnapshotRef.current = null
+      ticketStateRef.current = null
+      setTicketState(null)
+    }
     if (!topologySimEnabledRef.current) return
     setSwitchPopover(null)
     switchOverridesRef.current = {}
     setSwitchOverrides({})
     clearSyncedSwitchPointOverrides(false)
-  }, [clearSyncedSwitchPointOverrides])
+  }, [clearInterlockBanners, clearSyncedSwitchPointOverrides])
 
   const dismissSwitchPopover = useCallback(() => {
     setSwitchPopover(prev => (prev ? null : prev))
@@ -1039,6 +1634,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
 
   const handlePinchStart = useCallback(() => {
     setMobileSheetExpanded(false)
+    setTicketMobileExpanded(false)
   }, [])
 
   useLayoutEffect(() => {
@@ -1285,8 +1881,9 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
 
   const panel = { project, live, runtime, locate, labels }
   const playbackActive = topologySimSupported && playbackOpen
+  const ticketActive = topologySimSupported && ticketOpen
   return <div className="dx-run" role="dialog" aria-modal="true" aria-label="运行预览">
-    <header className={`dx-run-header${playbackActive ? ' is-playback-open' : ''}`}>
+    <header className={`dx-run-header${playbackActive ? ' is-playback-open' : ''}${ticketActive ? ' is-ticket-open' : ''}`}>
       <div className="dx-run-header-left">
         <span className="dx-run-seal" aria-hidden="true">
           <img src={import.meta.env.BASE_URL + 'dx.svg'} alt="" />
@@ -1334,6 +1931,37 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             )}
           </button>
         )}
+        {topologySimActive && (
+          <button
+            type="button"
+            className={`dx-five-prev-btn${fivePreventionEnabled ? ' is-active' : ' is-free'}`}
+            data-testid="five-prevention-toggle"
+            aria-pressed={fivePreventionEnabled}
+            aria-label={fivePreventionEnabled ? '五防：开' : '五防：关（自由演练）'}
+            title={
+              fivePreventionEnabled
+                ? '电气五防闭锁已开启（拦截带负荷拉刀闸、带电合地刀、带地刀送电，合环需确认；点击可切为自由演练）'
+                : '五防闭锁已关闭（自由演练模式，点击重新开启电气五防校验）'
+            }
+            onClick={handleToggleFivePrevention}
+          >
+            <SafetyCertificateOutlined aria-hidden />
+            <span className="dx-five-prev-label">
+              {fivePreventionEnabled ? (
+                <>
+                  五防<span className="dx-five-prev-colon">：</span>
+                  <span className="dx-five-prev-state">开</span>
+                </>
+              ) : (
+                <>
+                  五防<span className="dx-five-prev-colon">：</span>
+                  <span className="dx-five-prev-state">关</span>
+                  <span className="dx-topo-label-tail">（自由演练）</span>
+                </>
+              )}
+            </span>
+          </button>
+        )}
         {topologySimActive && hasManualSwitchOps && !playbackActive && (
           <button
             type="button"
@@ -1369,6 +1997,24 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
               <polyline points="12 7 12 12 15.5 14" />
             </svg>
             <span className="dx-playback-toggle-label">回放</span>
+          </button>
+        )}
+        {topologySimSupported && (
+          <button
+            type="button"
+            className={`dx-ticket-toggle-btn${ticketActive ? ' is-active' : ''}`}
+            data-testid="switching-ticket-toggle"
+            aria-pressed={ticketActive}
+            aria-label="操作票"
+            title={
+              ticketActive
+                ? '退出倒闸操作票演练并还原进入前运行状态'
+                : '打开交互式倒闸操作票演练（自动开启拓扑仿真与五防闭锁）'
+            }
+            onClick={handleToggleTicket}
+          >
+            <FileDoneOutlined className="dx-ticket-ico" aria-hidden />
+            <span className="dx-ticket-toggle-label">操作票</span>
           </button>
         )}
         {playbackActive && (
@@ -1602,6 +2248,103 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
               )}
             </div>
           )}
+          {ticketActive && (
+            <SwitchingTicketPanel
+              tickets={applicableTickets}
+              ticketState={ticketState}
+              desktopCollapsed={ticketDesktopCollapsed}
+              mobileExpanded={ticketMobileExpanded}
+              hasPageNav={Boolean(multiPage && currentPage)}
+              onSelectTicket={handleSelectTicket}
+              onLocateSwitch={handleLocateTicketSwitch}
+              onRestart={handleRestartTicket}
+              onToggleDesktopCollapse={() => setTicketDesktopCollapsed(prev => !prev)}
+              onToggleMobileExpand={() => setTicketMobileExpanded(prev => !prev)}
+              onClose={handleCloseTicket}
+            />
+          )}
+          {topologySimActive && interlockBanner && (
+            <div
+              className={`dx-interlock-banner is-block${ticketActive ? ' is-with-ticket' : ''}${multiPage && currentPage ? ' is-below-pagenav' : ''}`}
+              role="alert"
+              data-testid="interlock-block-banner"
+            >
+              <div className="dx-interlock-banner__top">
+                <span className="dx-interlock-banner__rule">
+                  <ExclamationCircleFilled aria-hidden />
+                  <strong>五防闭锁拦截 · 【{interlockBanner.ruleName}】</strong>
+                </span>
+                <div className="dx-interlock-banner__actions">
+                  <button
+                    type="button"
+                    className="dx-interlock-banner__link"
+                    data-testid="interlock-temp-disable"
+                    onClick={() => {
+                      fivePreventionEnabledRef.current = false
+                      setFivePreventionEnabled(false)
+                      clearInterlockBanners()
+                    }}
+                  >
+                    临时关闭五防
+                  </button>
+                  <button
+                    type="button"
+                    className="dx-interlock-banner__close"
+                    data-testid="interlock-banner-close"
+                    aria-label="关闭五防拦截提示"
+                    onClick={() => clearInterlockBanners()}
+                  >
+                    <CloseOutlined aria-hidden />
+                  </button>
+                </div>
+              </div>
+              <div className="dx-interlock-banner__msg" data-testid="interlock-block-message">
+                {interlockBanner.message}
+              </div>
+              <div className="dx-interlock-banner__sug" data-testid="interlock-block-suggestion">
+                {interlockBanner.suggestion}
+              </div>
+            </div>
+          )}
+          {topologySimActive && loopConfirmBanner && (
+            <div
+              className={`dx-interlock-banner is-confirm${ticketActive ? ' is-with-ticket' : ''}${multiPage && currentPage ? ' is-below-pagenav' : ''}`}
+              role="alertdialog"
+              aria-label="双电源合环风险确认"
+              data-testid="interlock-confirm-banner"
+            >
+              <div className="dx-interlock-banner__top">
+                <span className="dx-interlock-banner__rule">
+                  <WarningFilled aria-hidden />
+                  <strong>【{loopConfirmBanner.ruleName}】</strong>
+                </span>
+              </div>
+              <div className="dx-interlock-banner__msg" data-testid="interlock-confirm-message">
+                {loopConfirmBanner.message}
+              </div>
+              <div className="dx-interlock-banner__confirm-foot">
+                <span className="dx-interlock-banner__sug">{loopConfirmBanner.suggestion}</span>
+                <div className="dx-interlock-banner__confirm-btns">
+                  <button
+                    type="button"
+                    className="dx-interlock-btn is-cancel"
+                    data-testid="interlock-confirm-cancel"
+                    onClick={handleCancelLoopClose}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="dx-interlock-btn is-accept"
+                    data-testid="interlock-confirm-accept"
+                    onClick={handleConfirmLoopClose}
+                  >
+                    确认合环
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           {topologySimActive && topologyResult && !topologyResult.hasSources && (
             <div
               className="dx-topo-empty-banner"
@@ -1823,7 +2566,13 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
       {side && <aside className={`dx-live ${mobileSheetExpanded ? 'is-sheet-expanded' : 'is-sheet-peek'}`}>
         <nav>{(Object.keys(tabs) as Tab[]).map(id => <button key={id}
           aria-pressed={id === tab} onClick={() => show(id, true)}>
-          {tabs[id]}{id === 'alarms' && alarms.length > 0 && <em>{alarms.length}</em>}
+          {tabs[id]}
+          {id === 'alarms' && alarms.length > 0 && <em>{alarms.length}</em>}
+          {id === 'alarms' && alarms.length === 0 && interlockLogs.length > 0 && (
+            <span className="dx-live-interlock-badge" data-testid="interlock-log-badge">
+              {interlockLogs.length}
+            </span>
+          )}
         </button>)}
           <button
             type="button"
@@ -1852,7 +2601,14 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
             drilldown={selectedDrilldown}
           />
         )}
-        {tab === 'alarms' && <Alarms {...panel} />}
+        {tab === 'alarms' && (
+          <Alarms
+            {...panel}
+            interlockLogs={interlockLogs}
+            onLocateSwitch={handleLocateTicketSwitch}
+            onClearInterlockLogs={() => setInterlockLogs([])}
+          />
+        )}
         {tab === 'sources' && <Sources {...panel} />}
       </aside>}
     </main>

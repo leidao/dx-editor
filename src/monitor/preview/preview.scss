@@ -237,6 +237,43 @@
     }
   }
 
+  button.dx-five-prev-btn {
+    color: var(--ink);
+    border-color: var(--line-strong);
+    gap: 4px;
+
+    &.is-active {
+      color: var(--dx-ok);
+      background: var(--dx-ok-soft);
+      border-color: var(--dx-ok-border);
+      font-weight: 600;
+    }
+
+    &.is-free {
+      color: var(--dx-warn);
+      background: var(--dx-warn-soft);
+      border-color: var(--dx-warn-border);
+      font-weight: 600;
+    }
+  }
+
+  button.dx-ticket-toggle-btn {
+    color: var(--ink);
+    border-color: var(--line-strong);
+    gap: 4px;
+
+    .dx-ticket-ico {
+      font-size: 13px;
+    }
+
+    &.is-active {
+      color: var(--dx-accent-text);
+      background: var(--dx-accent-soft);
+      border-color: var(--dx-accent-border);
+      font-weight: 600;
+    }
+  }
+
   button.dx-playback-toggle-btn {
     color: var(--ink);
     border-color: var(--line-strong);
@@ -983,6 +1020,392 @@
   }
 }
 
+/* 电气五防闭锁红色警示浮条 & 双电源合环琥珀色风险确认浮条（双主题实心高对比 >= 6.7:1，双端零遮挡） */
+.dx-interlock-banner {
+  z-index: 23;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 11px;
+  font-size: var(--dx-font-sm);
+  line-height: 1.42;
+  box-shadow: var(--dx-shadow-elevated);
+
+  &.is-block {
+    background: #FDF1EE;
+    border: 1px solid rgba(184, 59, 42, 0.38);
+    border-left: 3.5px solid #B83B2A;
+    color: #162423;
+
+    .dx-interlock-banner__rule {
+      color: #8F2719;
+    }
+
+    .dx-interlock-banner__sug {
+      color: #3F2521;
+    }
+
+    .dx-interlock-banner__link {
+      color: #8F2719;
+      border-color: rgba(184, 59, 42, 0.32);
+      background: rgba(184, 59, 42, 0.08);
+
+      &:hover:enabled {
+        background: #8F2719;
+        border-color: #8F2719;
+        color: #FBF9F4;
+      }
+    }
+  }
+
+  &.is-confirm {
+    background: #FBF2E6;
+    border: 1px solid rgba(148, 74, 21, 0.40);
+    border-left: 3.5px solid #B55B19;
+    color: #162423;
+
+    .dx-interlock-banner__rule {
+      color: #7D3D0F;
+    }
+
+    .dx-interlock-banner__sug {
+      color: #422B18;
+    }
+  }
+
+  @media (min-width: 768px) {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(480px, calc(100% - 24px));
+    border-radius: var(--dx-radius-lg);
+
+    &.is-below-pagenav:not(.is-with-ticket) {
+      top: 48px;
+    }
+
+    &.is-with-ticket {
+      left: calc(326px + (100% - 338px) / 2);
+      max-width: min(480px, calc(100% - 344px));
+    }
+  }
+
+  @media (max-width: 767px) {
+    position: relative;
+    width: 100%;
+    flex: none;
+    border-left-width: 0;
+    border-right-width: 0;
+    border-top-width: 0;
+    border-radius: 0;
+    padding: 6px 10px 7px;
+  }
+
+  &__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  &__rule {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-weight: 700;
+
+    strong {
+      font-weight: 700;
+    }
+  }
+
+  &__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+
+  button.dx-interlock-banner__link {
+    height: 22px;
+    padding: 0 7px;
+    border-radius: var(--dx-radius-sm);
+    border: 1px solid transparent;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  button.dx-interlock-banner__close {
+    width: 22px;
+    height: 22px;
+    border-radius: var(--dx-radius-sm);
+    color: inherit;
+    opacity: 0.78;
+
+    &:hover:enabled {
+      opacity: 1;
+      background: rgba(0, 0, 0, 0.06);
+    }
+  }
+
+  &__msg {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  &__sug {
+    font-size: 11.5px;
+    overflow-wrap: anywhere;
+  }
+
+  &__confirm-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 2px;
+
+    @media (max-width: 767px) {
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+  }
+
+  &__confirm-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    margin-left: auto;
+  }
+
+  button.dx-interlock-btn {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: var(--dx-radius-sm);
+    font-size: var(--dx-font-sm);
+    font-weight: 600;
+    white-space: nowrap;
+
+    @media (max-width: 767px) {
+      min-height: 36px;
+      height: 36px;
+      padding: 0 12px;
+    }
+
+    &.is-cancel {
+      border: 1px solid rgba(148, 74, 21, 0.34);
+      background: rgba(255, 255, 255, 0.72);
+      color: #422B18;
+
+      &:hover:enabled {
+        background: #FFFFFF;
+        color: #162423;
+      }
+    }
+
+    &.is-accept {
+      border: 1px solid #8A4310;
+      background: #8A4310;
+      color: #FBF9F4;
+
+      &:hover:enabled {
+        background: #73360B;
+        border-color: #73360B;
+        color: #FBF9F4;
+      }
+    }
+  }
+}
+
+[data-theme='dark'] .dx-interlock-banner {
+  &.is-block {
+    background: #261615;
+    border-color: rgba(224, 98, 80, 0.48);
+    border-left-color: #E06250;
+    color: #F2ECE6;
+
+    .dx-interlock-banner__rule {
+      color: #F59B8D;
+    }
+
+    .dx-interlock-banner__sug {
+      color: #DECAC5;
+    }
+
+    .dx-interlock-banner__link {
+      color: #F59B8D;
+      border-color: rgba(245, 155, 141, 0.38);
+      background: rgba(224, 98, 80, 0.16);
+
+      &:hover:enabled {
+        background: #E06250;
+        border-color: #E06250;
+        color: #160D0C;
+      }
+    }
+
+    button.dx-interlock-banner__close:hover:enabled {
+      background: rgba(255, 255, 255, 0.1);
+    }
+  }
+
+  &.is-confirm {
+    background: #251C13;
+    border-color: rgba(240, 174, 117, 0.46);
+    border-left-color: #E5A467;
+    color: #F2ECE6;
+
+    .dx-interlock-banner__rule {
+      color: #F3B982;
+    }
+
+    .dx-interlock-banner__sug {
+      color: #DFCBB7;
+    }
+
+    button.dx-interlock-btn.is-cancel {
+      border-color: rgba(240, 174, 117, 0.36);
+      background: rgba(255, 255, 255, 0.06);
+      color: #F2ECE6;
+
+      &:hover:enabled {
+        background: rgba(255, 255, 255, 0.14);
+        color: #FFFFFF;
+      }
+    }
+
+    button.dx-interlock-btn.is-accept {
+      border-color: #E5A467;
+      background: #E5A467;
+      color: #17110A;
+
+      &:hover:enabled {
+        background: #F0B67D;
+        border-color: #F0B67D;
+        color: #17110A;
+      }
+    }
+  }
+}
+
+/* 右侧告警与事件面板内的五防事件日志区块（不共用 .dx-incident，零干扰既有告警计数断言） */
+.dx-live-interlock-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--dx-radius-sm);
+  background: var(--dx-warn-soft);
+  border: 1px solid var(--dx-warn-border);
+  color: var(--dx-warn);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+}
+
+.dx-interlock-log {
+  margin-bottom: var(--dx-space-3);
+  padding: var(--dx-space-2) var(--dx-space-3);
+  border-radius: var(--dx-radius-lg);
+  border: 1px solid var(--dx-border-strong);
+  background: var(--dx-bg-panel);
+
+  &-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  &-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: var(--dx-font-sm);
+    color: var(--ink);
+
+    .anticon {
+      color: var(--dx-danger-text);
+    }
+  }
+
+  button.dx-interlock-log-clear {
+    font-size: 11.5px;
+    color: var(--ink-secondary);
+    padding: 1px 6px;
+  }
+
+  &-item {
+    padding: 7px 8px;
+    border-radius: var(--dx-radius-md);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    font-size: var(--dx-font-sm);
+
+    & + & {
+      margin-top: 6px;
+    }
+
+    &.is-block .dx-interlock-log-rule {
+      color: var(--dx-danger-text);
+    }
+
+    &.is-confirm .dx-interlock-log-rule,
+    &.is-order_mistake .dx-interlock-log-rule {
+      color: var(--dx-warn);
+    }
+  }
+
+  &-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+
+    time {
+      font-size: 11px;
+      color: var(--muted);
+    }
+  }
+
+  &-msg {
+    margin-top: 3px;
+    color: var(--ink);
+    line-height: 1.4;
+  }
+
+  &-sug {
+    margin-top: 2px;
+    color: var(--ink-secondary);
+    font-size: 11.5px;
+    line-height: 1.38;
+  }
+
+  &-foot {
+    margin-top: 5px;
+    display: flex;
+    justify-content: flex-end;
+
+    button {
+      font-size: 11.5px;
+      color: var(--accent);
+      padding: 1px 6px;
+      gap: 3px;
+    }
+  }
+}
+
 .dx-grid-tooltip-switch {
   margin-top: 6px;
   padding-top: 5px;
@@ -1673,16 +2096,20 @@
   }
 }
 
-@media (max-width: 1400px) {
-  .dx-run-header .dx-topo-reset-hint {
-    display: none;
+@media (max-width: 1580px) {
+  .dx-run-header {
+    .dx-topo-reset-hint,
+    .dx-topo-count-prefix {
+      display: none;
+    }
   }
 }
 
-@media (max-width: 1360px) {
+@media (max-width: 1480px) {
   .dx-run-header {
     .dx-run-theme-label,
-    .dx-topo-count-prefix {
+    a.dx-run-github > span:not(.anticon),
+    a.dx-run-github .dx-star-icon {
       display: none;
     }
 
@@ -1691,12 +2118,21 @@
       padding: 0 7px;
     }
   }
+
+  .dx-run-header-end {
+    gap: 4px;
+  }
 }
 
-@media (max-width: 1260px) {
+@media (max-width: 1380px) {
   .dx-run-header {
     display: flex;
     justify-content: space-between;
+
+    .dx-five-prev-btn .anticon,
+    .dx-ticket-toggle-btn .dx-ticket-ico {
+      display: none;
+    }
   }
 
   .dx-run-mode-bar {
@@ -1809,6 +2245,15 @@
   }
 }
 
+@media (max-width: 1120px) {
+  .dx-run-header {
+    .dx-five-prev-btn .anticon,
+    .dx-ticket-toggle-btn .dx-ticket-ico {
+      display: none;
+    }
+  }
+}
+
 @media (max-width: 680px) {
   .dx-run-header .dx-topo-label-tail {
     display: none;
@@ -1868,17 +2313,36 @@
 
 @media (max-width: 480px) {
   .dx-run-header {
-    padding: 0 5px;
-    gap: 4px;
+    padding: 0 3px;
+    gap: 2px;
+
+    .dx-run-header-left {
+      gap: 3px;
+    }
 
     button {
-      padding: 0 5px;
-      gap: 2px;
+      padding: 0 3px;
+      gap: 1.5px;
+      font-size: 11px;
+      height: 26px;
+    }
+
+    .dx-topo-sim-count {
+      padding: 0 3px;
+      font-size: 10px;
+      height: 16px;
+      line-height: 16px;
     }
 
     a.dx-run-github,
     .dx-export-records,
     .dx-run-alarm-tail,
+    .dx-topo-sim-btn .dx-topo-bolt-ico,
+    .dx-topo-reset-btn .anticon,
+    .dx-five-prev-btn .anticon,
+    .dx-five-prev-colon,
+    .dx-five-prev-state,
+    .dx-ticket-toggle-btn .dx-ticket-ico,
     .dx-playback-toggle-btn .dx-playback-ico,
     .dx-playback-header-badge .dx-pb-badge-prefix {
       display: none;
@@ -1886,7 +2350,7 @@
   }
 
   .dx-run-header-end {
-    gap: 2px;
+    gap: 1.5px;
   }
 }
 
