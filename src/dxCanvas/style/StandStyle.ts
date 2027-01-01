@@ -1,11 +1,4 @@
-/*
- * @Description:
- * @Author: ldx
- * @Date: 2023-12-12 14:30:55
- * @LastEditors: ldx
- * @LastEditTime: 2024-11-04 14:29:07
- */
-import { BasicStyle, BasicStyleType } from './BasicStyle'
+import { BasicStyle, type BasicStyleType } from './BasicStyle'
 
 /* 绘图顺序 */
 type OrderType = 0 | 1
@@ -43,9 +36,31 @@ class StandStyle extends BasicStyle {
     this.setOption(attr)
   }
 
+  override resetToDefaults(): this {
+    super.resetToDefaults()
+    this.strokeStyle = undefined
+    this.fillStyle = undefined
+    this.lineWidth = 1
+    this.lineDash = undefined
+    this.lineDashOffset = 0
+    this.lineCap = 'butt'
+    this.lineJoin = 'miter'
+    this.miterLimit = 10
+    this.order = 1
+    return this
+  }
+
+  protected override _geometryKey(): string {
+    return `${super._geometryKey()}\0${this.lineWidth}`
+  }
+
+  override syncFrom(attr: StandStyleType = {}): this {
+    return super.syncFrom(attr)
+  }
+
   /* 设置样式 */
-  setOption(attr: StandStyleType = {}) {
-    Object.assign(this, attr)
+  override setOption(attr: StandStyleType = {}) {
+    super.setOption(attr)
   }
 
   /* 获取有顺序的绘图方法 */
@@ -54,7 +69,7 @@ class StandStyle extends BasicStyle {
   }
 
   /* 应用样式 */
-  apply(ctx: CanvasRenderingContext2D) {
+  override apply(ctx: CanvasRenderingContext2D) {
     super.apply(ctx)
     const {
       fillStyle,
@@ -78,7 +93,8 @@ class StandStyle extends BasicStyle {
         ctx.lineDashOffset = lineDashOffset
       }
     }
-    fillStyle && (ctx.fillStyle = fillStyle)
+    if (fillStyle) ctx.fillStyle = fillStyle
   }
 }
+
 export { StandStyle }

@@ -1,84 +1,89 @@
-/*
- * @Description:
- * @Author: ldx
- * @Date: 2023-11-19 16:01:15
- * @LastEditors: ldx
- * @LastEditTime: 2024-10-30 10:47:42
- */
 export type BasicStyleType = {
-  // 投影相关
-  /** 投影颜色 */
   shadowColor?: string | undefined
-  /** 投影模糊 */
   shadowBlur?: number
-  /** 投影偏移 */
   shadowOffsetX?: number
-  /** 投影偏移 */
   shadowOffsetY?: number
-
-  /** 全局透明度 */
   globalAlpha?: number | undefined
-
-  /** 合成相关 */
   globalCompositeOperation?: GlobalCompositeOperation | undefined
-
-  /** 裁剪 */
   clip?: boolean
-  /** 为了img特意创建的的属性，只有img会使用 */
   src?: string
 }
 
+function assignSafeStyle(target: Record<string, any>, attr?: Record<string, any>): void {
+  if (!attr || typeof attr !== 'object') return
+  const keys = Object.keys(attr)
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i]
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype' || k === '_onChange') continue
+    target[k] = attr[k]
+  }
+}
+
 export class BasicStyle {
-  // 投影相关
   shadowColor: string | undefined
   shadowBlur = 0
   shadowOffsetX = 0
   shadowOffsetY = 0
-
   src = ''
-
-  // 全局透明度
   globalAlpha: number | undefined
-
-  //合成相关
   globalCompositeOperation: GlobalCompositeOperation | undefined
-
-  // 裁剪
   clip = false
+  declare protected _onChange?: () => void
 
-  /* 设置样式 */
-  setOption(attr: BasicStyleType = {}) {
-    Object.assign(this, attr)
+  constructor() {
+    Object.defineProperty(this, '_onChange', {
+      value: undefined,
+      writable: true,
+      enumerable: false,
+      configurable: true
+    })
   }
 
-  /* 应用样式 */
-  apply(ctx: CanvasRenderingContext2D) {
-    const {
-      globalAlpha,
-      globalCompositeOperation,
-      shadowColor,
-      shadowBlur,
-      shadowOffsetX,
-      shadowOffsetY,
-      clip
-    } = this
+  bindChange(fn?: () => void): this {
+    this._onChange = fn
+    return this
+  }
 
-    /* 投影 */
+  resetToDefaults(): this {
+    this.shadowColor = undefined
+    this.shadowBlur = 0
+    this.shadowOffsetX = 0
+    this.shadowOffsetY = 0
+    this.src = ''
+    this.globalAlpha = undefined
+    this.globalCompositeOperation = undefined
+    this.clip = false
+    return this
+  }
+
+  protected _geometryKey(): string {
+    return `${this.shadowBlur}\0${this.shadowOffsetX}\0${this.shadowOffsetY}`
+  }
+
+  syncFrom(attr: BasicStyleType = {}): this {
+    const prevKey = this._geometryKey()
+    this.resetToDefaults()
+    assignSafeStyle(this as unknown as Record<string, any>, attr)
+    if (this._geometryKey() !== prevKey) this._onChange?.()
+    return this
+  }
+
+  setOption(attr: BasicStyleType = {}) {
+    const prevKey = this._geometryKey()
+    assignSafeStyle(this as unknown as Record<string, any>, attr)
+    if (this._geometryKey() !== prevKey) this._onChange?.()
+  }
+
+  apply(ctx: CanvasRenderingContext2D) {
+    const { globalAlpha, globalCompositeOperation, shadowColor, shadowBlur, shadowOffsetX, shadowOffsetY, clip } = this
     if (shadowColor) {
       ctx.shadowColor = shadowColor
       ctx.shadowBlur = shadowBlur
       ctx.shadowOffsetX = shadowOffsetX
       ctx.shadowOffsetY = shadowOffsetY
     }
-
-    /* 全局合成 */
-    globalCompositeOperation &&
-      (ctx.globalCompositeOperation = globalCompositeOperation)
-
-    /*透明度合成*/
-    globalAlpha !== undefined && (ctx.globalAlpha = globalAlpha)
-
-    /* 裁剪 */
-    clip && ctx.clip()
+    if (globalCompositeOperation) ctx.globalCompositeOperation = globalCompositeOperation
+    if (globalAlpha !== undefined) ctx.globalAlpha = globalAlpha
+    if (clip) ctx.clip()
   }
 }

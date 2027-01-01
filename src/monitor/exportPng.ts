@@ -15,19 +15,13 @@ import type { Drawing } from './model'
 type Dimensions = { width: number, height: number }
 type Viewport = Dimensions & { dpr: number, x: number, y: number, zoom: number }
 type Options = {
-  scale?: number
-  background?: 'project' | 'white' | 'transparent'
-  viewport?: Viewport
-  routing?: PartialRoutingConfig
+  scale?: number; background?: 'project' | 'white' | 'transparent'
+  viewport?: Viewport; routing?: PartialRoutingConfig
 }
 export const EXPORT_MARGIN = 16
-const MARGIN = EXPORT_MARGIN
-const MAX_SIDE = 8192
-const MAX_PIXELS = 4096 * 4096
+const MARGIN = EXPORT_MARGIN, MAX_SIDE = 8192, MAX_PIXELS = 4096 * 4096
 class PngError extends Error {}
-
 export type ShadowExtent = { min: Vector2, max: Vector2, sx: number, sy: number, blur: number }
-
 type Suggestion = Dimensions & { scale: number }
 
 export class PngSizeError extends PngError {
@@ -138,9 +132,7 @@ export function hideOrphanJunctions(root: Group): Img[] {
 
 /** 计算全图可见图元的真实墨迹边界与阴影扩展（供 PNG 和 SVG 导出共享，不施加像素上限）。 */
 export function measureInkBounds(
-  nodes: Object2D[],
-  ctx: CanvasRenderingContext2D | null,
-  maxProbePixels = MAX_PIXELS
+  nodes: Object2D[], ctx: CanvasRenderingContext2D | null, maxProbePixels = MAX_PIXELS
 ): { drawing: Bounds, shadows: ShadowExtent[] } {
   const drawing = new Bounds()
   const shadows: ShadowExtent[] = []
@@ -164,10 +156,7 @@ export function measureInkBounds(
     const ink = new Bounds()
     const point = (x: number, y: number) => ink.expand(new Vector2(x, y).applyMatrix3(matrix))
     const rect = (x: number, y: number, w: number, h: number) => {
-      point(x, y)
-      point(x + w, y)
-      point(x, y + h)
-      point(x + w, y + h)
+      point(x, y); point(x + w, y); point(x, y + h); point(x + w, y + h)
     }
     const strokeWidth = stroke ? (style.lineWidth && style.lineWidth > 0 ? style.lineWidth : 1) : 0
     let radius = strokeWidth / 2
@@ -178,17 +167,12 @@ export function measureInkBounds(
       const rx = Math.hypot(a * node.width, c * node.height) / 2
       const ry = Math.hypot(b * node.width, d * node.height) / 2
       ink.expand(new Vector2(tx - rx, ty - ry), new Vector2(tx + rx, ty + ry))
-    } else if (node instanceof Rect) {
-      rect(Math.min(0, node.width) - radius, Math.min(0, node.height) - radius,
-        Math.abs(node.width) + strokeWidth, Math.abs(node.height) + strokeWidth)
-      radius = 0
-    } else if (node instanceof Box) {
-      const { minX, minY, width, height } = node.localBounds
-      if (!Number.isFinite(width) || !Number.isFinite(height)) return
-      rect(minX - radius, minY - radius, width + strokeWidth, height + strokeWidth)
-      radius = 0
-    } else if (node instanceof Img) {
-      rect(node.offset.x, node.offset.y, node.size.x, node.size.y)
+    } else if (node instanceof Rect || node instanceof Box || node instanceof Img) {
+      const local = node.getLocalContentBounds()
+      if (!Number.isFinite(local.width) || !Number.isFinite(local.height) || local.minX > local.maxX) return
+      const pad = node instanceof Img ? 0 : radius
+      const extra = node instanceof Img ? 0 : strokeWidth
+      rect(local.minX - pad, local.minY - pad, local.width + extra, local.height + extra)
       radius = 0
     } else if (node instanceof Text) {
       textBounds(node, ctx, rect)
@@ -234,14 +218,11 @@ export function pngFrame(nodes: Object2D[], ctx: CanvasRenderingContext2D, scale
   return checkedFrame(scale, atScale)
 }
 
+type ImageNode = Img
 // Detached nodes use dxCanvas drawing and sorting, without a Scene, observers or animation frames.
 export function buildExportNodes(
-  items: IObject[],
-  images?: Map<string, HTMLImageElement>,
-  inLabel = false,
-  parentVisible = true,
-  checkFonts = true,
-  srcByImg?: Map<Img, string>
+  items: IObject[], images?: Map<string, HTMLImageElement>,
+  inLabel = false, parentVisible = true, checkFonts = true, srcByImg?: Map<ImageNode, string>
 ): Object2D[] {
   const nodes: Object2D[] = []
   for (const item of items) {
@@ -306,7 +287,7 @@ export async function exportPng(drawing: Drawing, options: Options = {}): Promis
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new PngError('无法创建 PNG 导出画布')
     if (document.fonts) await withDeadline(document.fonts.ready, '字体加载超时，请稍后重试')
-    const srcByImg = new Map<Img, string>()
+    const srcByImg = new Map<ImageNode, string>()
     nodes = buildExportNodes(children, images, false, true, true, srcByImg)
     // 导出 PNG 前同步显式连线、平行通道分离与非同网跨线跳弧，并隐藏 0 度孤立连接点
     const staging = new Group()

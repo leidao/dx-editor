@@ -5,7 +5,7 @@ import { EventDispatcher } from "../event/EventDispatcher";
 import { Scene } from "../core/Scene";
 import { Vector2 } from "../math/Vector2";
 import { OrbitEvent } from "../event/OrbitEvent";
-import { Object2D } from "../objects";
+import type { Object2D } from "../objects/Object2D";
 import { Bounds } from "../math";
 
 /* 暂存数据类型 */

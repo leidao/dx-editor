@@ -1,57 +1,66 @@
-import { Matrix3 } from './Matrix3'
+import type { Matrix3 } from './Matrix3'
 
 export class Vector2 {
-  x = 0
-  y = 0
+  private _x = 0
+  private _y = 0
   readonly isVector2 = true
+  declare private _onChange?: () => void
+
   constructor(x = 0, y = x) {
-    this.x = x
-    this.y = y
+    this._x = x
+    this._y = y
+    Object.defineProperty(this, '_onChange', {
+      value: undefined,
+      writable: true,
+      enumerable: false,
+      configurable: true
+    })
   }
 
-  get width() {
-    return this.x
-  }
-
-  set width(value) {
-    this.x = value
-  }
-
-  get height() {
-    return this.y
-  }
-
-  set height(value) {
-    this.y = value
-  }
-
-  set(x: number, y = x) {
-    this.x = x
-    this.y = y
-
+  bindChange(fn?: () => void): this {
+    this._onChange = fn
     return this
   }
 
-  setScalar(scalar: number) {
-    this.x = scalar
-    this.y = scalar
-
+  private _commit(nx: number, ny: number): this {
+    const cx = this._x !== nx && !(Number.isNaN(this._x) && Number.isNaN(nx))
+    const cy = this._y !== ny && !(Number.isNaN(this._y) && Number.isNaN(ny))
+    this._x = nx
+    this._y = ny
+    if (cx || cy) this._onChange?.()
     return this
   }
 
-  setX(x: number) {
-    this.x = x
-
-    return this
+  get x(): number {
+    return this._x
   }
 
-  setY(y: number) {
-    this.y = y
-
-    return this
+  set x(value: number) {
+    const changed = this._x !== value && !(Number.isNaN(this._x) && Number.isNaN(value))
+    this._x = value
+    if (changed) this._onChange?.()
   }
 
-  setComponent(index: number, value: number) {
+  get y(): number {
+    return this._y
+  }
+
+  set y(value: number) {
+    const changed = this._y !== value && !(Number.isNaN(this._y) && Number.isNaN(value))
+    this._y = value
+    if (changed) this._onChange?.()
+  }
+
+  get width(): number { return this._x }
+  set width(value: number) { this.x = value }
+  get height(): number { return this._y }
+  set height(value: number) { this.y = value }
+  set(x: number, y = x): this { return this._commit(x, y) }
+  setScalar(scalar: number): this { return this._commit(scalar, scalar) }
+  setX(x: number): this { this.x = x; return this }
+  setY(y: number): this { this.y = y; return this }
+
+  setComponent(index: number, value: number): this {
     switch (index) {
       case 0:
         this.x = value
@@ -62,333 +71,251 @@ export class Vector2 {
       default:
         throw new Error('index is out of range: ' + index)
     }
-
     return this
   }
 
-  getComponent(index: number) {
+  getComponent(index: number): number {
     switch (index) {
       case 0:
-        return this.x
+        return this._x
       case 1:
-        return this.y
+        return this._y
       default:
         throw new Error('index is out of range: ' + index)
     }
   }
 
-  clone() {
-    return new Vector2(this.x, this.y)
+  clone(): Vector2 {
+    return new Vector2(this._x, this._y)
   }
 
-  copy(v: Vector2) {
-    this.x = v.x
-    this.y = v.y
-
-    return this
+  copy(v: { x: number; y: number }): this {
+    return this._commit(v.x, v.y)
   }
 
-  add(v: Vector2) {
-    this.x += v.x
-    this.y += v.y
-
-    return this
+  add(v: { x: number; y: number }): this {
+    return this._commit(this._x + v.x, this._y + v.y)
   }
 
-  addScalar(s: number) {
-    this.x += s
-    this.y += s
-
-    return this
+  addScalar(s: number): this {
+    return this._commit(this._x + s, this._y + s)
   }
 
-  addVectors(a: Vector2, b: Vector2) {
-    this.x = a.x + b.x
-    this.y = a.y + b.y
-
-    return this
+  addVectors(a: { x: number; y: number }, b: { x: number; y: number }): this {
+    return this._commit(a.x + b.x, a.y + b.y)
   }
 
-  addScaledVector(v: Vector2, s: number) {
-    this.x += v.x * s
-    this.y += v.y * s
-
-    return this
+  addScaledVector(v: { x: number; y: number }, s: number): this {
+    return this._commit(this._x + v.x * s, this._y + v.y * s)
   }
 
-  sub(v: Vector2) {
-    this.x -= v.x
-    this.y -= v.y
-
-    return this
+  sub(v: { x: number; y: number }): this {
+    return this._commit(this._x - v.x, this._y - v.y)
   }
 
-  subScalar(s: number) {
-    this.x -= s
-    this.y -= s
-
-    return this
+  subScalar(s: number): this {
+    return this._commit(this._x - s, this._y - s)
   }
 
-  subVectors(a: Vector2, b: Vector2) {
-    this.x = a.x - b.x
-    this.y = a.y - b.y
-
-    return this
+  subVectors(a: { x: number; y: number }, b: { x: number; y: number }): this {
+    return this._commit(a.x - b.x, a.y - b.y)
   }
 
-  multiply(v: Vector2) {
-    this.x *= v.x
-    this.y *= v.y
-
-    return this
+  multiply(v: { x: number; y: number }): this {
+    return this._commit(this._x * v.x, this._y * v.y)
   }
 
-  multiplyScalar(scalar: number) {
-    this.x *= scalar
-    this.y *= scalar
-
-    return this
+  multiplyScalar(scalar: number): this {
+    return this._commit(this._x * scalar, this._y * scalar)
   }
 
-  divide(v: Vector2) {
-    this.x /= v.x
-    this.y /= v.y
-
-    return this
+  divide(v: { x: number; y: number }): this {
+    return this._commit(this._x / v.x, this._y / v.y)
   }
 
-  divideScalar(scalar: number) {
+  divideScalar(scalar: number): this {
     return this.multiplyScalar(1 / scalar)
   }
 
-  min(v: Vector2) {
-    this.x = Math.min(this.x, v.x)
-    this.y = Math.min(this.y, v.y)
-
-    return this
+  min(v: { x: number; y: number }): this {
+    return this._commit(Math.min(this._x, v.x), Math.min(this._y, v.y))
   }
 
-  max(v: Vector2) {
-    this.x = Math.max(this.x, v.x)
-    this.y = Math.max(this.y, v.y)
-
-    return this
+  max(v: { x: number; y: number }): this {
+    return this._commit(Math.max(this._x, v.x), Math.max(this._y, v.y))
   }
 
-  clamp(min: Vector2, max: Vector2) {
-    // assumes min < max, componentwise
-
-    this.x = Math.max(min.x, Math.min(max.x, this.x))
-    this.y = Math.max(min.y, Math.min(max.y, this.y))
-
-    return this
-  }
-
-  clampScalar(minVal: number, maxVal: number) {
-    this.x = Math.max(minVal, Math.min(maxVal, this.x))
-    this.y = Math.max(minVal, Math.min(maxVal, this.y))
-
-    return this
-  }
-
-  clampLength(min: number, max: number) {
-    const length = this.length()
-
-    return this.divideScalar(length || 1).multiplyScalar(
-      Math.max(min, Math.min(max, length))
+  clamp(min: { x: number; y: number }, max: { x: number; y: number }): this {
+    return this._commit(
+      Math.max(min.x, Math.min(max.x, this._x)),
+      Math.max(min.y, Math.min(max.y, this._y))
     )
   }
 
-  floor() {
-    this.x = Math.floor(this.x)
-    this.y = Math.floor(this.y)
-
-    return this
+  clampScalar(minVal: number, maxVal: number): this {
+    return this._commit(
+      Math.max(minVal, Math.min(maxVal, this._x)),
+      Math.max(minVal, Math.min(maxVal, this._y))
+    )
   }
 
-  ceil() {
-    this.x = Math.ceil(this.x)
-    this.y = Math.ceil(this.y)
-
-    return this
+  clampLength(min: number, max: number): this {
+    const length = this.length()
+    const factor = Math.max(min, Math.min(max, length)) / (length || 1)
+    return this._commit(this._x * factor, this._y * factor)
   }
 
-  round() {
-    this.x = Math.round(this.x)
-    this.y = Math.round(this.y)
-
-    return this
+  floor(): this {
+    return this._commit(Math.floor(this._x), Math.floor(this._y))
   }
 
-  roundToZero() {
-    this.x = this.x < 0 ? Math.ceil(this.x) : Math.floor(this.x)
-    this.y = this.y < 0 ? Math.ceil(this.y) : Math.floor(this.y)
-
-    return this
+  ceil(): this {
+    return this._commit(Math.ceil(this._x), Math.ceil(this._y))
   }
 
-  negate() {
-    this.x = -this.x
-    this.y = -this.y
-
-    return this
+  round(): this {
+    return this._commit(Math.round(this._x), Math.round(this._y))
   }
 
-  dot(v: Vector2) {
-    return this.x * v.x + this.y * v.y
+  roundToZero(): this {
+    return this._commit(
+      this._x < 0 ? Math.ceil(this._x) : Math.floor(this._x),
+      this._y < 0 ? Math.ceil(this._y) : Math.floor(this._y)
+    )
   }
 
-  cross(v: Vector2) {
-    return this.x * v.y - this.y * v.x
+  negate(): this {
+    return this._commit(-this._x, -this._y)
   }
 
-  lengthSq() {
-    return this.x * this.x + this.y * this.y
+  dot(v: { x: number; y: number }): number {
+    return this._x * v.x + this._y * v.y
   }
 
-  length() {
-    return Math.sqrt(this.x * this.x + this.y * this.y)
+  cross(v: { x: number; y: number }): number {
+    return this._x * v.y - this._y * v.x
   }
 
-  manhattanLength() {
-    return Math.abs(this.x) + Math.abs(this.y)
+  lengthSq(): number {
+    return this._x * this._x + this._y * this._y
   }
 
-  normalize() {
+  length(): number {
+    return Math.sqrt(this._x * this._x + this._y * this._y)
+  }
+
+  manhattanLength(): number {
+    return Math.abs(this._x) + Math.abs(this._y)
+  }
+
+  normalize(): this {
     return this.divideScalar(this.length() || 1)
   }
 
-  angle() {
-    // computes the angle in radians with respect to the positive x-axis
-
-    const angle = Math.atan2(-this.y, -this.x) + Math.PI
-
-    return angle
+  angle(): number {
+    return Math.atan2(-this._y, -this._x) + Math.PI
   }
 
-  distanceTo(v: Vector2) {
+  distanceTo(v: { x: number; y: number }): number {
     return Math.sqrt(this.distanceToSquared(v))
   }
 
-  distanceToSquared(v: Vector2) {
-    const dx = this.x - v.x,
-      dy = this.y - v.y
+  distanceToSquared(v: { x: number; y: number }): number {
+    const dx = this._x - v.x
+    const dy = this._y - v.y
     return dx * dx + dy * dy
   }
 
-  manhattanDistanceTo(v: Vector2) {
-    return Math.abs(this.x - v.x) + Math.abs(this.y - v.y)
+  manhattanDistanceTo(v: { x: number; y: number }): number {
+    return Math.abs(this._x - v.x) + Math.abs(this._y - v.y)
   }
 
-  setLength(length: number) {
-    return this.normalize().multiplyScalar(length)
+  setLength(length: number): this {
+    const factor = length / (this.length() || 1)
+    return this._commit(this._x * factor, this._y * factor)
   }
 
-  lerp(v: Vector2, alpha: number) {
-    this.x += (v.x - this.x) * alpha
-    this.y += (v.y - this.y) * alpha
-
-    return this
-  }
-
-  lerpVectors(v1: Vector2, v2: Vector2, alpha: number) {
-    this.x = v1.x + (v2.x - v1.x) * alpha
-    this.y = v1.y + (v2.y - v1.y) * alpha
-
-    return this
-  }
-
-  equals(v: Vector2) {
-    return v.x === this.x && v.y === this.y
-  }
-
-  fromArray(array: number[], offset = 0) {
-    this.x = array[offset]
-    this.y = array[offset + 1]
-
-    return this
-  }
-
-  toArray(array: number[] = [], offset = 0): [number, number] {
-    array[offset] = this.x
-    array[offset + 1] = this.y
-    return array as [number, number]
-  }
-
-  rotate(angle: number) {
-    const { x, y } = this
-    const c = Math.cos(angle)
-    const s = Math.sin(angle)
-    this.x = x * c - y * s
-    this.y = x * s + y * c
-    return this
-  }
-
-  rotateAround(center: Vector2, angle: number) {
-    const c = Math.cos(angle),
-      s = Math.sin(angle)
-
-    const x = this.x - center.x
-    const y = this.y - center.y
-
-    this.x = x * c - y * s + center.x
-    this.y = x * s + y * c + center.y
-
-    return this
-  }
-
-  random() {
-    this.x = Math.random()
-    this.y = Math.random()
-    return this
-  }
-
-  lookAt(v: Vector2) {
-    const p = new Vector2().subVectors(v, this)
-    const ang = Math.atan2(p.y, p.x)
-    if (ang < 0) {
-      return ang + Math.PI * 2
-    } else {
-      return ang
-    }
-  }
-  isEmpty() {
-    return (
-      this.x === Infinity ||
-      isNaN(this.x) ||
-      this.y === Infinity ||
-      isNaN(this.y)
+  lerp(v: { x: number; y: number }, alpha: number): this {
+    return this._commit(
+      this._x + (v.x - this._x) * alpha,
+      this._y + (v.y - this._y) * alpha
     )
   }
 
-  applyMatrix3(m: Matrix3) {
-    const x = this.x,
-      y = this.y
+  lerpVectors(v1: { x: number; y: number }, v2: { x: number; y: number }, alpha: number): this {
+    return this._commit(
+      v1.x + (v2.x - v1.x) * alpha,
+      v1.y + (v2.y - v1.y) * alpha
+    )
+  }
+
+  equals(v: { x: number; y: number }): boolean {
+    return v.x === this._x && v.y === this._y
+  }
+
+  fromArray(array: ArrayLike<number>, offset = 0): this {
+    return this._commit(array[offset], array[offset + 1])
+  }
+
+  toArray(array: number[] = [], offset = 0): [number, number] {
+    array[offset] = this._x
+    array[offset + 1] = this._y
+    return array as [number, number]
+  }
+
+  rotate(angle: number): this {
+    const x = this._x
+    const y = this._y
+    const c = Math.cos(angle)
+    const s = Math.sin(angle)
+    return this._commit(x * c - y * s, x * s + y * c)
+  }
+
+  rotateAround(center: { x: number; y: number }, angle: number): this {
+    const c = Math.cos(angle)
+    const s = Math.sin(angle)
+    const x = this._x - center.x
+    const y = this._y - center.y
+    return this._commit(x * c - y * s + center.x, x * s + y * c + center.y)
+  }
+
+  random(): this {
+    return this._commit(Math.random(), Math.random())
+  }
+
+  lookAt(v: { x: number; y: number }): number {
+    const ang = Math.atan2(v.y - this._y, v.x - this._x)
+    return ang < 0 ? ang + Math.PI * 2 : ang
+  }
+
+  isEmpty(): boolean {
+    return (
+      this._x === Infinity ||
+      Number.isNaN(this._x) ||
+      this._y === Infinity ||
+      Number.isNaN(this._y)
+    )
+  }
+
+  applyMatrix3(m: Matrix3 | { readonly elements: ArrayLike<number> }): this {
+    const x = this._x
+    const y = this._y
     const e = m.elements
-
-    this.x = e[0] * x + e[3] * y + e[6]
-    this.y = e[1] * x + e[4] * y + e[7]
-
-    return this
+    return this._commit(e[0] * x + e[3] * y + e[6], e[1] * x + e[4] * y + e[7])
   }
 
   // 向极小值扩张
-  expandMin(v: Vector2) {
-    this.x = Math.min(this.x, v.x);
-    this.y = Math.min(this.y, v.y);
-    return this
+  expandMin(v: { x: number; y: number }): this {
+    return this._commit(Math.min(this._x, v.x), Math.min(this._y, v.y))
   }
 
   // 向极大值扩张
-  expandMax(v: Vector2) {
-    this.x = Math.max(this.x, v.x);
-    this.y = Math.max(this.y, v.y);
-    return this
+  expandMax(v: { x: number; y: number }): this {
+    return this._commit(Math.max(this._x, v.x), Math.max(this._y, v.y))
   }
 
   *[Symbol.iterator]() {
-    yield this.x
-    yield this.y
+    yield this._x
+    yield this._y
   }
 }

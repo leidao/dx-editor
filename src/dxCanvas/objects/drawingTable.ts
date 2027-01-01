@@ -6,31 +6,74 @@ export type DrawingTable = {
   header: boolean
 }
 
+const FIT_TEXT_CACHE_LIMIT = 1024
+const fitTextCache = new Map<string, string>()
+
+/** 清空表格文本截断 LRU 缓存（供字体重测或测试重置调用） */
+export function clearTableTextCache(): void {
+  fitTextCache.clear()
+}
+
 export function emptyTable(rows = 4, columns = 3): DrawingTable {
   return {
-    header: true, fontSize: 14, color: '#213654',
+    header: true,
+    fontSize: 14,
+    color: '#213654',
     cells: Array.from({ length: rows }, () => Array<string>(columns).fill(''))
   }
 }
 
-function fitText(ctx: CanvasRenderingContext2D, value: string, width: number) {
-  if (ctx.measureText(value).width <= width) return value
-  const letters = Array.from(value)
-  if (ctx.measureText('…').width > width) return ''
-  let lo = 0, hi = letters.length
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2)
-    if (ctx.measureText(letters.slice(0, mid).join('') + '…').width <= width) lo = mid
-    else hi = mid - 1
+function fitText(ctx: CanvasRenderingContext2D, value: string, width: number): string {
+  if (!(width > 0)) return ''
+  const font = ctx.font || ''
+  const key = `${font}\0${width}\0${value}`
+  const cached = fitTextCache.get(key)
+  if (cached !== undefined) {
+    fitTextCache.delete(key)
+    fitTextCache.set(key, cached)
+    return cached
   }
-  return letters.slice(0, lo).join('') + '…'
+
+  let result: string
+  if (ctx.measureText(value).width <= width) {
+    result = value
+  } else {
+    const letters = Array.from(value)
+    if (ctx.measureText('…').width > width) {
+      result = ''
+    } else {
+      let lo = 0
+      let hi = letters.length
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2)
+        if (ctx.measureText(letters.slice(0, mid).join('') + '…').width <= width) lo = mid
+        else hi = mid - 1
+      }
+      result = letters.slice(0, lo).join('') + '…'
+    }
+  }
+
+  if (fitTextCache.size >= FIT_TEXT_CACHE_LIMIT) {
+    const oldest = fitTextCache.keys().next().value
+    if (oldest !== undefined) fitTextCache.delete(oldest)
+  }
+  fitTextCache.set(key, result)
+  return result
 }
 
 /** This runs within the rectangle's existing transform, also in preview and PNG. */
-export function drawTable(ctx: CanvasRenderingContext2D, table: DrawingTable, width: number, height: number, grid: boolean) {
+export function drawTable(
+  ctx: CanvasRenderingContext2D,
+  table: DrawingTable,
+  width: number,
+  height: number,
+  grid: boolean
+) {
   const { cells, header, color, fontSize } = table
-  const rows = cells.length, cols = cells[0].length
-  const w = width / cols, h = height / rows
+  const rows = cells.length
+  const cols = cells[0].length
+  const w = width / cols
+  const h = height / rows
   ctx.save()
   ctx.beginPath()
   ctx.rect(0, 0, width, height)

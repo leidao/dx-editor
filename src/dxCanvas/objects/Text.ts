@@ -1,157 +1,229 @@
-import { generateUUID, Matrix3, Vector2 } from '../math';
-import { TextStyle, TextStyleType } from '../style';
-import { Creator } from '../utils';
-import { IObject, Object2D, Object2DType } from './Object2D';
+import { Bounds, generateUUID, Matrix3, Vector2 } from '../math'
+import { TextStyle, type TextStyleType } from '../style'
+import { type IObject, Object2D, type Object2DType } from './Object2D'
+import { DIRTY_BOUNDS, DIRTY_WORLD_MATRIX } from './types'
 
-/* 构造参数的类型 */
 export type TextType = Object2DType & {
-  text?: string;
-  maxWidth?: number | undefined;
-  style?: TextStyleType;
-  hoverStyle?: TextStyleType;
-  selectStyle?: TextStyleType;
-  offset?: [number, number];
-};
+  text?: string
+  maxWidth?: number | undefined
+  style?: TextStyleType
+  hoverStyle?: TextStyleType
+  selectStyle?: TextStyleType
+  offset?: [number, number]
+}
 
-/* 虚拟上下文对象（专供离屏文本测量，不调用 save/restore，可安全缓存最后一次 font 字符串） */
-const virtuallyCtx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
-let fontMeasureEpoch = 0;
-let lastVirtualFont = '';
-let textMeasureCount = 0;
+const virtuallyCtx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D
+let fontMeasureEpoch = 0
+let lastVirtualFont = ''
+let textMeasureCount = 0
 
 /** Web 字体异步加载完成后递增测量批次号，使全部 Text 尺寸缓存自动失效重测 */
 export function invalidateTextMeasureCache(): void {
-  fontMeasureEpoch++;
-  lastVirtualFont = '';
+  fontMeasureEpoch++
+  lastVirtualFont = ''
 }
 
 /** 返回累计实际触发 Canvas measureText 测量的次数（供性能诊断与回归单测断言） */
 export function getTextMeasureCount(): number {
-  return textMeasureCount;
+  return textMeasureCount
 }
 
-/* 文字对齐方式引起的偏移量 */
-export const alignRatio = {
-  start: 0,
-  left: 0,
-  center: -0.5,
-  end: -1,
-  right: -1
-};
-export const baselineRatio = {
-  top: 0,
-  middle: -0.5,
-  bottom: -1,
-  hanging: -0.05,
-  alphabetic: -0.78,
-  ideographic: -1
-};
+export const alignRatio = { start: 0, left: 0, center: -0.5, end: -1, right: -1 }
+export const baselineRatio = { top: 0, middle: -0.5, bottom: -1, hanging: -0.05, alphabetic: -0.78, ideographic: -1 }
 
 export class Text extends Object2D {
-  private text = '';
-  maxWidth: number | undefined;
-  _style: TextStyle = new TextStyle();
-  style: TextStyleType = {};
-  offset = new Vector2(0, 0);
-  pickingBuffer = 4;
-  name = '文本';
+  private _text = ''
+  private _maxWidth: number | undefined
+  private _offset = new Vector2(0, 0)
+  private readonly _contentWorldMatrix = new Matrix3()
+  private _contentAnchorVersion = -1
+  private _contentOffsetX = NaN
+  private _contentOffsetY = NaN
+  override _style: TextStyle = new TextStyle()
+  override style: TextStyleType = {}
+  pickingBuffer = 4
+  name = '文本'
+
   private _measureCache?: {
-    epoch: number;
-    text: string;
-    maxWidth: number | undefined;
-    font: string;
-    fontSize: number;
-    width: number;
-    height: number;
-  };
+    epoch: number
+    text: string
+    maxWidth: number | undefined
+    font: string
+    fontSize: number
+    width: number
+    height: number
+  }
   private _lastStyleSnap?: {
-    fontStyle: TextStyleType['fontStyle'];
-    fontWeight: TextStyleType['fontWeight'];
-    fontSize: TextStyleType['fontSize'];
-    fontFamily: TextStyleType['fontFamily'];
-  };
-  /** 类型 */
-  public get tag() { return 'Text'; }
+    fontStyle: TextStyleType['fontStyle']
+    fontWeight: TextStyleType['fontWeight']
+    fontSize: TextStyleType['fontSize']
+    fontFamily: TextStyleType['fontFamily']
+    textAlign: TextStyleType['textAlign']
+    textBaseline: TextStyleType['textBaseline']
+  }
+
+  private readonly _onOffsetChange = () => {
+    this._dirtyFlags |= DIRTY_WORLD_MATRIX | DIRTY_BOUNDS
+    this._notifySpatialDirty()
+    this._propagateBoundsDirtyUp()
+  }
+
+  public override get tag() { return 'Text' }
 
   constructor(attr: TextType = {}) {
-    super();
-    this.setOption(attr);
+    super()
+    this._offset.bindChange(this._onOffsetChange)
+    this._bindStyle()
+    this.setOption(attr)
   }
 
-  /* 世界模型矩阵*偏移矩阵 */
-  get worldMatrix(): Matrix3 {
-    const { offset: { x, y } } = this;
-    return super.worldMatrix.multiply(new Matrix3().makeTranslation(x, y));
+  protected override onStyleGeometryChanged(): void {
+    this._measureCache = undefined
+    this.markBoundsDirty()
   }
 
-  /** 设置文字内容 */
+  get text(): string { return this._text }
+  set text(val: string) {
+    if (this._text !== val) {
+      this._text = val
+      this._measureCache = undefined
+      this.markBoundsDirty()
+    }
+  }
+
+  get maxWidth(): number | undefined { return this._maxWidth }
+  set maxWidth(val: number | undefined) {
+    if (this._maxWidth !== val) {
+      this._maxWidth = val
+      this._measureCache = undefined
+      this.markBoundsDirty()
+    }
+  }
+
+  get offset(): Vector2 { return this._offset }
+  set offset(val: Vector2) {
+    if (this._offset !== val) {
+      this._offset.bindChange(undefined)
+      this._offset = val
+      val?.bindChange?.(this._onOffsetChange)
+      this._onOffsetChange()
+    }
+  }
+
+  /** 内部只读内容世界矩阵缓存：anchorWorldMatrixRef × Translate(offset.x, offset.y) */
+  override get contentWorldMatrixRef(): Matrix3 {
+    const anchor = this.anchorWorldMatrixRef
+    const ox = this._offset.x
+    const oy = this._offset.y
+    if (
+      this._contentAnchorVersion !== this._worldVersion ||
+      this._contentOffsetX !== ox ||
+      this._contentOffsetY !== oy
+    ) {
+      const ae = anchor.elements
+      const ce = this._contentWorldMatrix.elements
+      ce[0] = ae[0]; ce[1] = ae[1]; ce[2] = ae[2]
+      ce[3] = ae[3]; ce[4] = ae[4]; ce[5] = ae[5]
+      ce[6] = ae[0] * ox + ae[3] * oy + ae[6]
+      ce[7] = ae[1] * ox + ae[4] * oy + ae[7]
+      ce[8] = ae[2] * ox + ae[5] * oy + ae[8]
+      this._contentAnchorVersion = this._worldVersion
+      this._contentOffsetX = ox
+      this._contentOffsetY = oy
+    }
+    return this._contentWorldMatrix
+  }
+
+  override get worldMatrixRef(): Matrix3 {
+    return this.contentWorldMatrixRef
+  }
+
+  /* 世界模型矩阵*偏移矩阵（保持现行兼容返回行为） */
+  override get worldMatrix(): Matrix3 {
+    return this.contentWorldMatrixRef.clone()
+  }
+
   setText(text: string) {
-    this.text = text;
-    this._measureCache = undefined;
-    this.computeBoundsBox();
+    this._text = text
+    this._measureCache = undefined
+    this.markBoundsDirty()
+    this.computeBoundsBox()
   }
 
-  /** 获取文字内容 */
   getText(): string {
-    return this.text;
+    return this._text
   }
 
-  /* 属性设置 */
-  setOption(attr: TextType) {
+  override setOption(attr: TextType) {
+    this._bindStyle()
     for (const [key, val] of Object.entries(attr)) {
       switch (key) {
         case 'position':
         case 'scale':
         case 'offset':
-          this[key].fromArray(val);
-          break;
+          this[key].fromArray(val)
+          break
         case 'tag':
-          break;
+          break
         case 'style':
-          this.style = val
-          this._style.setOption(val)
-          break;
+          this.style = val ?? {}
+          this._style.syncFrom(this.style)
+          break
         default:
-          this[key] = val;
+          this[key] = val
       }
     }
     this._lastStyleSnap = {
       fontStyle: this.style?.fontStyle,
       fontWeight: this.style?.fontWeight,
       fontSize: this.style?.fontSize,
-      fontFamily: this.style?.fontFamily
-    };
-    this._measureCache = undefined;
+      fontFamily: this.style?.fontFamily,
+      textAlign: this.style?.textAlign,
+      textBaseline: this.style?.textBaseline
+    }
+    this._measureCache = undefined
+    this.markBoundsDirty()
+  }
+
+  private _syncTypographyFromStyle(): void {
+    const { _style, style } = this
+    if (!style) return
+    const snap = this._lastStyleSnap
+    if (
+      !snap ||
+      snap.fontStyle !== style.fontStyle ||
+      snap.fontWeight !== style.fontWeight ||
+      snap.fontSize !== style.fontSize ||
+      snap.fontFamily !== style.fontFamily ||
+      snap.textAlign !== style.textAlign ||
+      snap.textBaseline !== style.textBaseline
+    ) {
+      _style.fontStyle = style.fontStyle ?? 'normal'
+      _style.fontWeight = style.fontWeight ?? 400
+      _style.fontSize = style.fontSize ?? 12
+      _style.fontFamily = style.fontFamily ?? 'arial'
+      _style.textAlign = style.textAlign ?? 'start'
+      _style.textBaseline = style.textBaseline ?? 'alphabetic'
+      this._lastStyleSnap = {
+        fontStyle: style.fontStyle, fontWeight: style.fontWeight, fontSize: style.fontSize,
+        fontFamily: style.fontFamily, textAlign: style.textAlign, textBaseline: style.textBaseline
+      }
+      this.onStyleGeometryChanged()
+    }
+  }
+
+  protected override _refreshBoundsOnly(): void {
+    this._syncTypographyFromStyle()
+    super._refreshBoundsOnly()
   }
 
   /* 文本尺寸 */
   get size(): Vector2 {
-    const { _style, style, text, maxWidth } = this;
-    if (style) {
-      const snap = this._lastStyleSnap;
-      if (
-        !snap ||
-        snap.fontStyle !== style.fontStyle ||
-        snap.fontWeight !== style.fontWeight ||
-        snap.fontSize !== style.fontSize ||
-        snap.fontFamily !== style.fontFamily
-      ) {
-        if (style.fontStyle !== undefined) _style.fontStyle = style.fontStyle;
-        if (style.fontWeight !== undefined) _style.fontWeight = style.fontWeight;
-        if (style.fontSize !== undefined) _style.fontSize = style.fontSize;
-        if (style.fontFamily !== undefined) _style.fontFamily = style.fontFamily;
-        this._lastStyleSnap = {
-          fontStyle: style.fontStyle,
-          fontWeight: style.fontWeight,
-          fontSize: style.fontSize,
-          fontFamily: style.fontFamily
-        };
-      }
-    }
-
-    const fontSize = _style.fontSize || 12;
-    const font = `${_style.fontStyle} ${_style.fontWeight} ${_style.fontSize}px  ${_style.fontFamily}`;
-    const cached = this._measureCache;
+    this._syncTypographyFromStyle()
+    const { _style, _text: text, _maxWidth: maxWidth } = this
+    const fontSize = _style.fontSize || 12
+    const font = `${_style.fontStyle} ${_style.fontWeight} ${_style.fontSize}px  ${_style.fontFamily}`
+    const cached = this._measureCache
     if (
       cached &&
       cached.epoch === fontMeasureEpoch &&
@@ -160,21 +232,22 @@ export class Text extends Object2D {
       cached.font === font &&
       cached.fontSize === fontSize
     ) {
-      return new Vector2(cached.width, cached.height);
+      return new Vector2(cached.width, cached.height)
     }
 
-    textMeasureCount++;
+    textMeasureCount++
     if (lastVirtualFont !== font) {
-      _style.setFont(virtuallyCtx);
-      lastVirtualFont = font;
+      _style.setFont(virtuallyCtx)
+      lastVirtualFont = font
     }
 
-    // Use the same runs as fillText/strokeText so kerning, ligatures and surrogate pairs stay intact.
-    const lines = text.split('\n');
-    let width = 0;
-    for (const line of lines) if (line) width = Math.max(width, virtuallyCtx.measureText(line).width);
-    const finalW = maxWidth === undefined ? width : Math.min(width, maxWidth);
-    const finalH = lines.length * fontSize;
+    const lines = text.split('\n')
+    let width = 0
+    for (const line of lines) {
+      if (line) width = Math.max(width, virtuallyCtx.measureText(line).width)
+    }
+    const finalW = maxWidth === undefined ? width : Math.min(width, maxWidth)
+    const finalH = lines.length * fontSize
     this._measureCache = {
       epoch: fontMeasureEpoch,
       text,
@@ -183,96 +256,81 @@ export class Text extends Object2D {
       fontSize,
       width: finalW,
       height: finalH
-    };
-    return new Vector2(finalW, finalH);
+    }
+    return new Vector2(finalW, finalH)
   }
 
-  /* 绘图 */
   drawShape(ctx: CanvasRenderingContext2D) {
-    const {
-      text,
-      offset: { x, y },
-      maxWidth
-    } = this;
-    // 应用样式
-    const _style = this.applyStyle(ctx);
+    const text = this._text
+    const { x, y } = this._offset
+    const maxWidth = this._maxWidth
+    const _style = this.applyStyle(ctx)
     const textBaseline = _style.textBaseline
-    const lines = text.split('\n');
+    const lines = text.split('\n')
     let n = 0
     switch (textBaseline) {
       case 'top':
         n = 0
-        break;
+        break
       case 'bottom':
         n = lines.length - 1
-        break;
+        break
       default:
-        n = (lines.length-1) / 2
-        break;
+        n = (lines.length - 1) / 2
+        break
     }
 
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const lineY = y - (n - i) * (_style.fontSize || 12) + 1;
+      const line = lines[i]
+      const lineY = y - (n - i) * (_style.fontSize || 12) + 1
       for (const method of _style.drawOrder) {
-        _style[`${method}Style`] && ctx[`${method}Text`](line, x, lineY, maxWidth);
+        if (_style[`${method}Style`]) ctx[`${method}Text`](line, x, lineY, maxWidth)
       }
     }
   }
 
-  /* 计算边界盒子 */
-  computeBoundsBox(updateParentBoundsBox = true) {
-    const {
-      size,
-      _style: { textAlign, textBaseline }
-    } = this;
-
-    // worldMatrix 已包含 offset 平移，局部角点仅按对齐与基线偏移计算
-    const x0 = size.x * alignRatio[textAlign];
-    const y0 = size.y * baselineRatio[textBaseline];
-    const x1 = x0 + size.x;
-    const y1 = y0 + size.y;
-    const matrix = this.worldMatrix;
-
-    this.bounds.clear();
-    for (const x of [x0, x1]) for (const y of [y0, y1]) {
-      this.bounds.expand(new Vector2(x, y).applyMatrix3(matrix));
-    }
-    updateParentBoundsBox && this.parent?.computeBoundsBox();
+  override getLocalContentBounds(out: Bounds = new Bounds()): Bounds {
+    const s = this.size
+    const { textAlign, textBaseline } = this._style
+    const x0 = this._offset.x + s.x * alignRatio[textAlign]
+    const y0 = this._offset.y + s.y * baselineRatio[textBaseline]
+    out.min.set(x0, y0)
+    out.max.set(x0 + s.x, y0 + s.y)
+    return out
   }
 
-  /** 点位是否在图形中 */
   isPointInGraph(point: Vector2) {
-    if (!this.isPointInBounds(point)) return false;
-    const matrix = this.worldMatrix;
-    if (matrix.determinant() === 0) return false;
-    const { size, _style: { textAlign, textBaseline } } = this;
-    const x0 = size.x * alignRatio[textAlign];
-    const y0 = size.y * baselineRatio[textBaseline];
-    const local = point.clone().applyMatrix3(matrix.clone().invert());
-    return local.x >= x0 && local.x <= x0 + size.x &&
-      local.y >= y0 && local.y <= y0 + size.y ? this : false;
+    if (!this.isPointInBounds(point)) return false
+    const e = this.contentWorldMatrixRef.elements
+    const a = e[0], b = e[1], c = e[3], d = e[4], tx = e[6], ty = e[7]
+    const det = a * d - b * c
+    if (det === 0) return false
+    const invDet = 1 / det
+    const dx = point.x - tx
+    const dy = point.y - ty
+    const lx = (d * dx - c * dy) * invDet
+    const ly = (-b * dx + a * dy) * invDet
+    const s = this.size
+    const { textAlign, textBaseline } = this._style
+    const x0 = s.x * alignRatio[textAlign]
+    const y0 = s.y * baselineRatio[textBaseline]
+    return lx >= x0 && lx <= x0 + s.x && ly >= y0 && ly <= y0 + s.y ? this : false
   }
 
-  toJSON() {
-    const object = super.toJSON();
-    object.offset = this.offset.toArray();
-    object.text = this.text;
-    // object.style = JSON.parse(JSON.stringify(this.style))
-    return object;
+  override toJSON() {
+    const object = super.toJSON()
+    object.offset = this._offset.toArray()
+    object.text = this._text
+    return object
   }
 
   clone(): Text {
-    const data = this.toJSON();
+    const data = this.toJSON()
     data.uuid = generateUUID()
-    return Text.one(data);
+    return Text.one(data)
   }
 
   static one(data: IObject): Text {
-    return new Text(data);
+    return new Text(data)
   }
-
-
 }
-
-Creator.register(Text);

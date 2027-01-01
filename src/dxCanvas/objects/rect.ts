@@ -1,16 +1,7 @@
-/*
- * @Description: 矩形
- * @Author: ldx
- * @Date: 2023-11-15 12:21:19
- * @LastEditors: ldx
- * @LastEditTime: 2024-11-06 09:41:04
- */
-
-import { IObject, Object2D, Object2DType } from './Object2D'
-import { StandStyle, StandStyleType } from '../style'
-import { generateUUID, Vector2 } from '../math'
-import { Creator } from '../utils'
+import { Bounds, generateUUID, type Vector2 } from '../math'
+import { StandStyle, type StandStyleType } from '../style'
 import { drawTable } from './drawingTable'
+import { type IObject, Object2D, type Object2DType } from './Object2D'
 
 export type RectType = Object2DType & {
   style?: StandStyleType
@@ -23,77 +14,90 @@ export type RectType = Object2DType & {
 
 export class Rect extends Object2D {
   name = '矩形'
-  width = 0
-  height = 0
-  _style: StandStyle = new StandStyle()
-  style: StandStyleType = {}
-  public get tag() { return 'Rect' }
+  private _width = 0
+  private _height = 0
+  override _style: StandStyle = new StandStyle()
+  override style: StandStyleType = {}
+
+  public override get tag() { return 'Rect' }
+
   constructor(attr: RectType = {}) {
     super()
+    this._bindStyle()
     this.setOption(attr)
   }
 
-  /* 属性设置 */
-  setOption(attr: RectType) {
-    for (const [key, val] of Object.entries(attr)) {
-      switch (key) {
-        case 'position':
-        case 'scale':
-          this[key].fromArray(val as [number, number])
-          break
-        case 'tag':
-          break
-        default:
-          this[key] = val
-      }
+  get width(): number { return this._width }
+  set width(val: number) {
+    if (this._width !== val && !(Number.isNaN(this._width) && Number.isNaN(val))) {
+      this._width = val
+      this.markBoundsDirty()
     }
   }
 
-  /** 设置点位 */
+  get height(): number { return this._height }
+  set height(val: number) {
+    if (this._height !== val && !(Number.isNaN(this._height) && Number.isNaN(val))) {
+      this._height = val
+      this.markBoundsDirty()
+    }
+  }
+
+  /** 设置宽高并刷新包围盒 */
   setRect(width: number, height: number) {
     this.width = width
     this.height = height
     this.computeBoundsBox()
   }
 
-  /* 绘图 */
   drawShape(ctx: CanvasRenderingContext2D) {
-    const { width, height } = this
-    // 应用样式
+    const width = this._width
+    const height = this._height
     const _style = this.applyStyle(ctx)
-    // 绘制图像
     ctx.beginPath()
-    // 绘图
     for (const method of _style.drawOrder) {
-      _style[`${method}Style`] &&
+      if (_style[`${method}Style`]) {
         ctx[`${method}Rect`](0, 0, width, height)
+      }
     }
-    if (width && height && this.userData.table) drawTable(ctx, this.userData.table, width, height, !!_style.strokeStyle)
+    if (width && height && this.userData.table) {
+      drawTable(ctx, this.userData.table, width, height, !!_style.strokeStyle)
+    }
   }
 
-  /** 获取包围盒数据 */
-  computeBoundsBox(updateParentBoundsBox = true) {
-    this.bounds.clear()
-    for (const x of [0, this.width]) for (const y of [0, this.height]) {
-      const point = new Vector2(x, y).applyMatrix3(this.worldMatrix)
-      this.bounds.expand(point)
-    }
-
-    updateParentBoundsBox && this.parent?.computeBoundsBox()
+  override getLocalContentBounds(out: Bounds = new Bounds()): Bounds {
+    const w = this._width
+    const h = this._height
+    out.min.set(Math.min(0, w), Math.min(0, h))
+    out.max.set(Math.max(0, w), Math.max(0, h))
+    return out
   }
 
-  /** 点位是否在图形中 */
+  /** 点位是否在图形中（零分配标量逆变换） */
   isPointInGraph(point: Vector2) {
     if (!this.isPointInBounds(point)) return false
-    const local = point.clone().applyMatrix3(this.worldMatrix.clone().invert())
-    return local.x >= Math.min(0, this.width) && local.x <= Math.max(0, this.width) &&
-      local.y >= Math.min(0, this.height) && local.y <= Math.max(0, this.height) ? this : false
+    const e = this.anchorWorldMatrixRef.elements
+    const a = e[0], b = e[1], c = e[3], d = e[4], tx = e[6], ty = e[7]
+    const det = a * d - b * c
+    let lx = 0
+    let ly = 0
+    if (det !== 0) {
+      const invDet = 1 / det
+      const dx = point.x - tx
+      const dy = point.y - ty
+      lx = (d * dx - c * dy) * invDet
+      ly = (-b * dx + a * dy) * invDet
+    }
+    const w = this._width
+    const h = this._height
+    return lx >= Math.min(0, w) && lx <= Math.max(0, w) &&
+      ly >= Math.min(0, h) && ly <= Math.max(0, h) ? this : false
   }
 
-  toJSON() {
-    const object = super.toJSON();
-    object.width = this.width
-    object.height = this.height
+  override toJSON() {
+    const object = super.toJSON()
+    object.width = this._width
+    object.height = this._height
     return object
   }
 
@@ -102,9 +106,8 @@ export class Rect extends Object2D {
     data.uuid = generateUUID()
     return Rect.one(data)
   }
+
   static one(data: IObject): Rect {
     return new Rect(data)
   }
 }
-
-Creator.register(Rect)

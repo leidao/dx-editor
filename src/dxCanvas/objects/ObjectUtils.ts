@@ -1,13 +1,55 @@
-/*
- * @Description:
- * @Author: ldx
- * @Date: 2023-11-19 16:05:57
- * @LastEditors: ldx
- * @LastEditTime: 2024-10-30 16:22:01
- */
-
 import { Matrix3 } from '../math/Matrix3'
 import { Vector2 } from '../math/Vector2'
+import type { BasicStyleType, StandStyleType } from '../style'
+
+type VisualOverflowNode = {
+  readonly visible: boolean
+  readonly state: string
+  readonly style?: BasicStyleType & StandStyleType
+  readonly hoverStyle?: BasicStyleType & StandStyleType
+  readonly selectStyle?: BasicStyleType & StandStyleType
+  readonly scale: { readonly x: number; readonly y: number }
+  readonly parent?: { readonly tag: string; readonly scale: { readonly x: number; readonly y: number }; readonly parent?: any }
+  readonly children?: readonly VisualOverflowNode[]
+}
+
+function computeSingleVisualOverflowPad(node: VisualOverflowNode, shadowWorldScale: number): number {
+  const st = node.style
+  const ov = node.state === 'hoverEnter' ? node.hoverStyle : node.state === 'select' ? node.selectStyle : undefined
+  const lw = Number(ov?.lineWidth ?? st?.lineWidth) || 0
+  const sb = Number(ov?.shadowBlur ?? st?.shadowBlur) || 0
+  const sox = Math.abs(Number(ov?.shadowOffsetX ?? st?.shadowOffsetX) || 0)
+  const soy = Math.abs(Number(ov?.shadowOffsetY ?? st?.shadowOffsetY) || 0)
+  if (lw <= 0 && sb <= 0 && sox <= 0 && soy <= 0) return 0
+
+  let sx = Math.abs(node.scale.x)
+  let sy = Math.abs(node.scale.y)
+  let p = node.parent
+  while (p && p.tag !== 'Scene') {
+    sx *= Math.abs(p.scale.x)
+    sy *= Math.abs(p.scale.y)
+    p = p.parent
+  }
+  const maxScale = sx > sy ? sx : sy
+  const strokePad = lw > 0 ? lw * 0.5 * maxScale : 0
+  const shadowPad = (sb > 0 || sox > 0 || soy > 0 ? sb + (sox > soy ? sox : soy) : 0) * shadowWorldScale
+  return strokePad + shadowPad
+}
+
+export function computeVisualOverflowPad(node: VisualOverflowNode, shadowWorldScale: number): number {
+  let maxPad = computeSingleVisualOverflowPad(node, shadowWorldScale)
+  const children = node.children
+  if (Array.isArray(children)) {
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]
+      if (!child.visible) continue
+      const childPad = computeVisualOverflowPad(child, shadowWorldScale)
+      if (childPad > maxPad) maxPad = childPad
+    }
+  }
+  return maxPad
+}
+
 /** 根据矩阵绘制路径 */
 export function crtPathByMatrix(
   ctx: CanvasRenderingContext2D,
@@ -21,107 +63,61 @@ export function crtPathByMatrix(
     const pn = new Vector2(vertices[i], vertices[i + 1]).applyMatrix3(matrix)
     ctx.lineTo(pn.x, pn.y)
   }
-  closePath && ctx.closePath()
-}
-/* 创建路径 */
-export function crtPath(
-  ctx: CanvasRenderingContext2D,
-  vertices: number[],
-  closePath = false
-) {
-  const p0 = new Vector2(vertices[0], vertices[1])
-  ctx.moveTo(p0.x, p0.y)
-  for (let i = 2, len = vertices.length; i < len; i += 2) {
-    const pn = new Vector2(vertices[i], vertices[i + 1])
-    ctx.lineTo(pn.x, pn.y)
-  }
-  closePath && ctx.closePath()
-}
-export function ImagePromise(image: HTMLImageElement) {
-  return new Promise<HTMLImageElement>((resolve) => {
-    image.onload = () => {
-      resolve(image)
-    }
-  })
-}
-export function ImagePromises(images: HTMLImageElement[]) {
-  return images.map((image) => ImagePromise(image))
+  if (closePath) ctx.closePath()
 }
 
-/**
- * 找出离 value 最近的 segment 的倍数值
- */
+/* 创建路径 */
+export function crtPath(ctx: CanvasRenderingContext2D, vertices: number[], closePath = false) {
+  ctx.moveTo(vertices[0], vertices[1])
+  for (let i = 2, len = vertices.length; i < len; i += 2) {
+    ctx.lineTo(vertices[i], vertices[i + 1])
+  }
+  if (closePath) ctx.closePath()
+}
+
+export function ImagePromise(image: HTMLImageElement) {
+  return new Promise<HTMLImageElement>(resolve => {
+    image.onload = () => resolve(image)
+  })
+}
+
+export function ImagePromises(images: HTMLImageElement[]) {
+  return images.map(image => ImagePromise(image))
+}
+
 export const getClosestTimesVal = (value: number, segment: number) => {
   const n = Math.floor(value / segment)
   const left = segment * n
   const right = segment * (n + 1)
-  // console.log('====', value, segment, n, left, right)
-
   return value - left <= right - value ? left : right
 }
-/**
- * Canvas 中绘制，必须为 x.5 才能绘制一列单独像素，
- * 否则会因为抗锯齿，绘制两列像素，且一个为半透明，导致一种模糊的效果
- *
- * 这个方法会得到值最接近的 x.5 值。
- */
+
 export const nearestPixelVal = (n: number) => {
   const left = Math.floor(n)
   const right = Math.ceil(n)
   return (n - left < right - n ? left : right) + 0.5
 }
 
-/**
- * 计算点到直线的距离。
- * @param point 点的坐标。
- * @param p1 直线上的第一个点的坐标。
- * @param p2 直线上的第二个点的坐标。
- * @returns 点到直线的距离。
- */
-export const distancePointToLineSegment = (
-  point: Vector2,
-  p1: Vector2,
-  p2: Vector2
-): number => {
+export const distancePointToLineSegment = (point: Vector2, p1: Vector2, p2: Vector2): number => {
   const { x: x1, y: y1 } = p1
   const { x: x2, y: y2 } = p2
-  const { x: x, y: y } = point
-
-  const A = x - x1
-  const B = y - y1
-  const C = x2 - x1
-  const D = y2 - y1
-
-  const dot = A * C + B * D
+  const { x, y } = point
+  const A = x - x1, B = y - y1, C = x2 - x1, D = y2 - y1
   const lenSq = C * C + D * D
-  let param = -1
-  if (lenSq !== 0) {
-    param = dot / lenSq
-  }
-
-  let xx, yy
-
+  const param = lenSq !== 0 ? (A * C + B * D) / lenSq : -1
+  let xx: number, yy: number
   if (param < 0) {
-    xx = x1
-    yy = y1
+    xx = x1; yy = y1
   } else if (param > 1) {
-    xx = x2
-    yy = y2
+    xx = x2; yy = y2
   } else {
-    xx = x1 + param * C
-    yy = y1 + param * D
+    xx = x1 + param * C; yy = y1 + param * D
   }
-
   const dx = x - xx
   const dy = y - yy
   return Math.sqrt(dx * dx + dy * dy)
 }
 
-
-export function isLeft(
-  p0: [number, number],
-  p1: [number, number],
-  p2: [number, number]
-): number {
+export function isLeft(p0: [number, number], p1: [number, number], p2: [number, number]): number {
   return (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1])
 }

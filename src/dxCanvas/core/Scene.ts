@@ -1,18 +1,12 @@
-/*
- * @Description: 
- * @Author: ldx
- * @Date: 2024-10-13 19:15:15
- * @LastEditors: ldx
- * @LastEditTime: 2024-11-04 17:59:33
- */
-
-
-import { Bounds } from "../math/Bounds";
-import { Vector2 } from "../math/Vector2";
-import { Group } from "../objects/Group";
-import { invalidateTextMeasureCache } from "../objects/Text";
-import { getDprScale } from "../utils";
-import { Camera } from "./Camera";
+import { Bounds } from '../math/Bounds'
+import { Vector2 } from '../math/Vector2'
+import { clearTableTextCache } from '../objects/drawingTable'
+import { Group } from '../objects/Group'
+import type { Object2D } from '../objects/Object2D'
+import { invalidateTextMeasureCache } from '../objects/Text'
+import { getDprScale } from '../utils'
+import { Camera } from './Camera'
+import { SpatialHashGrid } from './SpatialHashGrid'
 
 type SceneType = {
   container: HTMLDivElement
@@ -26,14 +20,15 @@ const MIN_WORLD_CULL_MARGIN = 36
 
 class Scene extends Group {
   private frame: number | null = null
-  private pendingSize?: { width: number, height: number }
+  private pendingSize?: { width: number; height: number }
   private disposed = false
   private observer?: ResizeObserver
   private onFontsReady?: () => void
+  readonly _spatialGrid = new SpatialHashGrid<Object2D>(this)
   maxDpr?: number | (() => number)
   /** 视口外剔除安全包围盒（含 64px 屏幕边距，不影响对外暴露的精确视口 bounds） */
   readonly cullBounds = new Bounds()
-  /** canvas元素 */
+  /** canvas 元素 */
   _canvas = document.createElement('canvas')
   /** canvas 上下文对象 */
   ctx: CanvasRenderingContext2D = this._canvas.getContext('2d') as CanvasRenderingContext2D
@@ -42,10 +37,11 @@ class Scene extends Group {
   /** 是否自动清理画布 */
   autoClear = true
   /** 类型 */
-  public get tag() { return 'Scene' }
+  public override get tag() { return 'Scene' }
   /** 名称 */
-  name = '场景'
+  override name = '场景'
   dpr = getDprScale()
+
   constructor(attr: SceneType) {
     super()
     this.setOption(attr)
@@ -54,8 +50,6 @@ class Scene extends Group {
     this._canvas.style.left = '0px'
     this._canvas.style.top = '0px'
     this._canvas.style.touchAction = 'none'
-    // Respect absolutely positioned editor and preview surfaces. Replacing their
-    // positioning context can collapse the viewport to zero height.
     if (getComputedStyle(this.container).position === 'static') this.container.style.position = 'relative'
     this.container.appendChild(this._canvas)
     const width = this.container.clientWidth
@@ -73,13 +67,20 @@ class Scene extends Group {
     return true
   }
 
+  _notifySpatialNodeDirty(node: unknown): void {
+    this._spatialGrid?.markNodeDirty(node as Object2D)
+  }
+
+  _markSpatialStructureDirty(): void {
+    this._spatialGrid?.markStructureDirty()
+  }
+
   private resolveEffectiveDpr(): number {
     const raw = getDprScale()
     const cap = typeof this.maxDpr === 'function' ? this.maxDpr() : this.maxDpr
     return typeof cap === 'number' && Number.isFinite(cap) && cap > 0 ? Math.min(raw, cap) : raw
   }
 
-  /** 设置视口大小 */
   setViewPort(width = 300, height = 150) {
     this.pendingSize = undefined
     this._canvas.style.width = width + 'px'
@@ -88,12 +89,12 @@ class Scene extends Group {
     if (this._canvas.width !== pixels.width) this._canvas.width = pixels.width
     if (this._canvas.height !== pixels.height) this._canvas.height = pixels.height
   }
+
   private bitmapSize(width: number, height: number) {
     return { width: Math.trunc(width * this.dpr), height: Math.trunc(height * this.dpr) }
   }
-  /** 获取视口大小 */
+
   get viewPort() {
-    // Camera observers need the new projection before the next paint.
     if (this.pendingSize) {
       const { width, height } = this.pendingSize
       return { ...this.bitmapSize(width, height), viewportWidth: width, viewportHeight: height }
@@ -106,7 +107,6 @@ class Scene extends Group {
     }
   }
 
-  // Drawing several objects or loading many SVGs in one tick only needs one frame.
   render = () => {
     if (this.disposed || this.frame != null) return
     this.frame = requestAnimationFrame(() => {
@@ -114,7 +114,8 @@ class Scene extends Group {
       this.drawFrame()
     })
   }
-  /** 取消尚未触发的排队渲染并在当前帧立即同步重绘（专供已在 rAF 回调内的动效/交互循环使用，防二次入队漏帧与双绘） */
+
+  /** 取消尚未触发的排队渲染并在当前帧立即同步重绘 */
   flushRender = () => {
     if (this.disposed) return
     if (this.frame != null) {
@@ -123,29 +124,26 @@ class Scene extends Group {
     }
     this.drawFrame()
   }
+
   drawFrame() {
-      if (this.disposed) return
-      // Changing either bitmap dimension clears it. Resize and paint in the same frame.
-      if (this.pendingSize) this.setViewPort(this.pendingSize.width, this.pendingSize.height)
-      const { ctx, children, autoClear, camera } = this
-      const { width, height } = this.viewPort
-      this.computeBoundsBox()
+    if (this.disposed) return
+    if (this.pendingSize) this.setViewPort(this.pendingSize.width, this.pendingSize.height)
+    const { ctx, children, autoClear, camera } = this
+    const { width, height } = this.viewPort
+    this.computeBoundsBox()
+    ctx.save()
+    if (autoClear) ctx.clearRect(0, 0, width, height)
+    ctx.scale(this.dpr, this.dpr)
+    for (const obj of children) {
       ctx.save()
-      autoClear && ctx.clearRect(0, 0, width, height)
-      ctx.scale(this.dpr, this.dpr);
-      // 渲染子对象
-      for (const obj of children) {
-        ctx.save()
-         // 视图投影矩阵
-         obj.enableCamera && camera.transformInvert(ctx)
-        // 绘图
-        obj.draw(ctx)
-        ctx.restore()
-      }
+      if (obj.enableCamera) camera.transformInvert(ctx)
+      obj.draw(ctx)
       ctx.restore()
+    }
+    ctx.restore()
   }
 
-  computeBoundsBox = () => {
+  override computeBoundsBox = () => {
     const { bounds, cullBounds, viewPort } = this
     const v0 = this.getWorldByPage(0, 0)
     const v1 = this.getWorldByPage(viewPort.viewportWidth, viewPort.viewportHeight)
@@ -166,54 +164,80 @@ class Scene extends Group {
     )
   }
 
-  // page坐标指canvas坐标
-  /* client坐标转page坐标 */
   getPageByClient(clientX: number, clientY: number) {
-    const { container } = this
-    const { left, top } = container.getBoundingClientRect()
+    const { left, top } = this.container.getBoundingClientRect()
     return new Vector2(clientX - left, clientY - top)
   }
 
-  /* page坐标转世界坐标*/
   getWorldByPage(x: number, y: number): Vector2 {
-    const {
-      camera: { zoom, position }
-    } = this
+    const { zoom, position } = this.camera
     return new Vector2(x, y).add(position).divideScalar(zoom)
   }
-  /* client坐标转世界坐标*/
+
   getWorldByClient(clientX: number, clientY: number): Vector2 {
     return this.getWorldByPage(...this.getPageByClient(clientX, clientY).toArray())
   }
 
-  /* 世界坐标转page坐标 */
   getPageByWorld(x: number, y: number): Vector2 {
-    const {
-      camera: { zoom, position }
-    } = this
+    const { zoom, position } = this.camera
     return new Vector2(x, y).multiplyScalar(zoom).sub(position)
   }
 
   getPageLenByWorld(x: number, y: number): Vector2 {
-    const { camera } = this
-    return new Vector2(x, y).multiplyScalar(camera.zoom)
-  }
-  getWorldLenByPage(x: number, y: number): Vector2 {
-    const { camera } = this
-    return new Vector2(x, y).divideScalar(camera.zoom)
+    return new Vector2(x, y).multiplyScalar(this.camera.zoom)
   }
 
-  /** 点位是否在图形中 */
-  isPointInGraph(mp: Vector2) {
-    const { children } = this
-    for (const obj of [...children].reverse()) {
-      if (!obj.visible || obj.locked || !obj.hittable) continue
-      const hit = obj.isPointInGraph(mp)
-      if (hit) return hit === true ? obj : hit
+  getWorldLenByPage(x: number, y: number): Vector2 {
+    return new Vector2(x, y).divideScalar(this.camera.zoom)
+  }
+
+  /** 按世界坐标包围盒通过 128px 空间网格查询候选图元（按绘制顺序降序返回） */
+  queryBounds(bounds: Bounds): Object2D[] {
+    if (!this._spatialGrid) return []
+    return this._spatialGrid.queryBounds(bounds)
+  }
+
+  /** 点位是否在图形中（优先走 128px 空间哈希网格，兼容 Group.call 裸调用回退） */
+  override isPointInGraph(mp: Vector2): any {
+    if (!this._spatialGrid) {
+      const { children } = this
+      for (let i = children.length - 1; i >= 0; i--) {
+        const obj = children[i]
+        if (!obj.visible || obj.locked || !obj.hittable) continue
+        const hit = (obj as Group).isPointInGraph?.(mp)
+        if (hit) return hit === true ? obj : hit
+      }
+      return null
+    }
+
+    const candidates = this._spatialGrid.queryPoint(mp.x, mp.y)
+    for (let i = 0; i < candidates.length; i++) {
+      const cand = candidates[i]
+      if (!cand.visible || cand.locked || !cand.hittable) continue
+      let cur = cand.parent
+      let blocked = false
+      let capture: Object2D | null = null
+      while (cur && cur !== (this as unknown as Object2D)) {
+        if (!cur.visible || cur.locked || !cur.hittable) {
+          blocked = true
+          break
+        }
+        if ((cur as Group).hitChildren === false) {
+          capture = cur
+        }
+        cur = cur.parent
+      }
+      if (blocked) continue
+      const hit = (cand as Group).isPointInGraph?.(mp)
+      if (hit) {
+        if (capture) return capture
+        return hit === true ? cand : hit
+      }
     }
     return null
   }
-  toJSON() {
+
+  override toJSON() {
     return super.toJSON()
   }
 
@@ -229,7 +253,7 @@ class Scene extends Group {
     this.pendingSize = { width, height }
     this.render()
   }
-  /** measureText can initially return fallback metrics while a bundled font loads. */
+
   watchFonts(afterLayout: () => void) {
     this.onFontsReady = afterLayout
     document.fonts?.addEventListener('loadingdone', this.remeasure)
@@ -238,6 +262,10 @@ class Scene extends Group {
   private remeasure = () => {
     if (this.disposed) return
     invalidateTextMeasureCache()
+    clearTableTextCache()
+    this.traverse(node => {
+      if (node.tag === 'Text') node.markBoundsDirty()
+    })
     for (const child of this.children) {
       if (child.tag === 'Text' || child instanceof Group) child.computeBoundsBox(true)
     }
@@ -252,7 +280,8 @@ class Scene extends Group {
       this.observer.observe(this.container)
     }
   }
-  destroy() {
+
+  override destroy() {
     this.disposed = true
     this.pendingSize = undefined
     if (this.onFontsReady) document.fonts?.removeEventListener('loadingdone', this.remeasure)
@@ -262,9 +291,10 @@ class Scene extends Group {
     window.removeEventListener('resize', this.resize)
     for (const obj of [...this.children]) obj.destroy()
     this.children = []
+    this._spatialGrid?.clear()
     this.removeAllListeners()
     this._canvas.remove()
   }
-
 }
+
 export { Scene }

@@ -1,17 +1,8 @@
-/*
- * @Description: 线段
- * @Author: ldx
- * @Date: 2023-11-15 12:21:19
- * @LastEditors: ldx
- * @LastEditTime: 2024-11-06 13:51:23
- */
-import { generateUUID } from '../math'
+import { Bounds, generateUUID, type Matrix3 } from '../math'
 import { Vector2 } from '../math/Vector2'
-import { StandStyle, StandStyleType } from '../style/StandStyle'
-import { Creator } from '../utils'
-import { IObject, Object2D, Object2DType } from './Object2D'
-import { distancePointToLineSegment } from './ObjectUtils'
+import { StandStyle, type StandStyleType } from '../style/StandStyle'
 import { drawingPath, type PathPoint } from './drawingPath'
+import { type IObject, Object2D, type Object2DType } from './Object2D'
 
 export type LineType = Object2DType & {
   style?: StandStyleType
@@ -27,31 +18,22 @@ export type LineJumpArc = {
 }
 
 function samePoints(a?: [number, number][], b?: [number, number][]): boolean {
-  const lenA = a?.length ?? 0
-  const lenB = b?.length ?? 0
+  const lenA = a?.length ?? 0, lenB = b?.length ?? 0
   if (lenA !== lenB) return false
-  if (lenA === 0) return true
   for (let i = 0; i < lenA; i++) {
-    if (Math.abs(a![i][0] - b![i][0]) > 1e-4 || Math.abs(a![i][1] - b![i][1]) > 1e-4) {
-      return false
-    }
+    if (Math.abs(a![i][0] - b![i][0]) > 1e-4 || Math.abs(a![i][1] - b![i][1]) > 1e-4) return false
   }
   return true
 }
 
 function sameJumpArcs(a?: LineJumpArc[], b?: LineJumpArc[]): boolean {
-  const lenA = a?.length ?? 0
-  const lenB = b?.length ?? 0
+  const lenA = a?.length ?? 0, lenB = b?.length ?? 0
   if (lenA !== lenB) return false
-  if (lenA === 0) return true
   for (let i = 0; i < lenA; i++) {
-    const arcA = a![i]
-    const arcB = b![i]
+    const arcA = a![i], arcB = b![i]
     if (arcA.segmentIndex !== arcB.segmentIndex || arcA.points.length !== arcB.points.length) return false
     for (let j = 0; j < arcA.points.length; j++) {
-      if (Math.abs(arcA.points[j][0] - arcB.points[j][0]) > 1e-4 || Math.abs(arcA.points[j][1] - arcB.points[j][1]) > 1e-4) {
-        return false
-      }
+      if (Math.abs(arcA.points[j][0] - arcB.points[j][0]) > 1e-4 || Math.abs(arcA.points[j][1] - arcB.points[j][1]) > 1e-4) return false
     }
   }
   return true
@@ -61,20 +43,15 @@ function buildJumpPath(points: [number, number][], arcs: LineJumpArc[]): PathPoi
   if (points.length < 2 || !arcs.length) return points
   const bySegment = new Map<number, LineJumpArc[]>()
   for (const arc of arcs) {
-    let list = bySegment.get(arc.segmentIndex)
-    if (!list) {
-      list = []
-      bySegment.set(arc.segmentIndex, list)
-    }
-    list.push(arc)
+    const list = bySegment.get(arc.segmentIndex)
+    if (list) list.push(arc)
+    else bySegment.set(arc.segmentIndex, [arc])
   }
   const result: PathPoint[] = [points[0]]
   for (let i = 0; i < points.length - 1; i++) {
     const segArcs = bySegment.get(i)
     if (segArcs) {
-      for (const arc of segArcs) {
-        for (const pt of arc.points) result.push(pt)
-      }
+      for (const arc of segArcs) for (const pt of arc.points) result.push(pt)
     }
     result.push(points[i + 1])
   }
@@ -82,55 +59,53 @@ function buildJumpPath(points: [number, number][], arcs: LineJumpArc[]): PathPoi
 }
 
 export class Line extends Object2D {
-  /** 图层拾取缓存机制，如 1px 宽度的线鼠标很难拾取(点击)到, 通过设置该参数可扩大拾取的范围 */
-  pickingBuffer = 4
+  private _pickingBuffer = 4
   name = '线段'
-  style: StandStyleType = {}
-  _style: StandStyle = new StandStyle()
-  private points: [number, number][] = []
+  override style: StandStyleType = {}
+  override _style: StandStyle = new StandStyle()
+  private _points: [number, number][] = []
   private outline?: PathPoint[]
-  /** 瞬态平行通道分离折线，仅用于渲染、跳弧与拾取，不写入序列化 JSON */
   private routedPoints?: [number, number][]
-  /** 瞬态跨线跳弧几何，仅用于渲染与拾取，不写入序列化 JSON */
   private jumpArcs?: LineJumpArc[]
-  /** 类型 */
-  public get tag() { return 'Line' }
+
+  public override get tag() { return 'Line' }
+
   constructor(attr: LineType = {}) {
     super()
+    this._bindStyle()
     this.setOption(attr)
   }
 
-  /* 属性设置 */
-  setOption(attr: LineType) {
+  get pickingBuffer(): number { return this._pickingBuffer }
+  set pickingBuffer(val: number) {
+    if (this._pickingBuffer !== val) { this._pickingBuffer = val; this.markBoundsDirty() }
+  }
+
+  get points(): [number, number][] { return this._points }
+  set points(val: [number, number][]) {
+    this._points = Array.isArray(val) ? val : []
+    this.outline = undefined
+    this.routedPoints = undefined
+    this.markBoundsDirty()
+  }
+
+  override setOption(attr: LineType) {
     this.outline = undefined
     if ('points' in attr) this.routedPoints = undefined
-    for (const [key, val] of Object.entries(attr)) {
-      switch (key) {
-        case 'position':
-        case 'scale':
-          this[key].fromArray(val)
-          break
-        case 'tag':
-          break
-        default:
-          this[key] = val
-      }
-    }
+    super.setOption(attr)
+    this.markBoundsDirty()
   }
 
-  get pointCount() { return this.points.length }
+  get pointCount() { return this._points.length }
+  getPoints(): [number, number][] { return this._points.map(([x, y]) => [x, y]) }
 
-  /** 复制点位 */
-  getPoints(): [number, number][] {
-    return this.points.map(([x, y]) => [x, y])
-  }
   pointAt(index: number) {
-    const point = this.points[index]
+    const point = this._points[index]
     return point && new Vector2(point[0], point[1])
   }
-  /** 更新运行副本的端点。调用方在同帧的全部端点就位后统一刷新边界。 */
+
   moveEndpoint(end: 'start' | 'end', position: Vector2) {
-    const point = this.points[end === 'start' ? 0 : this.points.length - 1]
+    const point = this._points[end === 'start' ? 0 : this._points.length - 1]
     if (!point || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return false
     if (point[0] === position.x && point[1] === position.y) return false
     point[0] = position.x
@@ -138,87 +113,78 @@ export class Line extends Object2D {
     const hadRouted = Boolean(this.routedPoints?.length)
     this.routedPoints = undefined
     if (hadRouted) {
-      // 瞬态路由折线清除后，原基于 routedPoints 索引的跳弧全部失效，整体清空避免 segmentIndex 失配
       this.jumpArcs = undefined
     } else if (this.jumpArcs?.length) {
-      // 端点实际移动时清除受影响线段的陈旧跳弧，避免运行预览旋转帧出现几何折返畸变
-      const affectedSegment = end === 'start' ? 0 : this.points.length - 2
+      const affectedSegment = end === 'start' ? 0 : this._points.length - 2
       const remaining = this.jumpArcs.filter(arc => arc.segmentIndex !== affectedSegment)
       this.jumpArcs = remaining.length ? remaining : undefined
     }
     this.outline = undefined
+    this.markBoundsDirty()
     return true
   }
-  /** 读取当前瞬态平行通道分离折线 */
+
   getRoutedPoints(): [number, number][] | undefined {
     return this.routedPoints?.map(([x, y]) => [x, y])
   }
-  /** 设置或清除瞬态平行通道分离折线（不写入序列化 JSON） */
+
   setRoutedPoints(points?: [number, number][]) {
     const next = points && points.length >= 2 ? points : undefined
     if (samePoints(this.routedPoints, next)) return
     this.routedPoints = next
     this.outline = undefined
+    this.markBoundsDirty()
     this.computeBoundsBox()
   }
-  /** 读取当前瞬态跨线跳弧 */
-  getJumpArcs(): readonly LineJumpArc[] {
-    return this.jumpArcs ?? []
-  }
-  /** 设置或清除瞬态跨线跳弧（不写入序列化 JSON） */
+
+  getJumpArcs(): readonly LineJumpArc[] { return this.jumpArcs ?? [] }
+
   setJumpArcs(arcs?: LineJumpArc[]) {
     const next = arcs && arcs.length ? arcs : undefined
     if (sameJumpArcs(this.jumpArcs, next)) return
     this.jumpArcs = next
     this.outline = undefined
+    this.markBoundsDirty()
     this.computeBoundsBox()
   }
-  /** 只读遍历持久化设计坐标，避免绘制手柄时逐帧复制整条线路。 */
+
   forEachPoint(visit: (x: number, y: number, index: number) => void) {
-    this.points.forEach((point, index) => visit(point[0], point[1], index))
+    this._points.forEach((point, index) => visit(point[0], point[1], index))
   }
-  /** 只读遍历生效路由折线（含平行通道分离，未含跳弧细分点），供流动动效与接线追踪复用。 */
+
   forEachRenderPoint(visit: (x: number, y: number, index: number) => void) {
     this.basePoints.forEach((point, index) => visit(point[0], point[1], index))
   }
+
   private get basePoints() {
-    return this.routedPoints?.length ? this.routedPoints : this.points
+    return this.routedPoints?.length ? this.routedPoints : this._points
   }
+
   private get pathPoints() {
-    if (this.userData.role === 'drawing') {
-      return this.outline ??= drawingPath(this.userData.pathKind, this.points)
-    }
+    if (this.userData.role === 'drawing') return this.outline ??= drawingPath(this.userData.pathKind, this._points)
     const base = this.basePoints
-    if (this.jumpArcs?.length) {
-      return this.outline ??= buildJumpPath(base, this.jumpArcs)
-    }
-    return base
+    return this.jumpArcs?.length ? (this.outline ??= buildJumpPath(base, this.jumpArcs)) : base
   }
+
   forEachPathPoint(visit: (x: number, y: number) => void) {
     for (const [x, y] of this.pathPoints) visit(x, y)
   }
+
   setPoints(points: [number, number][]) {
-    this.outline = undefined
-    this.routedPoints = undefined
-    this.points = points
-    this.computeBoundsBox()
+    this.outline = undefined; this.routedPoints = undefined
+    this._points = points; this.markBoundsDirty(); this.computeBoundsBox()
   }
-  /** 追加点位 */
+
   addPoints(...rest: [number, number][]) {
-    this.outline = undefined
-    this.routedPoints = undefined
-    this.points.push(...rest)
-    this.computeBoundsBox()
+    this.outline = undefined; this.routedPoints = undefined
+    this._points.push(...rest); this.markBoundsDirty(); this.computeBoundsBox()
   }
-  /** 替换坐标 */
+
   replacePoints(i: number, n: number, ...rest: [number, number][]) {
-    this.outline = undefined
-    this.routedPoints = undefined
-    const { points } = this
-    points.splice(i, n, ...rest)
-    this.computeBoundsBox()
+    this.outline = undefined; this.routedPoints = undefined
+    this._points.splice(i, n, ...rest); this.markBoundsDirty(); this.computeBoundsBox()
   }
-  /** 设计描边和流动虚线共用当前折线，不复制路径。 */
+
   tracePath(ctx: CanvasRenderingContext2D) {
     ctx.beginPath()
     const points = this.pathPoints
@@ -226,84 +192,104 @@ export class Line extends Object2D {
     ctx.moveTo(points[0][0], points[0][1])
     for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1])
   }
-  /* 绘图 */
+
   drawShape(ctx: CanvasRenderingContext2D) {
-    const { points } = this
-    if (points.length === 0) return
-    // 应用样式
+    if (this._points.length === 0) return
     const _style = this.applyStyle(ctx)
-    // 绘制图像
     this.tracePath(ctx)
-    for (const method of _style.drawOrder) {
-      _style[`${method}Style`] &&
-        ctx[method]();
-    }
+    for (const method of _style.drawOrder) if (_style[`${method}Style`]) ctx[method]()
   }
-  /** 获取包围盒数据 */
-  computeBoundsBox(updateParentBoundsBox = true) {
+
+  override getLocalContentBounds(out: Bounds = new Bounds()): Bounds {
+    out.clear()
+    const pts = this.pathPoints
+    if (pts.length === 0) return out
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (let i = 0; i < pts.length; i++) {
+      const [x, y] = pts[i]
+      if (x < minX) minX = x; if (y < minY) minY = y
+      if (x > maxX) maxX = x; if (y > maxY) maxY = y
+    }
+    out.min.set(minX, minY); out.max.set(maxX, maxY)
+    return out
+  }
+
+  override expandTransformedContentBounds(target: Bounds, matrix: Matrix3): void {
+    const pts = this.pathPoints
+    for (let i = 0; i < pts.length; i++) target.expand(new Vector2(pts[i][0], pts[i][1]).applyMatrix3(matrix))
+  }
+
+  protected override _computeOwnBounds(): void {
     const points = this.pathPoints
-    const {
-      bounds: { min, max },
-      pickingBuffer
-    } = this
-    // 根据点计算边界
-    this.bounds.clear()
-    if (points.length === 0) {
-      updateParentBoundsBox && this.parent?.computeBoundsBox()
-      return
+    this._bounds.clear()
+    if (points.length === 0) return
+    const e = this.anchorWorldMatrixRef.elements
+    const a = e[0], b = e[1], c = e[3], d = e[4], tx = e[6], ty = e[7]
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (let i = 0; i < points.length; i++) {
+      const [x, y] = points[i]
+      const wx = a * x + c * y + tx, wy = b * x + d * y + ty
+      if (wx < minX) minX = wx; if (wy < minY) minY = wy
+      if (wx > maxX) maxX = wx; if (wy > maxY) maxY = wy
     }
-    const matrix = this.worldMatrix
-    for (const [x, y] of points) {
-      this.bounds.expand(new Vector2(x, y).applyMatrix3(matrix))
-    }
-    const [a, b, , c, d] = matrix.elements
-    const pad = pickingBuffer / 2
-    const padX = pad * Math.hypot(a, c)
-    const padY = pad * Math.hypot(b, d)
-    min.x -= padX
-    min.y -= padY
-    max.x += padX
-    max.y += padY
-    updateParentBoundsBox && this.parent?.computeBoundsBox()
+    const pad = this._pickingBuffer / 2
+    const padX = pad * Math.hypot(a, c), padY = pad * Math.hypot(b, d)
+    this._bounds.min.set(minX - padX, minY - padY)
+    this._bounds.max.set(maxX + padX, maxY + padY)
   }
-  /** 点位是否在图形中 */
+
+  /** 零分配标量拾取：世界空间直接计算点到折线段距离平方（0 Vector2 分配） */
   isPointInGraph(point: Vector2) {
-    const isPointInBounds = this.isPointInBounds(point)
-    if (isPointInBounds) {
-      const { pickingBuffer } = this
-      const scene = this.getScene()
-      if (!scene) return false
-      // 计算线宽，包围盒计算时需要考虑线宽
-      const len = this._style.lineWidth * scene.camera.zoom / 2
-      const matrix = this.worldMatrix
-      const worldPoint = this.pathPoints.map(([x, y]) => new Vector2(x, y).applyMatrix3(matrix))
-      for (let i = 0; i < worldPoint.length - 1; i++) {
-        const p1 = worldPoint[i]
-        const p2 = worldPoint[i + 1]
-        // 这里转成像素来判断，鼠标范围更精确
-        const distance = distancePointToLineSegment(scene.getPageByWorld(point.x, point.y), scene.getPageByWorld(p1.x, p1.y), scene.getPageByWorld(p2.x, p2.y))
-        if (Math.abs(distance) <= pickingBuffer + len) {
-          return this
-        }
+    if (!this.isPointInBounds(point)) return false
+    const pts = this.pathPoints
+    const n = pts.length
+    if (n < 2) return false
+    const scene = this.getScene()
+    if (!scene) return false
+    const zoom = scene.camera?.zoom ?? 1
+    if (!Number.isFinite(zoom) || zoom === 0) return false
+    const tolPage = this._pickingBuffer + (this._style.lineWidth * zoom) * 0.5
+    if (tolPage < 0) return false
+    const tolWorld = tolPage / Math.abs(zoom)
+    const tolWorldSq = tolWorld * tolWorld
+
+    const e = this.anchorWorldMatrixRef.elements
+    const m0 = e[0], m1 = e[1], m3 = e[3], m4 = e[4], m6 = e[6], m7 = e[7]
+    const px = point.x, py = point.y
+    let x1 = m0 * pts[0][0] + m3 * pts[0][1] + m6
+    let y1 = m1 * pts[0][0] + m4 * pts[0][1] + m7
+
+    for (let i = 1; i < n; i++) {
+      const pt = pts[i]
+      const x2 = m0 * pt[0] + m3 * pt[1] + m6
+      const y2 = m1 * pt[0] + m4 * pt[1] + m7
+      const cx = x2 - x1, cy = y2 - y1
+      const ax = px - x1, ay = py - y1
+      const lenSq = cx * cx + cy * cy
+      let xx = x1, yy = y1
+      if (lenSq !== 0) {
+        const param = (ax * cx + ay * cy) / lenSq
+        if (param > 1) { xx = x2; yy = y2 }
+        else if (param >= 0) { xx = x1 + param * cx; yy = y1 + param * cy }
       }
+      const dx = px - xx, dy = py - yy
+      if (dx * dx + dy * dy <= tolWorldSq) return this
+      x1 = x2; y1 = y2
     }
     return false
   }
 
-  toJSON() {
-    const object = super.toJSON();
-    object.points = this.points.map(([x, y]) => [x, y])
-    // object.style = JSON.parse(JSON.stringify(this.style))
+  override toJSON() {
+    const object = super.toJSON()
+    object.points = this._points.map(([x, y]) => [x, y])
     return object
   }
+
   clone(): Line {
     const data = this.toJSON()
     data.uuid = generateUUID()
     return Line.one(data)
   }
-  static one(data: IObject): Line {
-    return new Line(data)
-  }
-}
 
-Creator.register(Line)
+  static one(data: IObject): Line { return new Line(data) }
+}

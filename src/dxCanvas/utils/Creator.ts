@@ -1,21 +1,26 @@
+import type { Object2D } from '../objects/Object2D'
+import type { IObject } from '../objects/types'
 
-import { IObject, Object2D } from "../objects"
+let ensureBuiltinsHook: (() => void) | undefined
 
-
+export function bindBuiltinsInitializer(fn: () => void): void {
+  ensureBuiltinsHook = fn
+}
 
 export const Creator = {
+  list: {} as IObject,
 
-    list: {} as IObject,
+  register(UI: any): void {
+    const { tag } = UI.prototype
+    list[tag] = UI
+  },
 
-    register(UI: any): void {
-        const { tag } = UI.prototype 
-        list[tag] = UI
-    },
-
-    get(tag: string): Object2D {
-        return list[tag]
+  get(tag: string): Object2D {
+    if (!list[tag] && ensureBuiltinsHook) {
+      ensureBuiltinsHook()
     }
-
+    return list[tag]
+  }
 }
 
 const { list } = Creator

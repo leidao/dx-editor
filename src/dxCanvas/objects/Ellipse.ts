@@ -1,7 +1,6 @@
-import { IObject, Object2D, Object2DType } from './Object2D';
-import { StandStyle, StandStyleType } from '../style';
-import { generateUUID, Vector2 } from '../math';
-import { Creator } from '../utils';
+import { Bounds, generateUUID, type Vector2 } from '../math'
+import { StandStyle, type StandStyleType } from '../style'
+import { type IObject, Object2D, type Object2DType } from './Object2D'
 
 export type EllipseType = Object2DType & {
   style?: StandStyleType
@@ -9,39 +8,85 @@ export type EllipseType = Object2DType & {
   selectStyle?: StandStyleType
   width?: number
   height?: number
-  innerRadius?: number;
-  startAngle?: number;
-  endAngle?: number;
+  innerRadius?: number
+  startAngle?: number
+  endAngle?: number
   offset?: [number, number]
 }
 
-
 export class Ellipse extends Object2D {
-  name = '椭圆';
-  width = 0;
-  height = 0;
-  innerRadius = 0;
-  startAngle = 0;
-  endAngle = 360;
-  offset = new Vector2(0, 0)
-  _style: StandStyle = new StandStyle();
-  style: StandStyleType = {};
-  public get tag() { return 'Ellipse'; }
+  name = '椭圆'
+  private _width = 0
+  private _height = 0
+  private _innerRadius = 0
+  private _startAngle = 0
+  private _endAngle = 360
+  override _style: StandStyle = new StandStyle()
+  override style: StandStyleType = {}
+
+  public override get tag() { return 'Ellipse' }
+
   constructor(attr: EllipseType = {}) {
-    super();
-    this.setOption(attr);
+    super()
+    this._bindStyle()
+    this.setOption(attr)
   }
 
-  /* 属性设置 */
-  setOption(attr: EllipseType) {
+  get width(): number { return this._width }
+  set width(val: number) {
+    if (this._width !== val && !(Number.isNaN(this._width) && Number.isNaN(val))) {
+      this._width = val
+      this.markBoundsDirty()
+    }
+  }
+
+  get height(): number { return this._height }
+  set height(val: number) {
+    if (this._height !== val && !(Number.isNaN(this._height) && Number.isNaN(val))) {
+      this._height = val
+      this.markBoundsDirty()
+    }
+  }
+
+  get innerRadius(): number { return this._innerRadius }
+  set innerRadius(val: number) {
+    if (this._innerRadius !== val) {
+      this._innerRadius = val
+      this.markBoundsDirty()
+    }
+  }
+
+  get startAngle(): number { return this._startAngle }
+  set startAngle(val: number) {
+    if (this._startAngle !== val) {
+      this._startAngle = val
+      this.markBoundsDirty()
+    }
+  }
+
+  get endAngle(): number { return this._endAngle }
+  set endAngle(val: number) {
+    if (this._endAngle !== val) {
+      this._endAngle = val
+      this.markBoundsDirty()
+    }
+  }
+
+  override setOption(attr: EllipseType) {
+    this._bindStyle()
     for (const [key, val] of Object.entries(attr)) {
       switch (key) {
         case 'position':
         case 'scale':
-        case 'offset':
           this[key].fromArray(val)
           break
+        case 'style':
+          this.style = val ?? {}
+          this._style.syncFrom(this.style)
+          break
+        case 'offset':
         case 'tag':
+          // 宽容忽略历史废弃死属性 offset 与只读 tag
           break
         default:
           this[key] = val
@@ -49,72 +94,75 @@ export class Ellipse extends Object2D {
     }
   }
 
-  /* 绘图 */
   drawShape(ctx: CanvasRenderingContext2D) {
-    const { width, height, startAngle, endAngle } = this;
-    // 应用样式
-    const _style = this.applyStyle(ctx);
+    const width = this._width
+    const height = this._height
+    const startAngle = this._startAngle
+    const endAngle = this._endAngle
+    const _style = this.applyStyle(ctx)
 
-    ctx.beginPath();
-    const centerX = 0;
-    const centerY = 0;
-    const a = width / 2;
-    const b = height / 2;
+    ctx.beginPath()
+    const a = width / 2
+    const b = height / 2
+    const startRad = startAngle * (Math.PI / 180)
+    const endRad = endAngle * (Math.PI / 180)
 
-    // 将角度转换为弧度
-    const startRad = startAngle * (Math.PI / 180);
-    const endRad = endAngle * (Math.PI / 180);
-
-    if (Math.abs(endAngle - startAngle) < 360) ctx.moveTo(centerX, centerY)
-    ctx.ellipse(centerX, centerY, Math.abs(a), Math.abs(b), 0, startRad, endRad)
-    ctx.closePath();
+    if (Math.abs(endAngle - startAngle) < 360) ctx.moveTo(0, 0)
+    ctx.ellipse(0, 0, Math.abs(a), Math.abs(b), 0, startRad, endRad)
+    ctx.closePath()
 
     for (const method of _style.drawOrder) {
-      _style[`${method}Style`] &&
-        ctx[method]();
+      if (_style[`${method}Style`]) ctx[method]()
     }
   }
 
-  /** 获取包围盒数据 */
-  computeBoundsBox(updateParentBoundsBox = true) {
-    const halfWidth = Math.abs(this.width) / 2
-    const halfHeight = Math.abs(this.height) / 2
-    this.bounds.clear()
-    for (const x of [-halfWidth, halfWidth]) for (const y of [-halfHeight, halfHeight]) {
-      const point = new Vector2(x, y).applyMatrix3(this.worldMatrix)
-      this.bounds.expand(point, point)
-    }
-    updateParentBoundsBox && this.parent?.computeBoundsBox();
+  override getLocalContentBounds(out: Bounds = new Bounds()): Bounds {
+    const hw = Math.abs(this._width) / 2
+    const hh = Math.abs(this._height) / 2
+    out.min.set(-hw, -hh)
+    out.max.set(hw, hh)
+    return out
   }
 
-  /** 点位是否在图形中 */
   isPointInGraph(point: Vector2) {
-    if (!this.isPointInBounds(point) || !this.width || !this.height) return false
-    if (Math.abs(this.endAngle - this.startAngle) < 360) return this
-    const local = point.clone().applyMatrix3(this.worldMatrix.clone().invert())
-    const x = local.x / (this.width / 2)
-    const y = local.y / (this.height / 2)
+    const width = this._width
+    const height = this._height
+    if (!this.isPointInBounds(point) || !width || !height) return false
+    if (Math.abs(this._endAngle - this._startAngle) < 360) return this
+    const e = this.anchorWorldMatrixRef.elements
+    const a = e[0], b = e[1], c = e[3], d = e[4], tx = e[6], ty = e[7]
+    const det = a * d - b * c
+    let lx = 0
+    let ly = 0
+    if (det !== 0) {
+      const invDet = 1 / det
+      const dx = point.x - tx
+      const dy = point.y - ty
+      lx = (d * dx - c * dy) * invDet
+      ly = (-b * dx + a * dy) * invDet
+    }
+    const x = lx / (width / 2)
+    const y = ly / (height / 2)
     return x * x + y * y <= 1 ? this : false
   }
 
-  toJSON() {
-    const object = super.toJSON();
-    object.width = this.width;
-    object.height = this.height;
-    object.innerRadius = this.innerRadius;
-    object.startAngle = this.startAngle;
-    object.endAngle = this.endAngle;
-    return object;
+  override toJSON() {
+    const object = super.toJSON()
+    object.width = this._width
+    object.height = this._height
+    object.innerRadius = this._innerRadius
+    object.startAngle = this._startAngle
+    object.endAngle = this._endAngle
+    return object
   }
 
   clone(): Ellipse {
-    const data = this.toJSON();
+    const data = this.toJSON()
     data.uuid = generateUUID()
-    return Ellipse.one(data);
+    return Ellipse.one(data)
   }
+
   static one(data: IObject): Ellipse {
-    return new Ellipse(data);
+    return new Ellipse(data)
   }
 }
-
-Creator.register(Ellipse);

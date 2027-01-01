@@ -1,380 +1,332 @@
-import { EventDispatcher } from "../event/EventDispatcher";
-import { Scene } from "../core/Scene";
-import { generateUUID } from "../math/MathUtils";
-import { Matrix3 } from "../math/Matrix3";
-import { Vector2 } from "../math/Vector2";
-import { Group } from "./Group";
-import { Bounds } from "../math";
-import { crtPath } from "./ObjectUtils";
-import { BasicStyle, BasicStyleType, StandStyleType } from "../style";
+import { EventDispatcher } from '../event/EventDispatcher'
+import { Bounds } from '../math/Bounds'
+import { generateUUID } from '../math/MathUtils'
+import { Matrix3 } from '../math/Matrix3'
+import { Vector2 } from '../math/Vector2'
+import { BasicStyle, type BasicStyleType } from '../style'
+import { computeVisualOverflowPad, crtPath } from './ObjectUtils'
+import {
+  cloneJsonObject, DIRTY_ALL, DIRTY_BOUNDS, DIRTY_CHILD_BOUNDS,
+  DIRTY_LOCAL_MATRIX, DIRTY_WORLD_MATRIX, type IObject, type IParentNode, type Object2DType
+} from './types'
+import type { Scene } from '../core/Scene'
+import type { Group } from './Group'
 
+export { cloneJsonObject, type IObject, type Object2DType }
 
-export type Object2DType = {
-  position?: [number, number]
-  rotate?: number
-  scale?: [number, number]
-  visible?: boolean
-  locked?: boolean
-  index?: number
-  name?: string
-  parent?: Scene | Group | undefined
-  enableCamera?: boolean
-  userData?: { [key: string]: any }
-  hitBounds?: boolean
-  hittable?: boolean
-  editable?: boolean
-  style?: BasicStyleType
-  hoverStyle?: BasicStyleType
-  selectStyle?: BasicStyleType
-  state?: string
-  [key: string]: any
-}
-
-export interface IObject {
-  [key: string]: any;
-}
-
-function cloneJsonValue(val: unknown): unknown {
-  if (val === null || typeof val === 'boolean' || typeof val === 'string') return val
-  if (typeof val === 'number') return Number.isFinite(val) ? (val === 0 ? 0 : val) : null
-  if (typeof val !== 'object') return undefined
-  if (typeof (val as { toJSON?: unknown }).toJSON === 'function') {
-    return cloneJsonValue((val as { toJSON: () => unknown }).toJSON())
-  }
-  if (Array.isArray(val)) {
-    const out = new Array<unknown>(val.length)
-    for (let i = 0; i < val.length; i++) {
-      const item = cloneJsonValue(val[i])
-      out[i] = item === undefined ? null : item
-    }
-    return out
-  }
-  return cloneJsonObject(val as Record<string, unknown>)
-}
-
-/** 等价于 JSON.parse(JSON.stringify(obj)) 的零序列化纯对象深克隆（自动剥离 undefined 键与函数，非有限数转 null） */
-export function cloneJsonObject<T extends Record<string, unknown>>(obj: T): T {
-  if (!obj || typeof obj !== 'object') return {} as T
-  const keys = Object.keys(obj)
-  if (keys.length === 0) return {} as T
-  const out: Record<string, unknown> = {}
-  for (let i = 0; i < keys.length; i++) {
-    const key = keys[i]
-    const cloned = cloneJsonValue(obj[key])
-    if (cloned !== undefined) {
-      if (key === '__proto__') {
-        Object.defineProperty(out, '__proto__', {
-          value: cloned,
-          enumerable: true,
-          writable: true,
-          configurable: true
-        })
-      } else {
-        out[key] = cloned
-      }
-    }
-  }
-  return out as T
-}
-
-function computeSingleVisualOverflowPad(node: Object2D, shadowWorldScale: number): number {
-  const st = node.style as (BasicStyleType & StandStyleType) | undefined
-  const ov = (
-    node.state === 'hoverEnter'
-      ? node.hoverStyle
-      : node.state === 'select'
-        ? node.selectStyle
-        : undefined
-  ) as (BasicStyleType & StandStyleType) | undefined
-  const lw = Number(ov?.lineWidth ?? st?.lineWidth) || 0
-  const sb = Number(ov?.shadowBlur ?? st?.shadowBlur) || 0
-  const sox = Math.abs(Number(ov?.shadowOffsetX ?? st?.shadowOffsetX) || 0)
-  const soy = Math.abs(Number(ov?.shadowOffsetY ?? st?.shadowOffsetY) || 0)
-  if (lw <= 0 && sb <= 0 && sox <= 0 && soy <= 0) return 0
-
-  let sx = Math.abs(node.scale.x)
-  let sy = Math.abs(node.scale.y)
-  let p = node.parent
-  while (p && p.tag !== 'Scene') {
-    sx *= Math.abs(p.scale.x)
-    sy *= Math.abs(p.scale.y)
-    p = p.parent
-  }
-  const maxScale = sx > sy ? sx : sy
-  const strokePad = lw > 0 ? lw * 0.5 * maxScale : 0
-  const shadowPad = (sb > 0 || sox > 0 || soy > 0 ? sb + (sox > soy ? sox : soy) : 0) * shadowWorldScale
-  return strokePad + shadowPad
-}
-
-function computeVisualOverflowPad(node: Object2D, shadowWorldScale: number): number {
-  let maxPad = computeSingleVisualOverflowPad(node, shadowWorldScale)
-  const children = (node as unknown as { children?: Object2D[] }).children
-  if (Array.isArray(children)) {
-    for (let i = 0; i < children.length; i++) {
-      const child = children[i]
-      if (!child.visible) continue
-      const childPad = computeVisualOverflowPad(child, shadowWorldScale)
-      if (childPad > maxPad) maxPad = childPad
-    }
-  }
-  return maxPad
-}
-
+let _matrixEpoch = 1
+const _scratchLocalBounds = new Bounds()
 
 abstract class Object2D extends EventDispatcher {
-  /** 自定义属性 */
   [key: string]: any
-  /** 位置 */
-  position = new Vector2()
-  /** 旋转 */
-  rotate = 0
-  /** 缩放 */
-  scale = new Vector2(1, 1)
-  /** 可见性 */
+  private _position = new Vector2()
+  private _rotate = 0
+  private _scale = new Vector2(1, 1)
+  protected _bounds = new Bounds()
+  protected readonly _localMatrix = new Matrix3()
+  protected readonly _worldMatrix = new Matrix3()
+  _dirtyFlags = DIRTY_ALL
+  _worldVersion = 0
+  protected _parentWorldVersion = -1
+  protected _boundsWorldVersion = -1
+  _paintOrder = 0
+  _lastQueryTag = 0
+  _gridSpan: [number, number, number, number, number] | null = null
+  private _boundStyleRef?: BasicStyle
+
   visible = true
-  /** 是否锁住 */
   locked = false
-  /** 渲染顺序 */
   index = 0
-  /** 名称 */
   abstract name: string
-  // 边界盒子
-  bounds = new Bounds()
-  /** 是否进行包围盒判断 */
   hitBounds = true
-  /** 元素是否响应交互事件，默认为 true */
   hittable = true
-  /** editable 元素才能被编辑 */
   editable = true
-  /** 父级 */
   parent: Scene | Group | undefined
-  /** 是否受相机影响 */
   enableCamera = true
-  /** 是否会判断包围盒是否在视口内 */
   enableBoundsBoxOptimize = true
-  /** UUID */
   uuid = generateUUID()
-  /** 自定义数据 */
   userData: { [key: string]: any } = {}
-  /** 状态 */
   state = 'none'
-  /** 默认样式 */
   style: BasicStyleType = {}
-  /** 鼠标hover样式 */
   hoverStyle: BasicStyleType = {}
-  /** 鼠标选中样式 */
   selectStyle: BasicStyleType = {}
-  /** 样式 */
   _style = new BasicStyle()
-  /** 类型 */
+
+  protected readonly _onTransformChange = () => this.markTransformDirty()
+  protected readonly _onStyleGeometryChange = () => this.onStyleGeometryChanged()
+
+  constructor() {
+    super()
+    this._position.bindChange(this._onTransformChange)
+    this._scale.bindChange(this._onTransformChange)
+    this._bindStyle()
+  }
+
+  protected _bindStyle(): void {
+    if (this._boundStyleRef !== this._style && this._style) {
+      this._style.bindChange(this._onStyleGeometryChange)
+      this._boundStyleRef = this._style
+    }
+  }
+  protected onStyleGeometryChanged(): void { this.markBoundsDirty() }
   public get tag() { return 'Object2D' }
-  /** 外编辑类型 */
   public get editOuter() { return 'EditTool' }
-  /** 内编辑类型 */
   public get editInner() { return 'EditTool' }
-  static setEditOuter(_toolName: string): void { }
-  static setEditInner(_toolName: string): void { }
+  static setEditOuter(_toolName: string): void {}
+  static setEditInner(_toolName: string): void {}
 
-
-  /* 本地模型矩阵 */
-  get matrix(): Matrix3 {
-    const { position, rotate, scale } = this
-    return new Matrix3()
-      .scale(scale.x, scale.y)
-      .rotate(rotate)
-      .translate(position.x, position.y)
+  get position(): Vector2 { return this._position }
+  set position(v: Vector2) {
+    if (this._position === v) return
+    this._position.bindChange(undefined)
+    this._position = v
+    v?.bindChange?.(this._onTransformChange)
+    this.markTransformDirty()
   }
 
-  /* 世界模型矩阵 */
-  get worldMatrix(): Matrix3 {
-    const { parent, matrix } = this
-    if (parent) {
-      return parent.worldMatrix.multiply(matrix)
-    } else {
-      return matrix
+  get scale(): Vector2 { return this._scale }
+  set scale(v: Vector2) {
+    if (this._scale === v) return
+    this._scale.bindChange(undefined)
+    this._scale = v
+    v?.bindChange?.(this._onTransformChange)
+    this.markTransformDirty()
+  }
+
+  get rotate(): number { return this._rotate }
+  set rotate(v: number) {
+    if (this._rotate === v || (Number.isNaN(this._rotate) && Number.isNaN(v))) return
+    this._rotate = v
+    this.markTransformDirty()
+  }
+
+  get bounds(): Bounds {
+    if (this.tag !== 'Scene') {
+      const p = this.parent as IParentNode | undefined
+      const pVer = p && p.tag !== 'Scene' && typeof p._worldVersion === 'number' ? p._worldVersion : this._parentWorldVersion
+      if (this._parentWorldVersion !== pVer || (this._dirtyFlags & (DIRTY_BOUNDS | DIRTY_CHILD_BOUNDS | DIRTY_LOCAL_MATRIX | DIRTY_WORLD_MATRIX)) !== 0) {
+        this._refreshBoundsOnly()
+      }
+    }
+    return this._bounds
+  }
+  set bounds(v: Bounds) { this._bounds = v }
+
+  _notifySpatialDirty(): void { this.getScene()?._notifySpatialNodeDirty?.(this) }
+
+  protected _propagateBoundsDirtyUp(): void {
+    let p = this.parent as IParentNode | undefined
+    while (p && p.tag !== 'Scene') {
+      const already = (p._dirtyFlags & (DIRTY_CHILD_BOUNDS | DIRTY_BOUNDS)) === (DIRTY_CHILD_BOUNDS | DIRTY_BOUNDS)
+      p._dirtyFlags = (p._dirtyFlags ?? 0) | DIRTY_CHILD_BOUNDS | DIRTY_BOUNDS
+      p._notifySpatialDirty?.()
+      if (already && p.tag === 'Group') break
+      p = p.parent
     }
   }
 
-  /* pvm 投影视图模型矩阵 */
-  get pvmMatrix(): Matrix3 {
-    const scene = this.getScene()
-    if (scene) {
-      const { camera } = scene
-      return new Matrix3().multiplyMatrices(camera.pvMatrix, this.worldMatrix)
-    } else {
-      return this.worldMatrix
-    }
-  }
-
-  /* 总缩放量 */
-  get worldScale(): Vector2 {
-    const { scale, parent } = this
-    if (parent && parent instanceof Object2D) {
-      return scale.clone().multiply(parent.worldScale)
-    } else {
-      return scale
-    }
-  }
-  get isEnableCamera() {
-    const { parent } = this
-    if (!this.enableCamera) return false
-    if (!parent?.isEnableCamera) return false
-    return this.enableCamera
-  }
-
-  get isHitBounds() {
-    const { parent } = this
-    if (!this.hitBounds || !this.enableBoundsBoxOptimize) return false
-    if (!parent?.isHitBounds) return false
-    return this.enableCamera
-  }
-
-  /* 设置属性 */
-  setOption(attr: Object2DType) {
-    for (const [key, val] of Object.entries(attr)) {
-      switch (key) {
-        case 'position':
-        case 'scale':
-          this[key].fromArray(val)
-          break
-        case 'tag':
-          break
-        default:
-          this[key] = val
+  _markWorldAndSubtreeDirty(): void {
+    this._dirtyFlags |= DIRTY_WORLD_MATRIX | DIRTY_BOUNDS
+    this._notifySpatialDirty()
+    const children = (this as unknown as { children?: Object2D[] }).children
+    if (Array.isArray(children)) {
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i]
+        if ((child._dirtyFlags & (DIRTY_WORLD_MATRIX | DIRTY_BOUNDS)) !== (DIRTY_WORLD_MATRIX | DIRTY_BOUNDS)) {
+          child._markWorldAndSubtreeDirty()
+        } else {
+          child._notifySpatialDirty()
+        }
       }
     }
   }
-  /** 应用样式 */
+
+  markTransformDirty(): void {
+    this._dirtyFlags |= DIRTY_LOCAL_MATRIX | DIRTY_WORLD_MATRIX | DIRTY_BOUNDS
+    this._notifySpatialDirty()
+    const children = (this as unknown as { children?: Object2D[] }).children
+    if (Array.isArray(children)) {
+      for (let i = 0; i < children.length; i++) children[i]._markWorldAndSubtreeDirty()
+    }
+    this._propagateBoundsDirtyUp()
+  }
+
+  markBoundsDirty(): void {
+    this._dirtyFlags |= DIRTY_BOUNDS
+    this._notifySpatialDirty()
+    this._propagateBoundsDirtyUp()
+  }
+
+  get localMatrixRef(): Matrix3 {
+    if (this._dirtyFlags & DIRTY_LOCAL_MATRIX) {
+      this._localMatrix.compose(this._position.x, this._position.y, this._rotate, this._scale.x, this._scale.y)
+      this._dirtyFlags &= ~DIRTY_LOCAL_MATRIX
+    }
+    return this._localMatrix
+  }
+
+  get anchorWorldMatrixRef(): Matrix3 {
+    const local = this.localMatrixRef
+    const p = this.parent as IParentNode | undefined
+    const pMat = p ? (p.anchorWorldMatrixRef ?? p.worldMatrix) : undefined
+    if (p && pMat?.elements) {
+      const pVer = typeof p._worldVersion === 'number' ? p._worldVersion : 0
+      if ((this._dirtyFlags & DIRTY_WORLD_MATRIX) !== 0 || this._parentWorldVersion !== pVer || this._worldVersion === 0) {
+        this._worldMatrix.multiplyMatrices(pMat, local)
+        this._parentWorldVersion = pVer
+        this._worldVersion = ++_matrixEpoch
+        this._dirtyFlags &= ~DIRTY_WORLD_MATRIX
+      }
+    } else if ((this._dirtyFlags & DIRTY_WORLD_MATRIX) !== 0 || this._parentWorldVersion !== 0 || this._worldVersion === 0) {
+      this._worldMatrix.copy(local)
+      this._parentWorldVersion = 0
+      this._worldVersion = ++_matrixEpoch
+      this._dirtyFlags &= ~DIRTY_WORLD_MATRIX
+    }
+    return this._worldMatrix
+  }
+
+  get contentWorldMatrixRef(): Matrix3 { return this.anchorWorldMatrixRef }
+  get worldMatrixRef(): Matrix3 { return this.anchorWorldMatrixRef }
+  get matrix(): Matrix3 { return this.localMatrixRef.clone() }
+  get anchorWorldMatrix(): Matrix3 { return this.anchorWorldMatrixRef.clone() }
+  get contentWorldMatrix(): Matrix3 { return this.contentWorldMatrixRef.clone() }
+  get worldMatrix(): Matrix3 { return this.worldMatrixRef.clone() }
+
+  get pvmMatrix(): Matrix3 {
+    const scene = this.getScene()
+    const pv = scene?.camera?.pvMatrixRef ?? scene?.camera?.pvMatrix
+    return pv ? new Matrix3().multiplyMatrices(pv, this.worldMatrixRef) : this.worldMatrix
+  }
+
+  get worldScale(): Vector2 {
+    const { scale, parent } = this
+    return parent && parent instanceof Object2D ? scale.clone().multiply(parent.worldScale) : scale
+  }
+
+  get isEnableCamera(): boolean { return Boolean(this.enableCamera && this.parent?.isEnableCamera) }
+  get isHitBounds(): boolean { return Boolean(this.hitBounds && this.enableBoundsBoxOptimize && this.parent?.isHitBounds && this.enableCamera) }
+
+  setOption(attr: Object2DType) {
+    this._bindStyle()
+    for (const [key, val] of Object.entries(attr)) {
+      if (key === 'position' || key === 'scale') this[key].fromArray(val)
+      else if (key === 'style') { this.style = val ?? {}; this._style.syncFrom(this.style) }
+      else if (key !== 'tag') this[key] = val
+    }
+  }
+
+  updateStateStyle(): this['_style'] { this._bindStyle(); this._style.syncFrom(this.style); return this._style }
+
   applyStyle(ctx: CanvasRenderingContext2D): this['_style'] {
+    this._bindStyle()
     const { style, hoverStyle, selectStyle, state, _style } = this
-    _style.setOption(style)
-    // Hover and selection affect only this draw, never the measured design style.
+    _style.syncFrom(style)
     const override = state === 'hoverEnter' ? hoverStyle : state === 'select' ? selectStyle : undefined
     const paint = override && Object.keys(override).length ? Object.assign(Object.create(_style), override) : _style
     paint.apply(ctx)
     return paint
   }
 
-  /* 先变换(缩放+旋转)后位移 */
   transform(ctx: CanvasRenderingContext2D) {
-    const { position, rotate, scale } = this
-    // translate/rotate/scale执行顺序，从后往前执行
-    ctx.translate(position.x, position.y)
-    ctx.rotate(rotate)
-    ctx.scale(scale.x, scale.y)
+    ctx.translate(this._position.x, this._position.y)
+    ctx.rotate(this._rotate)
+    ctx.scale(this._scale.x, this._scale.y)
   }
 
-  /* 从父级中删除自身 */
-  remove() {
-    const { parent } = this
-    if (parent) parent.remove(this)
-  }
-
-
-  /* 获取场景 */
+  remove() { if (this.parent) this.parent.remove(this) }
   getScene(): Scene | null {
-    if (this.tag === 'Scene') {
-      return this as unknown as Scene
-    } else if (this.parent) {
-      return this.parent.getScene()
-    } else {
-      return null
-    }
+    return this.tag === 'Scene' ? (this as unknown as Scene) : (typeof this.parent?.getScene === 'function' ? this.parent.getScene() : null)
   }
-
-  /* 基于矩阵变换 */
-	transformByMatrix(ctx: CanvasRenderingContext2D, matrix: Matrix3) {
-		const { position, rotate, scale } = matrix.decompose()
-		ctx.translate(position.x, position.y)
-		ctx.rotate(rotate)
-		ctx.scale(scale.x, scale.y)
+  transformByMatrix(ctx: CanvasRenderingContext2D, matrix: Matrix3) {
+    const { position, rotate, scale } = matrix.decompose()
+    ctx.translate(position.x, position.y); ctx.rotate(rotate); ctx.scale(scale.x, scale.y)
     return this
-	}
+  }
+  decomposeModelMatrix(m: Matrix3) { m.decompose(this); return this }
 
-	/* 将矩阵分解到当期对象的position, rotate, scale中 */
-	decomposeModelMatrix(m: Matrix3) {
-		m.decompose(this)
-    return this
-	}
-
-  /* 绘图 */
   draw(ctx: CanvasRenderingContext2D) {
     if (!this.visible) return
     if (this.isEnableCamera && this.isHitBounds) {
       const scene = this.getScene()
       if (!scene) return
-      // 判断是否在视口剔除盒内（计入自身与子树描边半线宽、阴影偏移/模糊半径，0 堆内存分配）
       const cull = scene.cullBounds ?? scene.bounds
       const b = this.bounds
-      if (
-        b.max.x < cull.min.x ||
-        b.min.x > cull.max.x ||
-        b.max.y < cull.min.y ||
-        b.min.y > cull.max.y
-      ) {
+      if (b.max.x < cull.min.x || b.min.x > cull.max.x || b.max.y < cull.min.y || b.min.y > cull.max.y) {
         const absZoom = Math.abs(scene.camera.zoom)
-        const shadowWorldScale = absZoom > 0 && absZoom < 1 ? 1 / absZoom : 1
-        const pad = computeVisualOverflowPad(this, shadowWorldScale)
-        if (
-          b.max.x + pad < cull.min.x ||
-          b.min.x - pad > cull.max.x ||
-          b.max.y + pad < cull.min.y ||
-          b.min.y - pad > cull.max.y
-        ) {
-          return
-        }
+        const pad = computeVisualOverflowPad(this, absZoom > 0 && absZoom < 1 ? 1 / absZoom : 1)
+        if (b.max.x + pad < cull.min.x || b.min.x - pad > cull.max.x || b.max.y + pad < cull.min.y || b.min.y - pad > cull.max.y) return
       }
     }
-    ctx.save()
-    /*  矩阵变换 */
-    // this.transformByMatrix(ctx,this.worldMatrix)
-    this.transform(ctx)
-    /* 绘制图形 */
-    this.drawShape(ctx)
-    ctx.restore()
+    ctx.save(); this.transform(ctx); this.drawShape(ctx); ctx.restore()
   }
-  /* 绘制图像边界 */
+
   crtPath(ctx: CanvasRenderingContext2D, _matrix = this.pvmMatrix) {
-    // this.computeBoundsBox()
-    const {
-      bounds: {
-        min: { x: x0, y: y0 },
-        max: { x: x1, y: y1 },
-      },
-    } = this
+    const { min: { x: x0, y: y0 }, max: { x: x1, y: y1 } } = this.bounds
     crtPath(ctx, [x0, y0, x1, y0, x1, y1, x0, y1])
   }
-  /** 点位是否在包围盒 */
+
   isPointInBounds({ x, y }: Vector2) {
-    const {
-      bounds: {
-        min: { x: minX, y: minY },
-        max: { x: maxX, y: maxY },
-      },
-    } = this
+    const { min: { x: minX, y: minY }, max: { x: maxX, y: maxY } } = this.bounds
     return x >= minX && x <= maxX && y >= minY && y <= maxY
   }
 
-  /* 绘制图形-接口 */
   abstract drawShape(ctx: CanvasRenderingContext2D): void
 
-  /** 计算包围盒 */
-  public computeBoundsBox(_updateParentBoundsBox?: boolean) { }
-  /** 数据转换 */
+  getLocalContentBounds(out: Bounds = new Bounds()): Bounds { out.clear(); return out }
+
+  expandTransformedContentBounds(target: Bounds, matrix: Matrix3): void {
+    const local = this.getLocalContentBounds(_scratchLocalBounds)
+    if (local.min.x > local.max.x || local.min.y > local.max.y) return
+    const { minX: x0, minY: y0, maxX: x1, maxY: y1 } = local
+    target.expand(
+      new Vector2(x0, y0).applyMatrix3(matrix), new Vector2(x1, y0).applyMatrix3(matrix),
+      new Vector2(x0, y1).applyMatrix3(matrix), new Vector2(x1, y1).applyMatrix3(matrix)
+    )
+  }
+
+  protected _computeOwnBounds(): void {
+    this._bounds.clear()
+    const local = this.getLocalContentBounds(_scratchLocalBounds)
+    if (local.min.x > local.max.x || local.min.y > local.max.y) return
+    const e = this.anchorWorldMatrixRef.elements
+    const m0 = e[0], m1 = e[1], m3 = e[3], m4 = e[4], m6 = e[6], m7 = e[7]
+    const x0 = local.min.x, y0 = local.min.y, x1 = local.max.x, y1 = local.max.y
+    const px0 = m0 * x0 + m3 * y0 + m6, py0 = m1 * x0 + m4 * y0 + m7
+    const px1 = m0 * x1 + m3 * y0 + m6, py1 = m1 * x1 + m4 * y0 + m7
+    const px2 = m0 * x0 + m3 * y1 + m6, py2 = m1 * x0 + m4 * y1 + m7
+    const px3 = m0 * x1 + m3 * y1 + m6, py3 = m1 * x1 + m4 * y1 + m7
+    this._bounds.min.set(Math.min(px0, px1, px2, px3), Math.min(py0, py1, py2, py3))
+    this._bounds.max.set(Math.max(px0, px1, px2, px3), Math.max(py0, py1, py2, py3))
+  }
+
+  protected _refreshBoundsOnly(): void {
+    void this.anchorWorldMatrixRef
+    if ((this._dirtyFlags & DIRTY_BOUNDS) !== 0 || this._boundsWorldVersion !== this._worldVersion) {
+      this._computeOwnBounds()
+      this._boundsWorldVersion = this._worldVersion
+      this._dirtyFlags &= ~(DIRTY_BOUNDS | DIRTY_CHILD_BOUNDS)
+      this._notifySpatialDirty()
+    }
+  }
+
+  public computeBoundsBox(updateParentBoundsBox = true) {
+    this._refreshBoundsOnly()
+    const p = this.parent as IParentNode | undefined
+    if (updateParentBoundsBox && p && !p.updatingChildren && typeof p.computeBoundsBox === 'function') {
+      if (p.tag === 'Scene' || (p._dirtyFlags & (DIRTY_BOUNDS | DIRTY_CHILD_BOUNDS)) !== 0) p.computeBoundsBox()
+    }
+  }
+
   toJSON() {
-    const object: IObject = {};
-    object.position = this.position.toArray()
-    object.scale = this.scale.toArray()
-    object.rotate = this.rotate
-    object.tag = this.tag
-    object.name = this.name
-    object.index = this.index
-    object.uuid = this.uuid
-    // object.state = this.state
-    object.userData = cloneJsonObject(this.userData)
-    object.style = cloneJsonObject(this.style as Record<string, unknown>)
-    object.hoverStyle = cloneJsonObject(this.hoverStyle as Record<string, unknown>)
-    object.selectStyle = cloneJsonObject(this.selectStyle as Record<string, unknown>)
+    const object: IObject = {
+      position: this._position.toArray(), scale: this._scale.toArray(), rotate: this._rotate,
+      tag: this.tag, name: this.name, index: this.index, uuid: this.uuid,
+      userData: cloneJsonObject(this.userData),
+      style: cloneJsonObject(this.style as Record<string, unknown>),
+      hoverStyle: cloneJsonObject(this.hoverStyle as Record<string, unknown>),
+      selectStyle: cloneJsonObject(this.selectStyle as Record<string, unknown>)
+    }
     if (!this.visible) object.visible = this.visible
     if (this.locked) object.locked = this.locked
     if (!this.enableCamera) object.enableCamera = this.enableCamera
@@ -385,18 +337,9 @@ abstract class Object2D extends EventDispatcher {
   }
 
   destroy() {
-    // 移除所有事件监听器
     this.removeAllListeners()
-    // 从父级中移除
-    const parent = this.parent;
-    if (parent) {
-      parent.remove(this);
-    }
-
-    // 将对象置为 null，方便垃圾回收
-    this.parent = undefined;
-    // 其他属性也根据需要置为 null
+    if (this.parent) this.parent.remove(this)
+    this.parent = undefined
   }
 }
-
 export { Object2D }
