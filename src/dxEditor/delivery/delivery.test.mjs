@@ -180,7 +180,18 @@ test('WC-T1-1: 澄江 110kV 站与东港 2 页工程 BOM / 接线表确定性输
 
   const cjBomDetailed = extractDrawingBom(chengjiang, { scope: 'all', mode: 'detailed' })
   assert.equal(cjBomDetailed.rows.length, chengjiang.project.entities.length)
+  assert.equal(cjBomDetailed.totalQuantity, 29, '澄江站 29 个台账实体应严格统计为 29 台物理设备')
+  assert.equal(cjBomGrouped1.totalQuantity, 29, '澄江站归并汇总总台数必须严格等于 29 台物理设备')
   assert.ok(cjBomGrouped1.rows.length < cjBomDetailed.rows.length, '按类型归并汇总行数应少于逐台明细')
+
+  const cjTrGroupRow = cjBomGrouped1.rows.find(r => r.code === 'T1、T2')
+  assert.ok(cjTrGroupRow, '应存在 T1、T2 三绕组变压器归并行')
+  assert.equal(cjTrGroupRow.quantity, 2, 'T1/T2 两台主变绝不能因高压/中压/低压侧附属图元被虚增为 8 台')
+
+  const cjIncomingGroupRow = cjBomGrouped1.rows.find(r => r.code === 'QF101、QF102')
+  assert.ok(cjIncomingGroupRow, '应存在 QF101、QF102 进线归并行')
+  assert.equal(cjIncomingGroupRow.quantity, 2, 'QF101/QF102 两回进线绝不能被电源箭头虚增为 4 台')
+
   const cjBusRow = cjBomDetailed.rows.find(r => r.code === 'B110-1')
   assert.ok(cjBusRow)
   assert.equal(cjBusRow.quantity, 1, '已绑台账母线不应被附属标题/读数文字虚增数量')
@@ -216,6 +227,7 @@ test('WC-T1-1: 澄江 110kV 站与东港 2 页工程 BOM / 接线表确定性输
 
   const tr1All = dgAllDetailed.rows.find(r => r.code === 'T01')
   assert.ok(tr1All)
+  assert.equal(tr1All.quantity, 1, '东港跨 2 页展示的同一台 T01 主变必须严格计为 1 台物理设备')
   assert.equal(tr1All.pages, '主接线总图、1号主变与馈线细节')
   assert.equal(tr1All.pointCount, 3, '1 号主变应聚合电压、油温、负载率 3 个去重测点')
   assert.equal(tr1All.ledgerStatus, '已关联台账')
@@ -943,4 +955,215 @@ test('WC-T1-6: 标题栏偏好 localStorage 持久化、30 条工程 LRU 淘汰�
       }),
     /不支持的字段/
   )
+})
+
+test('WC-T1-7 (R1 红队复审回归): 跨 2 页同名母线实体计 1 台、4 线 Junction 含悬空支路告警展开、设备同端口自环 vs 同母线跨段短接备注区分', () => {
+  // 1. 同一母线实体跨 2 页绘制：quantity === 1 且 pages 同时包含两页名
+  const crossPageBusProject = emptyProject('跨页母线实体测试')
+  crossPageBusProject.entities.push({
+    id: 'bus-ent-shared',
+    code: 'B10-I',
+    name: '10kV Ⅰ段主母线',
+    kind: '母线',
+    voltage: '10 kV',
+    location: '10kV 配电室'
+  })
+  const makeBusLine = uuid => ({
+    tag: 'Line',
+    uuid,
+    name: '10kV Ⅰ段母线',
+    position: [40, 120],
+    points: [
+      [0, 0],
+      [300, 0]
+    ],
+    style: { strokeStyle: '#1B68D7', lineWidth: 6 },
+    userData: { role: 'busbar', entityId: 'bus-ent-shared' }
+  })
+  const crossBusDoc = {
+    schemaVersion: 2,
+    project: crossPageBusProject,
+    children: [makeBusLine('p1-bus-shared')],
+    pages: [
+      { id: 'page-a', name: '总览页', children: [makeBusLine('p1-bus-shared')] },
+      { id: 'page-b', name: '馈线细部页', children: [makeBusLine('p2-bus-shared')] }
+    ],
+    activePageId: 'page-a'
+  }
+  const crossBusBomDetailed = extractDrawingBom(crossBusDoc, { scope: 'all', mode: 'detailed' })
+  assert.equal(crossBusBomDetailed.rows.length, 1)
+  assert.equal(crossBusBomDetailed.rows[0].quantity, 1, '同一母线实体跨 2 页应计为 1 段/台')
+  assert.equal(crossBusBomDetailed.rows[0].pages, '总览页、馈线细部页')
+  assert.equal(crossBusBomDetailed.totalQuantity, 1)
+
+  // 2. Minor-1：4 线 Junction（A/B/C 三台设备 + 第 4 根悬空线）必须计入 openEndedCount 并输出悬空徽标行与含悬空端备注
+  const breakerDef = getBuiltinSymbolById('断路器2')
+  const makeDev = (uuid, name, x) => {
+    const raw = JSON.parse(JSON.stringify(instantiateCustomSymbol(breakerDef, [x, 40])))
+    raw.uuid = uuid
+    raw.name = name
+    return raw
+  }
+  const devA = makeDev('dev-a', '设备A', 60)
+  const devB = makeDev('dev-b', '设备B', 180)
+  const devC = makeDev('dev-c', '设备C', 300)
+  const devSelf = makeDev('dev-q5', '开关Q5', 440)
+  const busSelf = {
+    tag: 'Line',
+    uuid: 'bus-self-1',
+    name: '旁路母线',
+    position: [540, 60],
+    points: [
+      [0, 0],
+      [120, 0],
+      [120, 80]
+    ],
+    style: { strokeStyle: '#1B68D7', lineWidth: 6 },
+    userData: { role: 'busbar' }
+  }
+  const junc4 = {
+    tag: 'Img',
+    uuid: 'junc-4way',
+    name: '连接点',
+    position: [180, 180],
+    offset: [0, 0],
+    size: [12, 12],
+    src: JUNCTION_SRC,
+    userData: { junction: true, portSize: [12, 12], ellipseData: [{ x: 6, y: 6 }] }
+  }
+
+  const wireTestDoc = {
+    schemaVersion: 2,
+    project: emptyProject('T接悬空与自环测试'),
+    children: [
+      devA,
+      devB,
+      devC,
+      devSelf,
+      busSelf,
+      junc4,
+      {
+        tag: 'Line',
+        uuid: 'w-ja',
+        points: [
+          [70, 105],
+          [186, 186]
+        ],
+        style: { strokeStyle: '#1E293B', lineWidth: 2 },
+        userData: {
+          role: 'wire',
+          connections: {
+            start: { targetId: 'dev-a', portIndex: 0 },
+            end: { targetId: 'junc-4way', portIndex: 0 }
+          }
+        }
+      },
+      {
+        tag: 'Line',
+        uuid: 'w-jb',
+        points: [
+          [190, 105],
+          [186, 186]
+        ],
+        style: { strokeStyle: '#1E293B', lineWidth: 2 },
+        userData: {
+          role: 'wire',
+          connections: {
+            start: { targetId: 'dev-b', portIndex: 0 },
+            end: { targetId: 'junc-4way', portIndex: 0 }
+          }
+        }
+      },
+      {
+        tag: 'Line',
+        uuid: 'w-jc',
+        points: [
+          [310, 105],
+          [186, 186]
+        ],
+        style: { strokeStyle: '#1E293B', lineWidth: 2 },
+        userData: {
+          role: 'wire',
+          connections: {
+            start: { targetId: 'dev-c', portIndex: 0 },
+            end: { targetId: 'junc-4way', portIndex: 0 }
+          }
+        }
+      },
+      // 第 4 根从连接点引出但另一端悬空
+      {
+        tag: 'Line',
+        uuid: 'w-jdangling',
+        name: '预留分支线',
+        points: [
+          [186, 186],
+          [186, 260]
+        ],
+        style: { strokeStyle: '#C64626', lineWidth: 2 },
+        userData: {
+          role: 'wire',
+          connections: {
+            start: { targetId: 'junc-4way', portIndex: 0 }
+          }
+        }
+      },
+      // Minor-2(a)：设备同一端口首尾自连（开关Q5 P1 <-> 开关Q5 P1）
+      {
+        tag: 'Line',
+        uuid: 'w-dev-self-loop',
+        points: [
+          [450, 105],
+          [490, 105],
+          [490, 130],
+          [450, 105]
+        ],
+        style: { strokeStyle: '#1E293B', lineWidth: 2 },
+        userData: {
+          role: 'wire',
+          connections: {
+            start: { targetId: 'dev-q5', portIndex: 0 },
+            end: { targetId: 'dev-q5', portIndex: 0 }
+          }
+        }
+      },
+      // Minor-2(b)：母线跨段短接（旁路母线 第0段 <-> 旁路母线 第1段）
+      {
+        tag: 'Line',
+        uuid: 'w-bus-self-jumper',
+        points: [
+          [580, 60],
+          [660, 100]
+        ],
+        style: { strokeStyle: '#1B68D7', lineWidth: 2 },
+        userData: {
+          role: 'wire',
+          connections: {
+            start: { targetId: 'bus-self-1', segmentIndex: 0, ratio: 0.3 },
+            end: { targetId: 'bus-self-1', segmentIndex: 1, ratio: 0.5 }
+          }
+        }
+      }
+    ]
+  }
+
+  const wl = extractDrawingWirelist(wireTestDoc)
+  assert.equal(wl.netCount, 3, '4 线 T 接簇 + Q5 自环 + 母线跨段短接应为 3 个独立网络')
+  assert.equal(wl.openEndedCount, 1, '4 线 T 接簇中的第 4 根悬空支路必须计入 openEndedCount')
+
+  const teeDanglingOpenRow = wl.rows.find(r => r.openEnded)
+  assert.ok(teeDanglingOpenRow, '必须生成供 UI 渲染未连接（悬空）徽标的悬空记录')
+  assert.equal(teeDanglingOpenRow.toDevice, OPEN_ENDED_TERMINAL_LABEL)
+  assert.match(teeDanglingOpenRow.remark, /含 1 个悬空端/)
+
+  const teeBranchRows = wl.rows.filter(r => r.netId === teeDanglingOpenRow.netId)
+  assert.equal(teeBranchRows.length, 3, '同一 T 接网络应包含 2 条已接分支 + 1 条悬空支路')
+  assert.ok(teeBranchRows.every(r => r.remark.includes('含 1 个悬空端')))
+
+  const devLoopRow = wl.rows.find(r => r.fromDevice === '开关Q5' && r.toDevice === '开关Q5')
+  assert.ok(devLoopRow)
+  assert.equal(devLoopRow.remark, '同端口自环（请检查接线）')
+
+  const busLoopRow = wl.rows.find(r => r.fromDevice === '旁路母线' && r.toDevice === '旁路母线')
+  assert.ok(busLoopRow)
+  assert.equal(busLoopRow.remark, '同母线跨段短接')
 })

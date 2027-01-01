@@ -238,10 +238,13 @@ export async function printDrawingSheetsInIframe(
     if (disposed || !iframe.isConnected || !iframe.contentWindow) return
 
     win.addEventListener('afterprint', cleanup, { once: true })
-    fallbackTimer = window.setTimeout(cleanup, cleanupTimeoutMs)
 
     win.focus()
     win.print()
+
+    if (!disposed) {
+      fallbackTimer = window.setTimeout(cleanup, cleanupTimeoutMs)
+    }
   } catch (error) {
     cleanup()
     throw error

@@ -447,8 +447,8 @@ export function extractDrawingBom(
   )
 
   for (const acc of sortedBoundAccs) {
-    const quantity =
-      acc.primaryCount > 0 ? acc.primaryCount : acc.shapeCount > 0 ? acc.shapeCount : 1
+    // 1 个有效 entityId 严格代表 1 台物理设备（无论画了几个图元实例或跨了多少页面）
+    const quantity = 1
     const ent = acc.entity
     const symbolType = nonBlankText(ent.kind) || acc.fallbackSymbolType || '设备'
     const name = nonBlankText(ent.name) || acc.fallbackName || `${symbolType.trim()}（未命名）`

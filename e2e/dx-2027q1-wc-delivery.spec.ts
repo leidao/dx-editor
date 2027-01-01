@@ -158,6 +158,13 @@ test('WC-E2E-1 (AC1 + AC6): 首屏零提前加载 DeliveryModal 分包、1280×8
   await modal.getByTestId('delivery-tab-bom').click()
   await expect(modal.getByTestId('bom-skipped-hint')).toContainText('已跳过 3 个纯标注/装饰图形')
   await expect(modal.getByTestId('delivery-bom-table-wrap')).toBeVisible()
+  await expect(modal.getByTestId('delivery-modal-footer')).toContainText('合计 29 台/段元件')
+  await expect(
+    modal.locator('.dx-delivery-table tbody tr').filter({ hasText: 'T1、T2' })
+  ).toContainText('2')
+  await expect(
+    modal.locator('.dx-delivery-table tbody tr').filter({ hasText: 'QF101、QF102' })
+  ).toContainText('2')
 
   // 验证暗色主题下 Antd Select 下拉面板为深色底且零原生 select
   const modeCombo = modal
@@ -314,6 +321,8 @@ test('WC-E2E-2 (AC2 + AC3 + AC5): 空画布禁导出保护、东港多页 BOM �
   expect(bomCsvText.charCodeAt(0)).toBe(0xfeff)
   expect(bomCsvText).toContain("'=1+1")
   expect(bomCsvText).toContain("'  @SUM(A1)")
+  // 东港跨 2 页的 T01 主变按 entityId 严格计为 1 台物理设备
+  expect(bomCsvText).toContain('主接线总图、1号主变与馈线细节,T01,变压器,1 号主变,110 / 10 kV,1,3,已关联台账')
   // 合法纯负数 -15.6 原样保留不加单引号
   expect(bomCsvText).toContain(',-15.6,')
   expect(bomCsvText).not.toContain("'-15.6")

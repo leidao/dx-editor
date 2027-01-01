@@ -150,6 +150,21 @@ export function resolveDevicePortName(
   return `P${portIndex + 1}`
 }
 
+function getCustomWireName(wire: Line): string {
+  if (typeof wire.name !== 'string') return ''
+  const trimmed = wire.name.trim()
+  if (
+    !trimmed ||
+    trimmed === '导线' ||
+    trimmed === '线段' ||
+    trimmed === 'Line' ||
+    trimmed.startsWith('导线 · ')
+  ) {
+    return ''
+  }
+  return wire.name
+}
+
 function formatNetCode(seq: number): string {
   return `NET-${String(seq).padStart(2, '0')}`
 }
@@ -253,6 +268,9 @@ export function extractDrawingWirelist(
       // 核心拓扑红线：仅 wire 与显式 Junction 进入 DisjointSet！
       const dsu = new DisjointSet(wires.length + junctions.length)
       const wireTerminalLeaves: TerminalLeaf[][] = Array.from({ length: wires.length }, () => [])
+      const wireDanglingEnds = new Array<number>(wires.length).fill(0)
+      const wireDanglingNames: string[][] = Array.from({ length: wires.length }, () => [])
+      const junctionDegree = new Array<number>(junctions.length).fill(0)
 
       for (let wIdx = 0; wIdx < wires.length; wIdx++) {
         const wire = wires[wIdx]
@@ -263,14 +281,23 @@ export function extractDrawingWirelist(
 
         for (const side of ['start', 'end'] as const) {
           const link = conns[side]
-          if (!link) continue
+          if (!link) {
+            wireDanglingEnds[wIdx] += 1
+            continue
+          }
           const target = targetsByUuid.get(link.targetId)
-          if (!target) continue
+          if (!target) {
+            wireDanglingEnds[wIdx] += 1
+            continue
+          }
 
           if (target instanceof Img && target.userData?.junction === true) {
             const jIdx = junctionIdxByUuid.get(target.uuid)
             if (jIdx !== undefined) {
               dsu.union(wIdx, wires.length + jIdx)
+              junctionDegree[jIdx] += 1
+            } else {
+              wireDanglingEnds[wIdx] += 1
             }
             continue
           }
@@ -314,6 +341,16 @@ export function extractDrawingWirelist(
               sortKey: `${busName}:母线排`,
               voltage
             })
+            continue
+          }
+
+          wireDanglingEnds[wIdx] += 1
+        }
+
+        const customDanglingName = wireDanglingEnds[wIdx] > 0 ? getCustomWireName(wire) : ''
+        if (customDanglingName) {
+          for (let k = 0; k < wireDanglingEnds[wIdx]; k++) {
+            wireDanglingNames[wIdx].push(customDanglingName)
           }
         }
       }
@@ -323,6 +360,8 @@ export function extractDrawingWirelist(
         terminalsByKey: Map<string, TerminalLeaf>
         rawEndpointCount: number
         hasJunction: boolean
+        danglingEnds: number
+        danglingWireNames: string[]
       }
 
       const connectedJunctionRoots = new Set<number>()
@@ -339,15 +378,30 @@ export function extractDrawingWirelist(
             wires: [],
             terminalsByKey: new Map(),
             rawEndpointCount: 0,
-            hasJunction: connectedJunctionRoots.has(root)
+            hasJunction: connectedJunctionRoots.has(root),
+            danglingEnds: 0,
+            danglingWireNames: []
           }
           netGroups.set(root, grp)
         }
         grp.wires.push(wires[wIdx])
+        grp.danglingEnds += wireDanglingEnds[wIdx]
+        grp.danglingWireNames.push(...wireDanglingNames[wIdx])
         for (const leaf of wireTerminalLeaves[wIdx]) {
           grp.rawEndpointCount += 1
           if (!grp.terminalsByKey.has(leaf.uniqueKey)) {
             grp.terminalsByKey.set(leaf.uniqueKey, leaf)
+          }
+        }
+      }
+
+      // 仅接入 1 根导线端点的孤立尽头 Junction 同样属于未延续悬空支路
+      for (let jIdx = 0; jIdx < junctions.length; jIdx++) {
+        if (junctionDegree[jIdx] === 1) {
+          const root = dsu.find(wires.length + jIdx)
+          const grp = netGroups.get(root)
+          if (grp) {
+            grp.danglingEnds += 1
           }
         }
       }
@@ -368,36 +422,58 @@ export function extractDrawingWirelist(
         const cableType = inferCableType(terms, hasBus)
         const minWireUuid = grp.wires[0]?.uuid ?? ''
         const singleWireCustomName =
-          grp.wires.length === 1 &&
-          typeof grp.wires[0].name === 'string' &&
-          grp.wires[0].name.trim() &&
-          grp.wires[0].name.trim() !== '导线' &&
-          !grp.wires[0].name.trim().startsWith('导线 · ')
-            ? grp.wires[0].name
-            : ''
+          grp.wires.length === 1 ? getCustomWireName(grp.wires[0]) : ''
 
         if (terms.length === 2) {
           const [first, second] = terms
+          const rowsForNet: Omit<WirelistRow, 'netId'>[] = [
+            {
+              pageName: page.name,
+              connectionType: grp.danglingEnds > 0 ? 'T接分支' : '直连',
+              fromDevice: first.deviceName,
+              fromPort: first.portName,
+              toDevice: second.deviceName,
+              toPort: second.portName,
+              cableType,
+              remark:
+                grp.danglingEnds > 0
+                  ? `T 接共 2 端（含 ${grp.danglingEnds} 个悬空端）`
+                  : singleWireCustomName,
+              openEnded: false
+            }
+          ]
+          if (grp.danglingEnds > 0) {
+            const hub = terms.find(t => t.kind === 'busbar') ?? first
+            openEndedCount += grp.danglingEnds
+            for (let d = 0; d < grp.danglingEnds; d++) {
+              const wName = grp.danglingWireNames[d]
+              rowsForNet.push({
+                pageName: page.name,
+                connectionType: '悬空',
+                fromDevice: hub.deviceName,
+                fromPort: hub.portName,
+                toDevice: OPEN_ENDED_TERMINAL_LABEL,
+                toPort: '-',
+                cableType,
+                remark: wName
+                  ? `${wName}（含 ${grp.danglingEnds} 个悬空端）`
+                  : `T 接支路未连接（含 ${grp.danglingEnds} 个悬空端）`,
+                openEnded: true
+              })
+            }
+          }
           stagedNets.push({
             sortSignature: `0\0${first.sortKey}\0${second.sortKey}\0${minWireUuid}`,
-            rows: [
-              {
-                pageName: page.name,
-                connectionType: '直连',
-                fromDevice: first.deviceName,
-                fromPort: first.portName,
-                toDevice: second.deviceName,
-                toPort: second.portName,
-                cableType,
-                remark: singleWireCustomName,
-                openEnded: false
-              }
-            ]
+            rows: rowsForNet
           })
         } else if (terms.length >= 3) {
           const busTerms = terms.filter(t => t.kind === 'busbar')
           const hub = busTerms.length > 0 ? busTerms[0] : terms[0]
           const branches = terms.filter(t => t.uniqueKey !== hub.uniqueKey)
+          const teeRemark =
+            grp.danglingEnds > 0
+              ? `T 接共 ${terms.length} 端（含 ${grp.danglingEnds} 个悬空端）`
+              : `T 接共 ${terms.length} 端`
           const branchRows: Omit<WirelistRow, 'netId'>[] = branches.map(br => ({
             pageName: page.name,
             connectionType: 'T接分支',
@@ -406,21 +482,42 @@ export function extractDrawingWirelist(
             toDevice: br.deviceName,
             toPort: br.portName,
             cableType,
-            remark: `T 接共 ${terms.length} 端`,
+            remark: teeRemark,
             openEnded: false
           }))
+          if (grp.danglingEnds > 0) {
+            openEndedCount += grp.danglingEnds
+            for (let d = 0; d < grp.danglingEnds; d++) {
+              const wName = grp.danglingWireNames[d]
+              branchRows.push({
+                pageName: page.name,
+                connectionType: '悬空',
+                fromDevice: hub.deviceName,
+                fromPort: hub.portName,
+                toDevice: OPEN_ENDED_TERMINAL_LABEL,
+                toPort: '-',
+                cableType,
+                remark: wName
+                  ? `${wName}（含 ${grp.danglingEnds} 个悬空端）`
+                  : `T 接支路未连接（含 ${grp.danglingEnds} 个悬空端）`,
+                openEnded: true
+              })
+            }
+          }
           stagedNets.push({
             sortSignature: `1\0${hub.sortKey}\0${branches[0]?.sortKey ?? ''}\0${minWireUuid}`,
             rows: branchRows
           })
         } else if (terms.length === 1) {
           const only = terms[0]
-          // 特例防护：单根导线两端同时挂在同一母线排的同一对象上（rawEndpointCount >= 2 且无悬空端）
-          const allWiresFullyConnected =
-            grp.wires.length === 1 &&
-            grp.rawEndpointCount === 2 &&
-            !grp.hasJunction
-          if (allWiresFullyConnected) {
+          // 单终端但零悬空端（rawEndpointCount >= 2）：母线跨段短接或设备同端口自环
+          const isClosedSelfLoop = grp.danglingEnds === 0 && grp.rawEndpointCount >= 2
+          if (isClosedSelfLoop) {
+            const defaultLoopRemark =
+              only.kind === 'busbar' ? '同母线跨段短接' : '同端口自环（请检查接线）'
+            const loopRemark = singleWireCustomName
+              ? `${singleWireCustomName}（${defaultLoopRemark}）`
+              : defaultLoopRemark
             stagedNets.push({
               sortSignature: `0\0${only.sortKey}\0${only.sortKey}\0${minWireUuid}`,
               rows: [
@@ -432,30 +529,36 @@ export function extractDrawingWirelist(
                   toDevice: only.deviceName,
                   toPort: only.portName,
                   cableType,
-                  remark: singleWireCustomName || '同母线跨段短接',
+                  remark: loopRemark,
                   openEnded: false
                 }
               ]
             })
           } else {
-            openEndedCount += 1
+            const count = Math.max(1, grp.danglingEnds)
+            openEndedCount += count
+            const openRows: Omit<WirelistRow, 'netId'>[] = []
+            for (let d = 0; d < count; d++) {
+              const wName = grp.danglingWireNames[d] || (count === 1 ? singleWireCustomName : '')
+              openRows.push({
+                pageName: page.name,
+                connectionType: '悬空',
+                fromDevice: only.deviceName,
+                fromPort: only.portName,
+                toDevice: OPEN_ENDED_TERMINAL_LABEL,
+                toPort: '-',
+                cableType,
+                remark: wName
+                  ? `${wName}（未连接悬空端）`
+                  : count > 1
+                    ? `存在未连接悬空端（含 ${count} 个悬空端）`
+                    : '存在未连接悬空端',
+                openEnded: true
+              })
+            }
             stagedNets.push({
               sortSignature: `2\0${only.sortKey}\0${OPEN_ENDED_TERMINAL_LABEL}\0${minWireUuid}`,
-              rows: [
-                {
-                  pageName: page.name,
-                  connectionType: '悬空',
-                  fromDevice: only.deviceName,
-                  fromPort: only.portName,
-                  toDevice: OPEN_ENDED_TERMINAL_LABEL,
-                  toPort: '-',
-                  cableType,
-                  remark: singleWireCustomName
-                    ? `${singleWireCustomName}（未连接悬空端）`
-                    : '存在未连接悬空端',
-                  openEnded: true
-                }
-              ]
+              rows: openRows
             })
           }
         } else {
