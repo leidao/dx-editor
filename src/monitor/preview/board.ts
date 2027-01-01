@@ -836,7 +836,8 @@ export class MonitorBoard extends Scene {
         if (!(line instanceof Line)) continue
         line.style = { ...line.style, strokeStyle: stroke }
         line._style.setOption(line.style)
-        const effs = this.effectsByEntity.get(line.userData?.entityId)
+        const eid = line.userData?.entityId
+        const effs = eid ? this.effectsByEntity.get(eid) : undefined
         if (effs) {
           for (const eff of effs) eff.setBaseStroke(stroke)
         }

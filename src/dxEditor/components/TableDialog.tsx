@@ -1,7 +1,7 @@
 import { UndoOutlined, RedoOutlined } from '@ant-design/icons'
 import { App, Button, Checkbox, Modal } from 'antd'
 import type { Rect } from '@/dxCanvas'
-import { TABLE_LIMITS, type DrawingTable } from '@/dxCanvas/objects/drawingTable'
+import { emptyTable, TABLE_LIMITS, type DrawingTable } from '@/dxCanvas/objects/drawingTable'
 import type { EditorView } from '@/dxEditor'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'
 import { EditorEvent } from '../event'
@@ -16,7 +16,7 @@ type Props = { editor: EditorView, request: TableRequest, onClose: () => void }
 
 export default function TableDialog({ editor, request, onClose }: Props) {
   const { target } = request
-  const initial: DrawingTable = target.userData.table
+  const initial: DrawingTable = target.userData.table ?? emptyTable()
   const draft = useTableDraft(initial, request.row, request.col)
   const { table,anchor:current,error,setError,focus,update } = draft
   const { cells } = table
@@ -65,7 +65,6 @@ export default function TableDialog({ editor, request, onClose }: Props) {
       if (rows !== initial.cells.length) target.height = Math.max(1, height)
       if (cols !== initial.cells[0].length) target.width = Math.max(1, width)
       target.userData.table = table
-      target.computeBoundsBox()
       editor.dispatchEvent(EditorEvent.UPDATE, new EditorEvent('update', { target, historyLabel:'编辑表格' }))
       editor.render()
     }

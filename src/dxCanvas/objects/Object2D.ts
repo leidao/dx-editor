@@ -6,18 +6,20 @@ import { generateUUID } from '../math/MathUtils'
 import { Matrix3 } from '../math/Matrix3'
 import { Vector2 } from '../math/Vector2'
 import { BasicStyle, type BasicStyleType } from '../style'
-import { computeVisualOverflowPad, crtPath } from './ObjectUtils'
-import { cloneJsonObject, DIRTY_ALL, DIRTY_BOUNDS, DIRTY_CHILD_BOUNDS, DIRTY_LOCAL_MATRIX, DIRTY_WORLD_MATRIX, isUnsafeOptionKey, type IObject, type IParentNode, type Object2DType } from './types'
+import { computeVisualOverflowPad, crtPath, registerEditToolName, resolveEditToolName } from './ObjectUtils'
+import {
+  cloneJsonObject, DIRTY_ALL, DIRTY_BOUNDS, DIRTY_CHILD_BOUNDS, DIRTY_LOCAL_MATRIX, DIRTY_WORLD_MATRIX,
+  isUnsafeOptionKey, type IObject, type IParentNode, type NodeUserData, type Object2DType
+} from './types'
 import type { Scene } from '../core/Scene'
 import type { Group } from './Group'
 
-export { cloneJsonObject, type IObject, type Object2DType }
+export { cloneJsonObject, type IObject, type NodeUserData, type Object2DType }
 
 let _matrixEpoch = 1
 const _scratchLocalBounds = new Bounds()
 
-abstract class Object2D extends EventDispatcher {
-  [key: string]: any
+abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData> extends EventDispatcher {
   private _position = new Vector2()
   private _rotate = 0
   private _scale = new Vector2(1, 1)
@@ -44,7 +46,7 @@ abstract class Object2D extends EventDispatcher {
   enableCamera = true
   enableBoundsBoxOptimize = true
   uuid = generateUUID()
-  userData: { [key: string]: any } = {}
+  userData: TUserData = {} as TUserData
   state = 'none'
   style: BasicStyleType = {}
   hoverStyle: BasicStyleType = {}
@@ -63,10 +65,10 @@ abstract class Object2D extends EventDispatcher {
   }
   protected onStyleGeometryChanged(): void { this.markBoundsDirty() }
   public get tag() { return 'Object2D' }
-  public get editOuter() { return 'EditTool' }
-  public get editInner() { return 'EditTool' }
-  static setEditOuter(_toolName: string): void {}
-  static setEditInner(_toolName: string): void {}
+  public get editOuter(): string { return resolveEditToolName('outer', this, EventDispatcher.prototype) }
+  public get editInner(): string { return resolveEditToolName('inner', this, EventDispatcher.prototype) }
+  static setEditOuter(toolName: string): void { registerEditToolName('outer', this, toolName) }
+  static setEditInner(toolName: string): void { registerEditToolName('inner', this, toolName) }
 
   get position(): Vector2 { return this._position }
   set position(v: Vector2) {
@@ -193,13 +195,14 @@ abstract class Object2D extends EventDispatcher {
   get isEnableCamera(): boolean { return Boolean(this.enableCamera && this.parent?.isEnableCamera) }
   get isHitBounds(): boolean { return Boolean(this.hitBounds && this.enableBoundsBoxOptimize && this.parent?.isHitBounds && this.enableCamera) }
 
-  setOption(attr: Object2DType) {
+  setOption(attr: Object2DType<TUserData>) {
     this._bindStyle()
+    const target = this as unknown as Record<string, unknown>
     for (const [key, val] of Object.entries(attr)) {
       if (isUnsafeOptionKey(key)) continue
       if (key === 'position' || key === 'scale') this[key].fromArray(val)
       else if (key === 'style') { this.style = val ?? {}; this._style.syncFrom(this.style) }
-      else this[key] = val
+      else target[key] = val
     }
   }
 
@@ -257,6 +260,8 @@ abstract class Object2D extends EventDispatcher {
   isPointInBounds({ x, y }: Vector2) {
     const { min: { x: minX, y: minY }, max: { x: maxX, y: maxY } } = this.bounds; return x >= minX && x <= maxX && y >= minY && y <= maxY
   }
+  isPointInGraph(point: Vector2): Object2D<TUserData> | boolean { return this.isPointInBounds(point) ? this : false }
+  clone(): Object2D<TUserData> { throw new Error(`${this.tag}.clone() not implemented`) }
   drawShape(ctx: CanvasRenderingContext2D): void {
     if (!this.getScene() && runDetachedNodePainter(this, ctx, () => this.drawGeometry(ctx))) return
     this.drawGeometry(ctx)

@@ -1,4 +1,4 @@
-import { Img } from '@/dxCanvas'
+import { Img, setSymbolPorts } from '@/dxCanvas'
 import { checkImage } from '@/monitor/document'
 import { loadSVG, toURL } from './utils'
 
@@ -222,7 +222,7 @@ export async function createSymbol(src: string, name?: string): Promise<Img> {
   const hoverSrc = toURL(hoverFile, 'svg')
   checkImage(defaultSrc)
   if (hoverSrc !== defaultSrc) checkImage(hoverSrc)
-  return new Img({
+  const img = new Img({
     name: name?.trim() || '图片',
     src: defaultSrc,
     size: [width, height],
@@ -236,8 +236,8 @@ export async function createSymbol(src: string, name?: string): Promise<Img> {
       src: hoverSrc,
     },
     userData: {
-      ellipseData,
       portSize,
     },
   })
+  return setSymbolPorts(img, ellipseData)
 }

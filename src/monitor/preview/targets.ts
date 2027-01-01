@@ -123,7 +123,7 @@ export class PreviewTargets {
 
   selection(node: Object2D) { return this.selections.get(node) }
 
-  hasReadout(pointId: string, entityId: string, inView: (bounds: Bounds) => boolean) {
+  hasReadout(pointId: string, entityId: string | undefined, inView: (bounds: Bounds) => boolean) {
     return this.refs.pointObjects.get(pointId)?.some(({ ref, effects }) => {
       if (ref.tag !== 'Text' || ref.entityId !== entityId || !effects.includes('value')) return false
       const node = this.nodes.get(ref.uuid)

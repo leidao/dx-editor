@@ -30,6 +30,7 @@ export class Guideline extends Object2D {
 
   /* 属性设置 */
   setOption(attr: GuidelineType) {
+    const target = this as unknown as Record<string, unknown>
     for (const [key, val] of Object.entries(attr)) {
       switch (key) {
         case 'position':
@@ -40,7 +41,7 @@ export class Guideline extends Object2D {
         case 'tag':
           break
         default:
-          this[key] = val
+          target[key] = val
       }
     }
   }

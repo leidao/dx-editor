@@ -137,14 +137,15 @@ export default class ToolDrawWire extends ToolBase {
   undoPoint() {
     const from = this.cuts.pop()
     if (!this.wire || from === undefined) return this.editor.finishTool()
-    this.undone.push(this.wire.userData._points.splice(from))
+    const pts = this.wire.userData._points ?? []
+    this.undone.push(pts.splice(from))
     this.showCommitted(this.wire)
   }
 
   redoPoint() {
     const next = this.undone.pop()
     if (!this.wire || !next) return
-    const points = this.wire.userData._points
+    const points = (this.wire.userData._points ??= [])
     this.cuts.push(points.length)
     points.push(...next)
     this.showCommitted(this.wire)
@@ -152,7 +153,7 @@ export default class ToolDrawWire extends ToolBase {
 
   private showCommitted(wire: Line) {
     const { x, y } = wire.position
-    const points: { x: number, y: number }[] = wire.userData._points
+    const points = wire.userData._points ?? []
     wire.userData._movePoints = points.slice()
     wire.setPoints(points.map(point => [point.x - x, point.y - y]))
     this.activePort = null
@@ -207,16 +208,17 @@ export default class ToolDrawWire extends ToolBase {
       this.editor.sky.render()
       this.pointsChanged()
     } else {
-      const committed = this.wire.userData._movePoints.slice()
-      if (committed.length > this.wire.userData._points.length) {
-        this.cuts.push(this.wire.userData._points.length)
+      const committed = (this.wire.userData._movePoints ?? []).slice()
+      const curPts = (this.wire.userData._points ??= [])
+      if (committed.length > curPts.length) {
+        this.cuts.push(curPts.length)
         this.undone = []
         this.wire.userData._points = committed
         this.pointsChanged()
       }
       this.resetCalculation = true
-      if (this.activePort && this.wire.userData._points.length >= 2) {
-        this.wire.userData.connections.end = this.activePort.connection
+      if (this.activePort && (this.wire.userData._points?.length ?? 0) >= 2) {
+        ;(this.wire.userData.connections ??= {}).end = this.activePort.connection
         this.commitDraft(this.wire)
       }
     }
@@ -230,9 +232,11 @@ export default class ToolDrawWire extends ToolBase {
     const y = this.activePort?.position.y ?? getClosestTimesVal(worldPoint.y, globalConfig.moveSize)
 
     if (this.wire) {
-      const lastPoint = this.wire.userData._points[this.wire.userData._points.length - 1]
+      const basePoints = this.wire.userData._points ?? []
+      const lastPoint = basePoints[basePoints.length - 1]
+      if (!lastPoint) return
       let guidedPoints: { x: number; y: number }[] | null = null
-      if (this.wire.userData._points.length === 1) {
+      if (basePoints.length === 1) {
         const startConn = this.wire.userData.connections?.start
         if (isPortConnection(startConn)) {
           const startTarget = this.editor.tree.getObjectById?.(startConn.targetId)
@@ -276,14 +280,16 @@ export default class ToolDrawWire extends ToolBase {
         } else if (this.angle >= 225 && this.angle < 315) {
           moveY = y
         }
-        const nextPoints = this.wire.userData._points.slice()
+        const nextPoints = basePoints.slice()
         appendUniquePoint(nextPoints, { x: moveX, y: moveY })
         appendUniquePoint(nextPoints, { x, y })
         this.wire.userData._movePoints = nextPoints
       }
       // 根据_points点位减去x/y坐标得到points
       const { x: px, y: py } = this.wire.position
-      const points = this.wire.userData._movePoints.map((point: { x: number, y: number }) => ([point.x - px, point.y - py]))
+      const points: [number, number][] = (this.wire.userData._movePoints ?? []).map(
+        (point: { x: number; y: number }) => [point.x - px, point.y - py]
+      )
       this.wire.setPoints(points)
       // 预览移动阶段仅刷新 sky 交互层，静态 tree 与 ground 保持 0 次重绘、0 次全图拓扑计算
       this.editor.sky.render()

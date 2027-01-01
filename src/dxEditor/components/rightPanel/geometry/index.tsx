@@ -1,6 +1,6 @@
 import { Checkbox, Collapse } from 'antd'
 import { useContext, useState } from 'react'
-import { degToRad, Ellipse, Img, radToDeg, Rect } from '@/dxCanvas'
+import { degToRad, Ellipse, getSymbolPorts, Img, radToDeg, Rect } from '@/dxCanvas'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
 import { aspectScale } from '@/dxEditor/selector/resize'
@@ -53,7 +53,7 @@ const GeometrySetting = ({ selectList, title }: { selectList: Graphic[]; title: 
       }
       for (const { item, width, height } of sizes) {
         if (item instanceof Img) {
-          if (item.userData.ellipseData?.length && !item.userData.portSize && item.size.x > 0 && item.size.y > 0) {
+          if (getSymbolPorts(item).length && !item.userData.portSize && item.size.x > 0 && item.size.y > 0) {
             item.userData.portSize = item.size.toArray()
           }
           item.size.set(width, height)
@@ -61,14 +61,12 @@ const GeometrySetting = ({ selectList, title }: { selectList: Graphic[]; title: 
           item.width = width
           item.height = height
         }
-        item.computeBoundsBox()
       }
     } else {
       for (const item of selectList) {
         if (dimension(item, field) === value) continue
         if (field === 'rotation') item.rotate = degToRad(value)
         else item.position[field] = value
-        item.computeBoundsBox()
       }
     }
     refresh(value => value + 1)

@@ -768,7 +768,7 @@ export class Presentation {
   }
 
   private image(ctx: CanvasRenderingContext2D, node: Img, color: string, palette?: ThemePaletteService) {
-    if (this.effects.color && ['tie', 'breaker'].includes(node.userData.widget)) {
+    if (this.effects.color && (node.userData.widget === 'tie' || node.userData.widget === 'breaker')) {
       switchDisplay(ctx, node, this.effects.color, color, palette)
       return
     }
@@ -890,7 +890,6 @@ export class Presentation {
       this.origin.angle = 0
       node.position.copy(this.origin.position)
       node.rotate = this.origin.rotate
-      node.computeBoundsBox()
     }
   }
 

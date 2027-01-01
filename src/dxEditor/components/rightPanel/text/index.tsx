@@ -50,7 +50,6 @@ export default function TextSetting({ texts, labels }: Props) {
   const update = (patch: TextStyleType) => {
     for (const text of texts) {
       text.setOption({ style: { ...text.style, ...patch } })
-      text.computeBoundsBox()
     }
     finish()
   }

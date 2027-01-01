@@ -59,7 +59,6 @@ export default class ToolDrawRect extends ToolBase {
     if (!this.ghost || this.rect) return
     this.ghost.visible = true
     this.ghost.position.copy(this.point(event))
-    this.ghost.computeBoundsBox()
     this.editor.sky.render()
   }
 
@@ -101,7 +100,6 @@ export default class ToolDrawRect extends ToolBase {
     }
     if (rect.width < 0) { rect.position.x += rect.width; rect.width = -rect.width }
     if (rect.height < 0) { rect.position.y += rect.height; rect.height = -rect.height }
-    rect.computeBoundsBox(true)
     this.commit(rect)
   }
 

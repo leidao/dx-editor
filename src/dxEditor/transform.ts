@@ -5,7 +5,6 @@ export function applyPose(node: Object2D, pose: Pose) {
   node.position.fromArray(pose.position)
   node.scale.fromArray(pose.scale)
   node.rotate = pose.rotate
-  node.computeBoundsBox(true)
 }
 
 /** Translate by a world-space vector, even when the owning group is rotated. */
@@ -22,5 +21,4 @@ export function translateWorld(node: Object2D, dx: number, dy: number) {
     node.position.x += dx
     node.position.y += dy
   }
-  node.computeBoundsBox(true)
 }

@@ -65,13 +65,11 @@ export default class ToolPlaceBay extends ToolBase {
     for (const item of this.ghost.children) {
       if (item.userData.role === 'busbar') item.visible = !ref
     }
-    this.ghost.computeBoundsBox(true)
     this.marker.visible = !!ref
     if (ref) {
       this.marker.position.fromArray(position)
       const scale = 1 / this.editor.camera.zoom
       this.marker.scale.set(scale, scale)
-      this.marker.computeBoundsBox()
     }
     this.editor.sky.render()
   }

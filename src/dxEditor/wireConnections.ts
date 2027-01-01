@@ -1,4 +1,4 @@
-import { Group, Img, Line, Object2D, Vector2 } from '@/dxCanvas'
+import { getSymbolPorts, Group, Img, Line, Object2D, Vector2 } from '@/dxCanvas'
 
 export type LineRole = 'wire' | 'busbar' | 'drawing'
 export type PortDir = 'up' | 'right' | 'down' | 'left'
@@ -67,7 +67,7 @@ export function isSameConnection(a?: WireConnection, b?: WireConnection): boolea
 
 export function formatWireTerminalLabel(link: WireConnection, target?: Object2D): string {
   if (isPortConnection(link)) {
-    const rawName = target instanceof Img ? target.userData?.ellipseData?.[link.portIndex]?.name : undefined
+    const rawName = target instanceof Img ? getSymbolPorts(target)[link.portIndex]?.name : undefined
     const portName = typeof rawName === 'string' ? rawName.trim() : ''
     return portName ? `端口 ${link.portIndex + 1} · ${portName}` : '端口 ' + (link.portIndex + 1)
   }
@@ -98,8 +98,7 @@ export function portDirToAngle(dir: PortDir): number {
 
 /** 计算端口在当前世界变换（含旋转、镜像与嵌套父组）下量化后的屏幕正交出线方向 */
 export function getPortWorldDirection(target: Img, portIndex: number): PortDir | undefined {
-  const ports = target.userData?.ellipseData
-  const dir = Array.isArray(ports) ? ports[portIndex]?.dir : undefined
+  const dir = getSymbolPorts(target)[portIndex]?.dir
   if (!isPortDir(dir)) return undefined
   const [dx, dy] = PORT_DIR_VECTORS[dir]
   const [a, b, , c, d] = target.worldMatrix.elements
@@ -120,8 +119,7 @@ export function getPortWorldAngle(target: Img, portIndex: number): number | unde
 }
 
 export function getPortWorldPoint(target: Img, portIndex: number): Vector2 | null {
-  const ports = target.userData.ellipseData
-  const port = Array.isArray(ports) ? ports[portIndex] : undefined
+  const port = getSymbolPorts(target)[portIndex]
   if (!port || !Number.isFinite(port.x) || !Number.isFinite(port.y)) return null
   const size = target.userData.portSize
   const baseWidth = Array.isArray(size) && Number.isFinite(size[0]) ? size[0] : target.size.x
@@ -177,9 +175,8 @@ export function collectWirePortIndex(
     if (excluded?.has(item.uuid)) return
     if (item instanceof Img) {
       if (target === 'busbar' || !isInteractiveTarget(item, tree)) return
-      const ellipseData = item.userData.ellipseData
-      if (!Array.isArray(ellipseData)) return
-      ellipseData.forEach((_: unknown, portIndex: number) => {
+      const symbolPorts = getSymbolPorts(item)
+      symbolPorts.forEach((_, portIndex: number) => {
         const position = getPortWorldPoint(item, portIndex)
         if (!position) return
         ports.push({ targetId: item.uuid, portIndex, x: position.x, y: position.y })

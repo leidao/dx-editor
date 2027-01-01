@@ -148,6 +148,7 @@ export class Img extends Object2D {
 
   override setOption(attr: ImgType) {
     this._bindStyle()
+    const target = this as unknown as Record<string, unknown>
     let explicitSrc: string | undefined
     let styleLegacySrc: string | undefined
     for (const [key, val] of Object.entries(attr)) {
@@ -166,7 +167,7 @@ export class Img extends Object2D {
           this[key].fromArray(val)
           break
         default:
-          this[key] = val
+          target[key] = val
       }
     }
     const resolvedSrc = styleLegacySrc ?? explicitSrc

@@ -23,20 +23,6 @@ import BoxEditInner from "./editInner/boxEditInner"
 import { isVisibleInTree } from "../visibility"
 
 
-Object2D.setEditOuter = function (toolName: string): void {
-  Object.defineProperty(this.prototype, 'editOuter', {
-    configurable: true,
-    get(): string { return toolName }
-  })
-}
-Object2D.setEditInner = function (toolName: string): void {
-  Object.defineProperty(this.prototype, 'editInner', {
-    configurable: true,
-    get(): string { return toolName }
-  })
-}
-
-
 export default class Selector {
   hoverTarget: Object2D | null = null
   get target() { return this.leafList.length ? this.list : null }
@@ -349,7 +335,6 @@ export default class Selector {
     if (wasDragging) {
       for (const { node, x, y } of dragStart) {
         node.position.set(x, y)
-        node.computeBoundsBox(true)
       }
       if (typeof this.editor.renderContent === 'function') this.editor.renderContent(false)
       else this.editor.render()

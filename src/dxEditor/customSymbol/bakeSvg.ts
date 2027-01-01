@@ -268,7 +268,6 @@ function measureSelectionBounds(
 
     if (node instanceof Group) {
       if (node instanceof Box) {
-        node.computeBoundsBox(true)
         const { minX, minY, width, height } = node.localBounds
         if ((hasFill || hasStroke) && Number.isFinite(width) && Number.isFinite(height)) {
           addLocalRect(minX, minY, width, height, halfStroke)

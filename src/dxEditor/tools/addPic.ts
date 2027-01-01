@@ -61,7 +61,6 @@ export default class ToolAddPic extends ToolBase {
     this.editor.sky.remove(image)
     this.image = undefined
     image.position.set(x, y)
-    image.computeBoundsBox(false)
     this.editor.tree.add(image)
     this.editor.tree.render()
     this.editor.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: image }))
@@ -75,7 +74,6 @@ export default class ToolAddPic extends ToolBase {
     const x = getClosestTimesVal(worldPoint.x - this.image.size.x / 2, globalConfig.moveSize)
     const y = getClosestTimesVal(worldPoint.y - this.image.size.y / 2, globalConfig.moveSize)
     this.image.position.set(x, y)
-    this.image.computeBoundsBox(true)
     this.editor.sky.render()
   }
 

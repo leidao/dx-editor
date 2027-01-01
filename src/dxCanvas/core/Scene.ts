@@ -34,6 +34,8 @@ class Scene extends Group {
   readonly themePalette = new ThemePaletteService()
   readonly svgRasterService: SvgRasterService
   readonly _decorators = new RenderDecoratorPipeline()
+  container!: HTMLDivElement
+  autoCenter = false
   maxDpr?: number | (() => number)
   maxPixels: number | (() => number) = DEFAULT_MAX_LAYER_PIXELS
   beforeRender?: () => void

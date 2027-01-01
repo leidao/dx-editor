@@ -200,7 +200,12 @@ function extractLightweightRefFromRaw(items: IObject[]): IObject[] {
 
 function captureActiveTreeChildren(editor: EditorView): IObject[] {
   const active = editor.selector?.editing ? editor.selector.element : null
-  const editing = active && 'uuid' in active ? active.children?.[0] ?? active : null
+  const editing =
+    active && 'uuid' in active
+      ? active instanceof Group
+        ? active.children[0] ?? active
+        : active
+      : null
   return snapshotChildren(designChildren(editor), editing?.uuid)
 }
 
@@ -738,7 +743,6 @@ export class EditorView extends EventDispatcher {
         getClosestTimesVal(cx - image.size.x / 2, globalConfig.moveSize),
         getClosestTimesVal(cy - image.size.y / 2, globalConfig.moveSize)
       )
-      image.computeBoundsBox(false)
       this.tree.add(image)
       this.dispatchEvent(EditorEvent.ADD, new EditorEvent('add', { target: image }))
       this.selector.select(image)
@@ -958,7 +962,12 @@ export class EditorView extends EventDispatcher {
     multiPage: boolean
   } {
     const active = this.selector?.editing ? this.selector.element : null
-    const editing = active && 'uuid' in active ? active.children?.[0] ?? active : null
+    const editing =
+      active && 'uuid' in active
+        ? active instanceof Group
+          ? active.children[0] ?? active
+          : active
+        : null
     const activeLite = extractLightweightRefFromLive(designChildren(this), editing?.uuid)
     const project = this.project ?? emptyProject()
     if (

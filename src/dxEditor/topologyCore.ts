@@ -1,6 +1,6 @@
 import { Matrix3 } from '../dxCanvas/math/Matrix3'
 import { Vector2 } from '../dxCanvas/math/Vector2'
-import type { IObject } from '../dxCanvas/objects/Object2D'
+import { getSymbolPorts, type IObject } from '../dxCanvas/objects/types'
 
 export type LineRole = 'wire' | 'busbar' | 'drawing'
 
@@ -330,7 +330,7 @@ export function analyzeDrawingTopology(children: IObject[]): DrawingTopologyRepo
         continue
       }
       const target = targets.get(link.targetId)
-      if (target?.tag === 'Img' && isJsonPortConnection(link) && target.userData?.ellipseData?.[link.portIndex]) {
+      if (target?.tag === 'Img' && isJsonPortConnection(link) && getSymbolPorts(target)[link.portIndex]) {
         const key = `${target.uuid}:${link.portIndex}`
         let pin = pinIds.get(key)
         if (pin === undefined) {

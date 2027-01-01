@@ -1,4 +1,4 @@
-import { Group, Img, type IObject } from '@/dxCanvas'
+import { Group, Img, setSymbolPorts, type IObject } from '@/dxCanvas'
 import { isPortDir, type PortDir } from '@/dxEditor/wireConnections'
 import { checkImage } from '@/monitor/document'
 import {
@@ -738,12 +738,10 @@ export function instantiateCustomSymbol(
     selectStyle: {},
     userData: {
       symbolId: valid.id,
-      portSize: [w, h],
-      ellipseData
+      portSize: [w, h]
     }
   })
-  img.computeBoundsBox(false)
-  return img
+  return setSymbolPorts(img, ellipseData)
 }
 
 function readNodePair(value: unknown): [number, number] | null {

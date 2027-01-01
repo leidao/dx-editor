@@ -58,7 +58,6 @@ export default class ToolPasteGraph extends ToolBase {
     const x = getClosestTimesVal(px, globalConfig.moveSize)
     const y = getClosestTimesVal(py, globalConfig.moveSize)
     this.editor.pasteData.position.set(x,y)
-    this.editor.pasteData.computeBoundsBox(true)
     this.editor.sky.render()
   }
   onKeydown = (event: KeyEvent) => {
@@ -74,7 +73,6 @@ export default class ToolPasteGraph extends ToolBase {
 
   active() {
     this.editor.sky.add(this.editor.pasteData)
-    this.editor.pasteData.computeBoundsBox(true)
     const { x, y } = this.editor.pasteData.bounds
     if (!Number.isFinite(x) || !Number.isFinite(y)) {
       this.editor.reportError('剪贴板没有可放置的图形，请重新复制')
@@ -92,7 +90,6 @@ export default class ToolPasteGraph extends ToolBase {
   inactive() {
     this.editor.sky.remove(this.editor.pasteData)
     this.editor.pasteData.position.set(0,0)
-    this.editor.pasteData.computeBoundsBox(true)
     this.editor.selector.hittable = true
     this.editor.guideline.visible = false
     this.editor.sky.render()

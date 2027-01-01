@@ -174,7 +174,6 @@ export function inspectSelectionForSymbol(nodes: readonly Object2D[]): Selection
     if (node instanceof Group) {
       let groupHasDrawable = false
       if (node instanceof Box) {
-        node.computeBoundsBox(true)
         const style: StandStyleType = { ...node._style, ...node.style }
         const hasBoxInk =
           (typeof style.fillStyle === 'string' && hasInk(style.fillStyle)) ||

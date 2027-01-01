@@ -135,7 +135,7 @@ class Group extends Object2D {
     const { children } = this
     for (let i = 0, l = children.length; i < l; i++) {
       const child = children[i]
-      if (child[name] === value) {
+      if ((child as unknown as Record<string, unknown>)[name] === value) {
         return child
       } else if (child instanceof Group) {
         const obj = child.getObjectByProperty<T>(name, value)

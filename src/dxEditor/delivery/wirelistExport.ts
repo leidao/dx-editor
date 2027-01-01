@@ -1,4 +1,4 @@
-import { Group, Img, Line, type Object2D } from '@/dxCanvas'
+import { getSymbolPorts, Group, Img, Line, type Object2D } from '@/dxCanvas'
 import { getBuiltinSymbolById } from '@/dxEditor/customSymbol/builtinSymbols'
 import {
   extractProjectCustomSymbols,
@@ -134,7 +134,7 @@ export function resolveDevicePortName(
   portIndex: number,
   customById?: Map<string, CustomSymbolDef>
 ): string {
-  const rawPorts = Array.isArray(dev.userData?.ellipseData) ? dev.userData.ellipseData : []
+  const rawPorts = getSymbolPorts(dev)
   const instancePortName =
     typeof rawPorts[portIndex]?.name === 'string' ? rawPorts[portIndex].name.trim() : ''
   if (instancePortName) return instancePortName
@@ -302,12 +302,12 @@ export function extractDrawingWirelist(
             continue
           }
 
+          const targetPorts = target instanceof Img ? getSymbolPorts(target) : []
           if (
             target instanceof Img &&
             isPortConnection(link) &&
-            Array.isArray(target.userData?.ellipseData) &&
             link.portIndex >= 0 &&
-            link.portIndex < target.userData.ellipseData.length
+            link.portIndex < targetPorts.length
           ) {
             const { name: deviceName, voltage } = resolveDeviceDisplayName(
               target,

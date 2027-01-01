@@ -16,7 +16,7 @@ export function attachMovingEnds(
     let root: Object2D = wire
     while (root.parent?.parent) root = root.parent
     for (const end of ['start', 'end'] as const) {
-      const connection: WireConnection | undefined = wire.userData.connections[end]
+      const connection: WireConnection | undefined = wire.userData.connections?.[end]
       if (!connection) continue
       const target = targets.get(connection.targetId)
       if (!target) continue

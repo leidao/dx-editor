@@ -62,7 +62,7 @@ export default class ToolDrawBusbar extends ToolBase {
     } else {
       if (x === this.busbar.position.x && y === this.busbar.position.y) return
       this.onMove(event)
-      this.busbar.userData._points = this.busbar.userData._movePoints.slice()
+      this.busbar.userData._points = (this.busbar.userData._movePoints ?? []).slice()
       const finished = this.busbar
       this.busbar = null
       this.editor.sky.remove(finished)
@@ -80,10 +80,12 @@ export default class ToolDrawBusbar extends ToolBase {
       const x = getClosestTimesVal(pagePoint.x, globalConfig.moveSize)
       const y = getClosestTimesVal(pagePoint.y, globalConfig.moveSize)
       // diffX > diffY 判断导线方向
-      this.busbar.userData._movePoints = this.busbar.userData._points.concat({ x, y })
+      this.busbar.userData._movePoints = (this.busbar.userData._points ?? []).concat({ x, y })
       // 根据_points点位减去x/y坐标得到points
       const { x: px, y: py } = this.busbar.position
-      const points = this.busbar.userData._movePoints.map((point: { x: number, y: number }) => ([point.x - px, point.y - py]))
+      const points: [number, number][] = this.busbar.userData._movePoints.map(
+        (point: { x: number; y: number }) => [point.x - px, point.y - py]
+      )
       this.busbar.setPoints(points)
       this.editor.sky.render()
     }

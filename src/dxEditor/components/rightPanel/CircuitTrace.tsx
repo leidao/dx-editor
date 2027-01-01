@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { Select } from 'antd'
 import type { Object2D } from '@/dxCanvas'
-import { Img } from '@/dxCanvas'
+import { getSymbolPorts, Img } from '@/dxCanvas'
 import { ExpandOutlined, NodeIndexOutlined, CloseOutlined } from '@ant-design/icons'
 import type { EditorView } from '@/dxEditor'
 import { traceCircuit, type CircuitTrace } from '@/dxEditor/connectionTrace'
@@ -95,7 +95,7 @@ function Result({ trace, editor }: { trace: CircuitTrace, editor: EditorView }) 
 export default function CircuitTracePanel({editor,item,revision}: {editor:EditorView,item:Object2D,revision:number}) {
   const [active,setActive] = useState(false)
   const [port,setPort] = useState(0)
-  const count = item instanceof Img ? item.userData.ellipseData.length : 0
+  const count = item instanceof Img ? getSymbolPorts(item).length : 0
   const selected = count ? Math.min(port,count-1) : 0
   // Canvas objects are edited in place, and camera changes do not affect connectivity.
   const trace = useMemo(() => active ? traceCircuit(editor.tree,item,selected) : undefined,

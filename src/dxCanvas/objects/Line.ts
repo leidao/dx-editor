@@ -161,7 +161,7 @@ export class Line extends Object2D {
   }
 
   private get pathPoints() {
-    if (this.userData.role === 'drawing') return this.outline ??= drawingPath(this.userData.pathKind, this._points)
+    if (this.userData.role === 'drawing') return this.outline ??= drawingPath(this.userData.pathKind ?? 'straight', this._points)
     const base = this.basePoints
     return this.jumpArcs?.length ? (this.outline ??= buildJumpPath(base, this.jumpArcs)) : base
   }

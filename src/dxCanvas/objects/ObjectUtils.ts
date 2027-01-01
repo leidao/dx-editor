@@ -121,3 +121,45 @@ export const distancePointToLineSegment = (point: Vector2, p1: Vector2, p2: Vect
 export function isLeft(p0: [number, number], p1: [number, number], p2: [number, number]): number {
   return (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1])
 }
+
+const _editOuterRegistry = new Map<string, string>()
+const _editInnerRegistry = new Map<string, string>()
+
+function resolveClassTagKey(ctor: unknown): string {
+  if (typeof ctor !== 'function') return ''
+  const proto = (ctor as { prototype?: object }).prototype
+  if (proto) {
+    const desc = Object.getOwnPropertyDescriptor(proto, 'tag')
+    if (typeof desc?.get === 'function') {
+      try {
+        return String(desc.get.call(proto))
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  return ctor.name || ''
+}
+
+export function registerEditToolName(kind: 'outer' | 'inner', ctor: unknown, toolName: string): void {
+  const key = resolveClassTagKey(ctor)
+  if (!key) return
+  if (kind === 'outer') _editOuterRegistry.set(key, toolName)
+  else _editInnerRegistry.set(key, toolName)
+}
+
+export function resolveEditToolName(
+  kind: 'outer' | 'inner',
+  instance: { readonly tag: string },
+  stopProto: object
+): string {
+  const registry = kind === 'outer' ? _editOuterRegistry : _editInnerRegistry
+  const direct = registry.get(instance.tag)
+  if (direct !== undefined) return direct
+  for (let proto = Object.getPrototypeOf(instance); proto && proto !== stopProto; proto = Object.getPrototypeOf(proto)) {
+    const key = resolveClassTagKey(proto.constructor)
+    const hit = key ? registry.get(key) : undefined
+    if (hit !== undefined) return hit
+  }
+  return 'EditTool'
+}

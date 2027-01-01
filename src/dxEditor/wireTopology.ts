@@ -1,4 +1,4 @@
-import { Group, Img, Line, Matrix3, Vector2, type Object2D } from '../dxCanvas'
+import { getSymbolPorts, Group, Img, Line, Matrix3, Vector2, type Object2D } from '../dxCanvas'
 import type { LineJumpArc } from '../dxCanvas/objects/Line'
 import {
   DEFAULT_ROUTING_CONFIG,
@@ -107,7 +107,7 @@ export function buildElectricalNets(root: Group): WireTopology {
       const link = links[side]
       if (!link) continue
       const target = targets.get(link.targetId)
-      if (target instanceof Img && isPortConnection(link) && target.userData?.ellipseData?.[link.portIndex]) {
+      if (target instanceof Img && isPortConnection(link) && getSymbolPorts(target)[link.portIndex]) {
         const key = `${target.uuid}:${link.portIndex}`
         let pin = pinIds.get(key)
         if (pin === undefined) {

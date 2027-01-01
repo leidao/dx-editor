@@ -1,11 +1,114 @@
+import type { ThemeColorRole } from '../core/ThemePaletteService'
+import type { Scene } from '../core/Scene'
 import type { Bounds } from '../math/Bounds'
 import type { Matrix3 } from '../math/Matrix3'
 import type { Vector2 } from '../math/Vector2'
-import type { Scene } from '../core/Scene'
 import type { BasicStyleType } from '../style'
+import type { PathKind } from './drawingPath'
+import type { DrawingTable } from './drawingTable'
 import type { Group } from './Group'
 
-export type Object2DType = {
+export type SymbolPortDir = 'up' | 'right' | 'down' | 'left'
+
+export interface SymbolPortData {
+  x: number
+  y: number
+  name?: string
+  dir?: SymbolPortDir
+}
+
+export type WireEndpointLink =
+  | { targetId: string; portIndex: number }
+  | { targetId: string; segmentIndex: number; ratio: number }
+
+export interface WireConnectionsData {
+  start?: WireEndpointLink
+  end?: WireEndpointLink
+}
+
+export interface NodePageLinkData {
+  targetPageId: string
+  focusEntityId?: string
+}
+
+export interface NodeTopologyRoleData {
+  role: 'source' | 'switch' | 'passthrough' | 'isolate'
+  defaultClosed?: boolean
+}
+
+export type NodeBindingEffect = 'value' | 'color' | 'flow' | 'blink' | 'visible' | 'rotate' | 'bar'
+export type NodeBindingCondition = 'always' | 'on' | 'off' | 'alarm' | 'positive' | 'above' | 'below'
+export type NodeBindingVariant = 'arrows' | 'particles' | 'breathe' | 'ripple' | 'swing'
+
+export interface NodeBindingData {
+  pointId: string
+  effect: NodeBindingEffect
+  when: NodeBindingCondition
+  threshold: number
+  activeColor: string
+  inactiveColor: string
+  speed: number
+  prefix: string
+  reverse: boolean
+  variant?: NodeBindingVariant
+  followSign?: boolean
+  closedPointId?: string
+}
+
+export interface NodeUserData extends Record<string, unknown> {
+  entityId?: string
+  bindings?: NodeBindingData[]
+  widget?: string
+  pageLink?: NodePageLinkData
+  topologyRole?: NodeTopologyRoleData
+  role?: 'wire' | 'busbar' | 'drawing'
+  pathKind?: PathKind
+  connections?: WireConnectionsData
+  table?: DrawingTable
+  /** 历史持久化端口数组字段名（Schema v2 字节级零漂移保留；业务代码推荐通过 getSymbolPorts / setSymbolPorts 访问） */
+  ellipseData?: SymbolPortData[]
+  portSize?: [number, number]
+  junction?: boolean
+  symbolId?: string
+  colorRole?: ThemeColorRole
+  fillColorRole?: ThemeColorRole
+  strokeColorRole?: ThemeColorRole
+  /** 绘制期临时折点缓存（导出快照时自动剥离，不落盘 Schema v2 JSON） */
+  _points?: Array<{ x: number; y: number }>
+  _movePoints?: Array<{ x: number; y: number }>
+}
+
+export type PortCarrier = { userData?: Record<string, unknown> | null } | null | undefined
+
+/** 读取图元连接端口列表（底层读取持久化字段 userData.ellipseData，保证 Schema v2 JSON 字节级零漂移） */
+export function getSymbolPorts(node: PortCarrier): SymbolPortData[] {
+  const raw = node?.userData?.ellipseData
+  return Array.isArray(raw) ? (raw as SymbolPortData[]) : []
+}
+
+/** 写入图元连接端口列表（底层写入持久化字段 userData.ellipseData，传入 null/undefined 时干净移除该键） */
+export function setSymbolPorts<T extends { userData: Record<string, unknown> }>(
+  node: T,
+  ports: readonly SymbolPortData[] | null | undefined
+): T {
+  if (!node.userData || typeof node.userData !== 'object') {
+    node.userData = {}
+  }
+  if (ports == null) {
+    delete (node.userData as NodeUserData).ellipseData
+  } else {
+    ;(node.userData as NodeUserData).ellipseData = ports.map(p => ({
+      x: p.x,
+      y: p.y,
+      ...(p.name !== undefined ? { name: p.name } : {}),
+      ...(p.dir !== undefined ? { dir: p.dir } : {})
+    }))
+  }
+  return node
+}
+
+export type Object2DType<TUserData extends Record<string, unknown> = NodeUserData> = {
+  uuid?: string
   position?: [number, number]
   rotate?: number
   scale?: [number, number]
@@ -15,7 +118,8 @@ export type Object2DType = {
   name?: string
   parent?: Scene | Group | undefined
   enableCamera?: boolean
-  userData?: { [key: string]: any }
+  enableBoundsBoxOptimize?: boolean
+  userData?: TUserData
   hitBounds?: boolean
   hittable?: boolean
   editable?: boolean

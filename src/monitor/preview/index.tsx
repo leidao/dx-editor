@@ -2097,7 +2097,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           }}
           showArea={(ids, panelId) => {
             if (!ids.length && !panelId) board.current?.fit()
-            else if (!board.current?.fitArea(node => panelId ? node.uuid === panelId : ids.includes(node.userData.entityId))) {
+            else if (!board.current?.fitArea(node => panelId ? node.uuid === panelId : Boolean(node.userData.entityId && ids.includes(node.userData.entityId)))) {
               message.info('该分区没有可见图形')
             }
           }}

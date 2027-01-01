@@ -26,9 +26,7 @@ export default class EditTool {
     const coord = this.editor.tree.getWorldLenByPage(event.moveX, event.moveY)
     if (event.target) translateWorld(event.target, coord.x, coord.y)
   }
-  onDragEnd(event: DragEvent) {
-    event.target?.computeBoundsBox(true)
-  }
+  onDragEnd(_event: DragEvent) {}
   onHoverEnter(event: EditorEvent) {
     const element = event.target as Object2D
     this.editor.cursor.setCursor('move')

@@ -75,6 +75,7 @@ export class Ellipse extends Object2D {
 
   override setOption(attr: EllipseType) {
     this._bindStyle()
+    const target = this as unknown as Record<string, unknown>
     for (const [key, val] of Object.entries(attr)) {
       if (isUnsafeOptionKey(key)) continue
       switch (key) {
@@ -90,7 +91,7 @@ export class Ellipse extends Object2D {
           // 宽容忽略历史废弃死属性 offset
           break
         default:
-          this[key] = val
+          target[key] = val
       }
     }
   }

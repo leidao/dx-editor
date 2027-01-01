@@ -45,7 +45,6 @@ export default class ToolDrawEllipse extends ToolBase {
       this.start.y + Math.sign(end.y - this.start.y) * height / 2)
     this.ellipse.width = width
     this.ellipse.height = height
-    this.ellipse.computeBoundsBox(true)
     this.editor.tree.render()
   }
 

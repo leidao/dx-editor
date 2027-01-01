@@ -1,4 +1,4 @@
-import { Ellipse, Img, Rect, Vector2, type Object2D } from '@/dxCanvas'
+import { Ellipse, getSymbolPorts, Img, Rect, Vector2, type Object2D } from '@/dxCanvas'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'
 import { isVisibleInTree } from '../visibility'
 
@@ -71,7 +71,7 @@ export class ResizeGesture {
   private readonly xAxis: AxisSign
   private readonly yAxis: AxisSign
   private readonly hadPortSize: boolean
-  private readonly initialPortSize?: unknown
+  private readonly initialPortSize?: [number, number]
   changed = false
 
   constructor(readonly shape: Shape, handle: number, pointer: Vector2) {
@@ -155,7 +155,7 @@ export class ResizeGesture {
     shape.position.set(position.x + a * shiftX + c * shiftY, position.y + b * shiftX + d * shiftY)
     if (shape instanceof Img) {
       if (this.changed) {
-        if (shape.userData.ellipseData?.length && !shape.userData.portSize && size.x > 0 && size.y > 0) {
+        if (getSymbolPorts(shape).length && !shape.userData.portSize && size.x > 0 && size.y > 0) {
           shape.userData.portSize = [size.x, size.y]
         }
       } else {
@@ -166,6 +166,5 @@ export class ResizeGesture {
       shape.width = width
       shape.height = height
     }
-    shape.computeBoundsBox(true)
   }
 }

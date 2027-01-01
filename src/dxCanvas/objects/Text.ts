@@ -156,6 +156,7 @@ export class Text extends Object2D {
 
   override setOption(attr: TextType) {
     this._bindStyle()
+    const target = this as unknown as Record<string, unknown>
     for (const [key, val] of Object.entries(attr)) {
       if (isUnsafeOptionKey(key)) continue
       switch (key) {
@@ -169,7 +170,7 @@ export class Text extends Object2D {
           this._style.syncFrom(this.style)
           break
         default:
-          this[key] = val
+          target[key] = val
       }
     }
     this._lastStyleSnap = {
