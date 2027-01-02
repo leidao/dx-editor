@@ -1,6 +1,8 @@
 import { Bounds, generateUUID, type Matrix3, Vector2 } from '../math'
 import { type StandStyleType, TextStyle, type TextStyleType } from '../style'
 import { Creator } from '../utils/Creator'
+import { applyCanvasClipSpec } from '../vector/pathLabelLayout'
+import type { ClipSpec } from '../vector/vectorSchema'
 import { Group } from './Group'
 import type { IObject, Object2D, Object2DType } from './Object2D'
 import { DIRTY_BOUNDS, DIRTY_CHILD_BOUNDS, DIRTY_LOCAL_MATRIX, DIRTY_WORLD_MATRIX, type IParentNode } from './types'
@@ -29,6 +31,7 @@ export type BoxType = Object2DType & {
   selectStyle?: StandStyleType
   padding?: [number, number]
   cornerRadius?: number
+  clipShape?: ClipSpec
   pickingBuffer?: number
 }
 
@@ -92,24 +95,30 @@ export class Box extends Group {
     const frame = this.localBounds
     const { minX: x, minY: y, width, height } = frame
     if (!Number.isFinite(width) || !Number.isFinite(height)) return
-    const { children, radius: cornerRadius } = this
-    const _style = this.applyStyle(ctx)
-    ctx.beginPath()
-    ctx.moveTo(x + cornerRadius, y)
-    ctx.lineTo(x + width - cornerRadius, y)
-    ctx.arcTo(x + width, y, x + width, y + cornerRadius, cornerRadius)
-    ctx.lineTo(x + width, y + height - cornerRadius)
-    ctx.arcTo(x + width, y + height, x + width - cornerRadius, y + height, cornerRadius)
-    ctx.lineTo(x + cornerRadius, y + height)
-    ctx.arcTo(x, y + height, x, y + height - cornerRadius, cornerRadius)
-    ctx.lineTo(x, y + cornerRadius)
-    ctx.arcTo(x, y, x + cornerRadius, y, cornerRadius)
-    ctx.closePath()
-    for (const method of _style.drawOrder) {
-      if (_style[`${method}Style`]) ctx[method]()
-    }
-    for (const obj of children) {
-      obj.draw(ctx)
+    const { children, radius: cornerRadius, clipShape } = this
+    if (clipShape) ctx.save()
+    try {
+      if (clipShape) applyCanvasClipSpec(ctx, clipShape)
+      const _style = this.applyStyle(ctx)
+      ctx.beginPath()
+      ctx.moveTo(x + cornerRadius, y)
+      ctx.lineTo(x + width - cornerRadius, y)
+      ctx.arcTo(x + width, y, x + width, y + cornerRadius, cornerRadius)
+      ctx.lineTo(x + width, y + height - cornerRadius)
+      ctx.arcTo(x + width, y + height, x + width - cornerRadius, y + height, cornerRadius)
+      ctx.lineTo(x + cornerRadius, y + height)
+      ctx.arcTo(x, y + height, x, y + height - cornerRadius, cornerRadius)
+      ctx.lineTo(x, y + cornerRadius)
+      ctx.arcTo(x, y, x + cornerRadius, y, cornerRadius)
+      ctx.closePath()
+      for (const method of _style.drawOrder) {
+        if (_style.hasPaint(method)) ctx[method]()
+      }
+      for (const obj of children) {
+        obj.draw(ctx)
+      }
+    } finally {
+      if (clipShape) ctx.restore()
     }
   }
 
@@ -161,7 +170,7 @@ export class Box extends Group {
   }
 
   override isPointInGraph(point: Vector2) {
-    if (!this.isPointInBounds(point)) return false
+    if (!this.isPointInBounds(point) || !this.isWorldPointInClip(point)) return false
     const e = this.anchorWorldMatrixRef.elements
     const a = e[0], b = e[1], c = e[3], d = e[4], tx = e[6], ty = e[7]
     const det = a * d - b * c

@@ -6,6 +6,7 @@ import { Img } from './Img'
 import { Line } from './Line'
 import { Rect } from './Rect'
 import { Text } from './Text'
+import { VectorPath } from './VectorPath'
 
 let registered = false
 
@@ -19,6 +20,7 @@ export function registerBuiltins(): void {
   Creator.register(Line)
   Creator.register(Text)
   Creator.register(Img)
+  Creator.register(VectorPath)
 }
 
 bindBuiltinsInitializer(registerBuiltins)

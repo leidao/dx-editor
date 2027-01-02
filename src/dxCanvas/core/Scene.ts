@@ -99,16 +99,13 @@ class Scene extends Group {
   override get isHitBounds() { return true }
   get isDisposed(): boolean { return this.disposed }
 
+  get decorators(): readonly SceneRenderDecorator[] { return this._decorators.list }
   addDecorator(decorator: SceneRenderDecorator): () => void {
     if (this.disposed) return () => {}
-    this.markFullRedraw()
-    const off = this._decorators.add(decorator, this)
+    this.markFullRedraw(); const off = this._decorators.add(decorator, this)
     return () => { this.markFullRedraw(); off() }
   }
-  removeDecorator(decorator: SceneRenderDecorator): boolean {
-    this.markFullRedraw()
-    return this._decorators.remove(decorator, this)
-  }
+  removeDecorator(decorator: SceneRenderDecorator): boolean { this.markFullRedraw(); return this._decorators.remove(decorator, this) }
   getDecorators(): readonly SceneRenderDecorator[] { return this._decorators.list }
   usePlugin(plugin: CanvasPlugin): () => void { return this.disposed ? () => {} : this._plugins.use(this, plugin) }
   mountOverlay(overlay: CanvasOverlayPlugin): () => void { return this.disposed ? () => {} : this._plugins.mountOverlay(this, overlay) }
@@ -274,7 +271,7 @@ class Scene extends Group {
       if (!cand.visible || cand.locked || !cand.hittable) continue
       let cur = cand.parent, blocked = false, capture: Object2D | null = null
       while (cur && cur !== (this as unknown as Object2D)) {
-        if (!cur.visible || cur.locked || !cur.hittable) { blocked = true; break }
+        if (!cur.visible || cur.locked || !cur.hittable || !(cur as Group).isWorldPointInClip(mp)) { blocked = true; break }
         if ((cur as Group).hitChildren === false) capture = cur
         cur = cur.parent
       }

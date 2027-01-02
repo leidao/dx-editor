@@ -60,12 +60,16 @@ export interface ResolvedNodeRoles {
  */
 export function resolveNodeColorRoles(
   node: Pick<Object2D, 'tag' | 'userData'> & { width?: number; height?: number },
-  paintStyle: { fillStyle?: unknown; lineWidth?: number }
+  paintStyle: { fillStyle?: unknown; fillGradient?: unknown; fillPattern?: unknown; lineWidth?: number }
 ): ResolvedNodeRoles {
   const ud = node.userData ?? {}
   const explicit = asColorRole(ud.colorRole)
   const explicitFill = asColorRole(ud.fillColorRole) ?? explicit
   const explicitStroke = asColorRole(ud.strokeColorRole) ?? explicit
+  const hasAnyFill =
+    hasVisiblePaint(paintStyle.fillStyle) ||
+    Boolean(paintStyle.fillGradient) ||
+    Boolean(paintStyle.fillPattern)
 
   let fillRole: ThemeColorRole = 'ink'
   let strokeRole: ThemeColorRole = 'stroke'
@@ -81,7 +85,7 @@ export function resolveNodeColorRoles(
       break
     case 'Box':
       fillRole = 'surface'
-      strokeRole = hasVisiblePaint(paintStyle.fillStyle) ? 'border' : 'stroke'
+      strokeRole = hasAnyFill ? 'border' : 'stroke'
       break
     case 'Rect': {
       const isBar =
@@ -109,7 +113,7 @@ export function resolveNodeColorRoles(
         lw <= 2.6 &&
         !ud.table &&
         !isBar &&
-        (hasVisiblePaint(paintStyle.fillStyle) || ud.widget === 'trend')
+        (hasAnyFill || ud.widget === 'trend')
       strokeRole = isLargeCard ? 'border' : 'stroke'
       break
     }

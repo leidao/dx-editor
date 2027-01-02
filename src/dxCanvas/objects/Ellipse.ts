@@ -114,7 +114,7 @@ export class Ellipse extends Object2D {
     ctx.closePath()
 
     for (const method of _style.drawOrder) {
-      if (_style[`${method}Style`]) ctx[method]()
+      if (_style.hasPaint(method)) ctx[method]()
     }
   }
 

@@ -1,5 +1,30 @@
 import type { LineJumpArc } from './objects/Line'
 import type { IObject, Object2DType, SymbolPortData, SymbolPortDir } from './objects/types'
+import { arcToCubicCommands } from './vector/pathArc'
+import { formatNormalizedPathD, parseSvgPathD } from './vector/pathParser'
+import {
+  FILL_PATTERN_KINDS,
+  FILL_RULES,
+  GRADIENT_UNITS,
+  isFillPatternKind,
+  isFillRule,
+  utf8ByteCount,
+  VECTOR_LIMITS,
+  type ClipSpec,
+  type FillPatternKind,
+  type FillRule,
+  type GlowSpec,
+  type GradientSpec,
+  type GradientStop,
+  type GradientUnits,
+  type LinearGradientSpec,
+  type NormalizedPathCommand,
+  type PathLabelSpec,
+  type PathParseErrorCode,
+  type PathParseResult,
+  type PatternSpec,
+  type RadialGradientSpec
+} from './vector/vectorSchema'
 
 export type PathPoint = [number, number]
 export type PathKind = 'straight' | 'arc' | 'curve'
@@ -36,4 +61,37 @@ export function emptyTable(rows = 4, columns = 3): DrawingTable {
   }
 }
 
-export type { IObject, LineJumpArc, Object2DType, SymbolPortData, SymbolPortDir }
+export {
+  arcToCubicCommands,
+  FILL_PATTERN_KINDS,
+  FILL_RULES,
+  formatNormalizedPathD,
+  GRADIENT_UNITS,
+  isFillPatternKind,
+  isFillRule,
+  parseSvgPathD,
+  utf8ByteCount,
+  VECTOR_LIMITS
+}
+
+export type {
+  ClipSpec,
+  FillPatternKind,
+  FillRule,
+  GlowSpec,
+  GradientSpec,
+  GradientStop,
+  GradientUnits,
+  IObject,
+  LinearGradientSpec,
+  LineJumpArc,
+  NormalizedPathCommand,
+  Object2DType,
+  PathLabelSpec,
+  PathParseErrorCode,
+  PathParseResult,
+  PatternSpec,
+  RadialGradientSpec,
+  SymbolPortData,
+  SymbolPortDir
+}

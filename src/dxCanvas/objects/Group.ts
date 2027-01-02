@@ -2,20 +2,30 @@ import { ChildEvent } from '../event'
 import { Bounds, generateUUID, type Matrix3, type Vector2 } from '../math'
 import { TextStyle } from '../style'
 import { Creator } from '../utils/Creator'
-import { type IObject, Object2D } from './Object2D'
+import { applyCanvasClipSpec, isPointInClipSpec } from '../vector/pathLabelLayout'
+import type { ClipSpec } from '../vector/vectorSchema'
+import { cloneJsonObject, type IObject, Object2D } from './Object2D'
 import { DIRTY_BOUNDS, DIRTY_CHILD_BOUNDS } from './types'
 import type { TextType } from './Text'
 
-type GroupType = TextType & { hitChildren?: boolean }
+type GroupType = TextType & { hitChildren?: boolean; clipShape?: ClipSpec }
 
 class Group extends Object2D {
   private _children: Object2D[] = []
+  private _clipShape: ClipSpec | undefined
   override _style = new TextStyle()
   name = '组'
   hitChildren = true
   updatingChildren = false
 
   public override get tag() { return 'Group' }
+
+  get clipShape(): ClipSpec | undefined { return this._clipShape }
+  set clipShape(val: ClipSpec | undefined) {
+    this._clipShape = val ? cloneJsonObject(val as unknown as Record<string, unknown>) as unknown as ClipSpec : undefined
+    this.markBoundsDirty()
+    this._notifyPaintDirty()
+  }
 
   get children(): Object2D[] { return this._children }
   set children(next: Object2D[]) {
@@ -165,8 +175,32 @@ class Group extends Object2D {
     }
   }
 
+  isWorldPointInClip(mp: Vector2): boolean {
+    if (!this._clipShape) return true
+    const e = this.anchorWorldMatrixRef.elements
+    const a = e[0], b = e[1], c = e[3], d = e[4], tx = e[6], ty = e[7]
+    const det = a * d - b * c
+    if (det === 0) return false
+    const invDet = 1 / det
+    const dx = mp.x - tx
+    const dy = mp.y - ty
+    const lx = (d * dx - c * dy) * invDet
+    const ly = (-b * dx + a * dy) * invDet
+    return isPointInClipSpec(this._clipShape, lx, ly)
+  }
+
   drawGeometry(ctx: CanvasRenderingContext2D) {
     this.applyStyle(ctx)
+    if (this._clipShape) {
+      ctx.save()
+      try {
+        applyCanvasClipSpec(ctx, this._clipShape)
+        for (const obj of this.children) obj.draw(ctx)
+      } finally {
+        ctx.restore()
+      }
+      return
+    }
     for (const obj of this.children) {
       obj.draw(ctx)
     }
@@ -244,6 +278,7 @@ class Group extends Object2D {
   /** 点位是否在图形中（零数组分配倒序遍历） */
   isPointInGraph(mp: Vector2): Object2D | boolean {
     if (!this.visible || this.locked || !this.hittable) return false
+    if (!this.isWorldPointInClip(mp)) return false
     const { children, hitChildren } = this
     for (let i = children.length - 1; i >= 0; i--) {
       const obj = children[i]
@@ -257,6 +292,9 @@ class Group extends Object2D {
   protected groupData() {
     const object = super.toJSON()
     if (!this.hitChildren) object.hitChildren = false
+    if (this._clipShape !== undefined) {
+      object.clipShape = cloneJsonObject(this._clipShape as unknown as Record<string, unknown>)
+    }
     return object
   }
 

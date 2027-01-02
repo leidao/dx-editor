@@ -283,7 +283,7 @@ export class Text extends Object2D {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i], lineY = y - (n - i) * (_style.fontSize || 12) + 1
       for (const method of _style.drawOrder) {
-        if (_style[`${method}Style`]) ctx[`${method}Text`](line, x, lineY, maxWidth)
+        if (_style.hasPaint(method)) ctx[`${method}Text`](line, x, lineY, maxWidth)
       }
     }
   }

@@ -7,6 +7,7 @@ import { generateUUID } from '../math/MathUtils'
 import { Matrix3 } from '../math/Matrix3'
 import { Vector2 } from '../math/Vector2'
 import { BasicStyle, type BasicStyleType } from '../style'
+import { applyVectorStyleExtras } from '../vector/vectorStyleRender'
 import { computeVisualOverflowPad, crtPath, registerEditToolName, resolveEditToolName } from './ObjectUtils'
 import {
   cloneJsonObject, DIRTY_ALL, DIRTY_BOUNDS, DIRTY_CHILD_BOUNDS, DIRTY_LOCAL_MATRIX, DIRTY_WORLD_MATRIX,
@@ -211,6 +212,7 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
     const paint = override && Object.keys(override).length ? Object.assign(Object.create(_style), override) : _style
     const sc = this.getScene(), palette = sc?.themePalette
     if (palette?.enabled) applyThemedStyle(this, paint, ctx, palette); else paint.apply(ctx)
+    applyVectorStyleExtras(this, paint, ctx, palette, sc?.renderPassState.lod ?? 0)
     if (sc && shouldSkipShadowForLod(sc.renderPassState.lod)) {
       ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0; ctx.shadowColor = 'transparent'
     }

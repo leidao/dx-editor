@@ -1,6 +1,7 @@
 import { Matrix3 } from '../math/Matrix3'
 import { Vector2 } from '../math/Vector2'
 import type { BasicStyleType, StandStyleType } from '../style'
+import { VECTOR_LIMITS, type PathLabelSpec } from '../vector/vectorSchema'
 
 export type VisualOverflowNode = {
   readonly visible: boolean
@@ -9,6 +10,8 @@ export type VisualOverflowNode = {
   readonly hoverStyle?: BasicStyleType & StandStyleType
   readonly selectStyle?: BasicStyleType & StandStyleType
   readonly userData?: Record<string, unknown>
+  readonly pathLabel?: PathLabelSpec
+  getPathLabelLocalPad?(): number
   readonly scale: { readonly x: number; readonly y: number }
   readonly parent?: { readonly tag: string; readonly scale: { readonly x: number; readonly y: number }; readonly parent?: any }
   readonly children?: readonly VisualOverflowNode[]
@@ -95,9 +98,20 @@ function readNodeOverflowComponents(
   const sox = Math.abs(Number(ov?.shadowOffsetX ?? st?.shadowOffsetX) || 0)
   const soy = Math.abs(Number(ov?.shadowOffsetY ?? st?.shadowOffsetY) || 0)
   const maxShadowOffset = sox > soy ? sox : soy
-  const glowWorld = Math.max(0, Number(node.userData?.glowPad) || 0, extraGlowPad)
+  const rawGlow = ov?.glow ?? st?.glow
+  const glowBlur =
+    rawGlow && rawGlow.color && rawGlow.blur > 0
+      ? Math.min(VECTOR_LIMITS.maxGlowBlur, Math.max(0, Number(rawGlow.blur) || 0))
+      : 0
+  const labelLocal =
+    typeof node.getPathLabelLocalPad === 'function'
+      ? node.getPathLabelLocalPad()
+      : node.pathLabel?.text
+        ? Math.abs(Number(node.pathLabel.offset) || 0) + (Number(node.pathLabel.fontSize) || 12) * 0.9
+        : 0
+  const baseGlowWorld = Math.max(0, Number(node.userData?.glowPad) || 0, extraGlowPad)
 
-  if (lw <= 0 && sb <= 0 && maxShadowOffset <= 0 && glowWorld <= 0) {
+  if (lw <= 0 && sb <= 0 && maxShadowOffset <= 0 && glowBlur <= 0 && baseGlowWorld <= 0 && labelLocal <= 0) {
     return { strokeWorld: 0, shadowRaw: 0, glowWorld: 0 }
   }
 
@@ -118,7 +132,9 @@ function readNodeOverflowComponents(
     ov?.lineCap ?? st?.lineCap ?? 'butt'
   )
   const strokeWorld = effectiveLw > 0 ? effectiveLw * 0.5 * mf : 0
-  const shadowRaw = sb > 0 || maxShadowOffset > 0 ? sb * 2 + maxShadowOffset : 0
+  const dropShadowRaw = sb > 0 || maxShadowOffset > 0 ? sb * 2 + maxShadowOffset : 0
+  const shadowRaw = Math.max(dropShadowRaw, glowBlur > 0 ? glowBlur * 2 : 0)
+  const glowWorld = baseGlowWorld + labelLocal * maxScale
   return { strokeWorld, shadowRaw, glowWorld }
 }
 

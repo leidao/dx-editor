@@ -56,7 +56,7 @@ export class Rect extends Object2D {
     const _style = this.applyStyle(ctx)
     ctx.beginPath()
     for (const method of _style.drawOrder) {
-      if (_style[`${method}Style`]) {
+      if (_style.hasPaint(method)) {
         ctx[`${method}Rect`](0, 0, width, height)
       }
     }

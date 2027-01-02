@@ -1,8 +1,11 @@
+import type { GlowSpec } from '../vector/vectorSchema'
+
 export type BasicStyleType = {
   shadowColor?: string | undefined
   shadowBlur?: number
   shadowOffsetX?: number
   shadowOffsetY?: number
+  glow?: GlowSpec | undefined
   globalAlpha?: number | undefined
   globalCompositeOperation?: GlobalCompositeOperation | undefined
   clip?: boolean
@@ -24,6 +27,7 @@ export class BasicStyle {
   shadowBlur = 0
   shadowOffsetX = 0
   shadowOffsetY = 0
+  glow: GlowSpec | undefined
   src = ''
   globalAlpha: number | undefined
   globalCompositeOperation: GlobalCompositeOperation | undefined
@@ -49,6 +53,7 @@ export class BasicStyle {
     this.shadowBlur = 0
     this.shadowOffsetX = 0
     this.shadowOffsetY = 0
+    this.glow = undefined
     this.src = ''
     this.globalAlpha = undefined
     this.globalCompositeOperation = undefined
@@ -57,7 +62,7 @@ export class BasicStyle {
   }
 
   protected _geometryKey(): string {
-    return `${this.shadowBlur}\0${this.shadowOffsetX}\0${this.shadowOffsetY}`
+    return `${this.shadowBlur}\0${this.shadowOffsetX}\0${this.shadowOffsetY}\0${this.glow?.blur ?? 0}`
   }
 
   syncFrom(attr: BasicStyleType = {}): this {

@@ -2,14 +2,18 @@ import { shouldSkipJumpArcsForLod } from '../core/LodPolicy'
 import { Bounds, generateUUID, type Matrix3 } from '../math'
 import { Vector2 } from '../math/Vector2'
 import { StandStyle, type StandStyleType } from '../style/StandStyle'
+import { buildPolylineArcTable, type PathArcTable } from '../vector/pathGeometry'
+import { drawPathLabelOnCanvas, layoutPathLabelGlyphs } from '../vector/pathLabelLayout'
+import type { PathLabelSpec } from '../vector/vectorSchema'
 import { drawingPath, type PathPoint } from './drawingPath'
-import { type IObject, Object2D, type Object2DType } from './Object2D'
+import { cloneJsonObject, type IObject, Object2D, type Object2DType } from './Object2D'
 
 export type LineType = Object2DType & {
   style?: StandStyleType
   hoverStyle?: StandStyleType
   selectStyle?: StandStyleType
   points?: [number, number][]
+  pathLabel?: PathLabelSpec
   pickingBuffer?: number
 }
 
@@ -65,11 +69,16 @@ export class Line extends Object2D {
   override style: StandStyleType = {}
   override _style: StandStyle = new StandStyle()
   private _points: [number, number][] = []
+  private _pathLabel?: PathLabelSpec
   private outline?: PathPoint[]
+  private _arcTable?: PathArcTable
+  private _labelPad?: number
   private routedPoints?: [number, number][]
   private jumpArcs?: LineJumpArc[]
 
   public override get tag() { return 'Line' }
+
+  private _clearArcCache(): void { this.outline = undefined; this._arcTable = undefined; this._labelPad = undefined }
 
   constructor(attr: LineType = {}) {
     super()
@@ -82,16 +91,22 @@ export class Line extends Object2D {
     if (this._pickingBuffer !== val) { this._pickingBuffer = val; this.markBoundsDirty() }
   }
 
+  get pathLabel(): PathLabelSpec | undefined { return this._pathLabel }
+  set pathLabel(val: PathLabelSpec | undefined) {
+    this._pathLabel = val ? cloneJsonObject(val as unknown as Record<string, unknown>) as unknown as PathLabelSpec : undefined
+    this._labelPad = undefined; this.markBoundsDirty(); this._notifyPaintDirty()
+  }
+
   get points(): [number, number][] { return this._points }
   set points(val: [number, number][]) {
     this._points = Array.isArray(val) ? val : []
-    this.outline = undefined
+    this._clearArcCache()
     this.routedPoints = undefined
     this.markBoundsDirty()
   }
 
   override setOption(attr: LineType) {
-    this.outline = undefined
+    this._clearArcCache()
     if ('points' in attr) this.routedPoints = undefined
     super.setOption(attr)
     this.markBoundsDirty()
@@ -120,7 +135,7 @@ export class Line extends Object2D {
       const remaining = this.jumpArcs.filter(arc => arc.segmentIndex !== affectedSegment)
       this.jumpArcs = remaining.length ? remaining : undefined
     }
-    this.outline = undefined
+    this._clearArcCache()
     this.markBoundsDirty()
     return true
   }
@@ -133,7 +148,7 @@ export class Line extends Object2D {
     const next = points && points.length >= 2 ? points : undefined
     if (samePoints(this.routedPoints, next)) return
     this.routedPoints = next
-    this.outline = undefined
+    this._clearArcCache()
     this.markBoundsDirty()
     this.computeBoundsBox()
   }
@@ -144,7 +159,7 @@ export class Line extends Object2D {
     const next = arcs && arcs.length ? arcs : undefined
     if (sameJumpArcs(this.jumpArcs, next)) return
     this.jumpArcs = next
-    this.outline = undefined
+    this._clearArcCache()
     this.markBoundsDirty()
     this.computeBoundsBox()
   }
@@ -171,18 +186,32 @@ export class Line extends Object2D {
     for (const [x, y] of this.pathPoints) visit(x, y)
   }
 
+  get arcTable(): PathArcTable {
+    return (this._arcTable ??= buildPolylineArcTable(this.pathPoints))
+  }
+
+  getPathLabelLocalPad(): number {
+    if (!this._pathLabel?.text) return 0
+    if (this._labelPad !== undefined) return this._labelPad
+    const layout = layoutPathLabelGlyphs(this.arcTable, this._pathLabel, undefined, this.anchorWorldMatrixRef.elements)
+    const base = this.getLocalContentBounds()
+    if (!layout || base.minX > base.maxX) return (this._labelPad = 0)
+    const lb = layout.bounds
+    return (this._labelPad = Math.max(0, base.minX - lb.minX, lb.maxX - base.maxX, base.minY - lb.minY, lb.maxY - base.maxY))
+  }
+
   setPoints(points: [number, number][]) {
-    this.outline = undefined; this.routedPoints = undefined
+    this._clearArcCache(); this.routedPoints = undefined
     this._points = points; this.markBoundsDirty(); this.computeBoundsBox()
   }
 
   addPoints(...rest: [number, number][]) {
-    this.outline = undefined; this.routedPoints = undefined
+    this._clearArcCache(); this.routedPoints = undefined
     this._points.push(...rest); this.markBoundsDirty(); this.computeBoundsBox()
   }
 
   replacePoints(i: number, n: number, ...rest: [number, number][]) {
-    this.outline = undefined; this.routedPoints = undefined
+    this._clearArcCache(); this.routedPoints = undefined
     this._points.splice(i, n, ...rest); this.markBoundsDirty(); this.computeBoundsBox()
   }
 
@@ -202,7 +231,13 @@ export class Line extends Object2D {
     if (this._points.length === 0) return
     const _style = this.applyStyle(ctx)
     this.tracePath(ctx)
-    for (const method of _style.drawOrder) if (_style[`${method}Style`]) ctx[method]()
+    for (const method of _style.drawOrder) if (_style.hasPaint(method)) ctx[method]()
+    if (this._pathLabel?.text) {
+      const sc = this.getScene()
+      const screenScale = sc && this.isEnableCamera ? Math.max(Math.abs(this.worldScale.x), Math.abs(this.worldScale.y)) * Math.abs(sc.camera.zoom) : 1
+      const fallback = typeof _style.strokeStyle === 'string' ? _style.strokeStyle : '#183452'
+      drawPathLabelOnCanvas(ctx, this.arcTable, this._pathLabel, fallback, sc?.themePalette, sc?.renderPassState.lod ?? 0, screenScale, this.anchorWorldMatrixRef.elements)
+    }
   }
 
   override getLocalContentBounds(out: Bounds = new Bounds()): Bounds {
@@ -244,7 +279,7 @@ export class Line extends Object2D {
   }
 
   override computeBoundsBox(updateParentBoundsBox = true) {
-    this.outline = undefined
+    this._clearArcCache()
     super.computeBoundsBox(updateParentBoundsBox)
   }
 
@@ -292,6 +327,9 @@ export class Line extends Object2D {
   override toJSON() {
     const object = super.toJSON()
     object.points = this._points.map(([x, y]) => [x, y])
+    if (this._pathLabel !== undefined) {
+      object.pathLabel = cloneJsonObject(this._pathLabel as unknown as Record<string, unknown>)
+    }
     return object
   }
 
