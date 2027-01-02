@@ -9,7 +9,7 @@
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  border-radius: var(--dx-radius-lg);
+  border-radius: 9px;
   background: var(--dx-bg-float);
   backdrop-filter: var(--dx-backdrop-blur);
   -webkit-backdrop-filter: var(--dx-backdrop-blur);
@@ -27,22 +27,26 @@
   }
 }
 
-/* 1. 单页默认态：极简轻胶囊（老用户零视觉负担） */
+/* 1. 单页默认态：极简轻胶囊（老用户零视觉负担，外 8px / padding 3px / 内 5px 同心圆角） */
 .dx-page-tabs.is-single {
-  height: 26px;
-  padding: 0 3px 0 8px;
-  gap: 4px;
+  height: 28px;
+  padding: 3px 4px 3px 10px;
+  gap: 5px;
+  border-radius: var(--dx-radius-lg);
 
   .dx-page-tabs__single-name {
-    display: inline-block;
-    max-width: 140px;
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    max-width: 148px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--dx-text-2);
     font-weight: 500;
+    line-height: 1;
     cursor: default;
-    padding: 3px 2px;
+    padding: 0 2px;
     border-radius: var(--dx-radius-sm);
 
     &:hover {
@@ -53,17 +57,20 @@
   .dx-page-tabs__dot {
     color: var(--dx-text-3);
     font-weight: 600;
+    line-height: 1;
   }
 
   .dx-page-tabs__quick-add {
     height: 20px;
-    padding: 0 6px;
+    padding: 0 7px;
     border: none;
-    border-radius: var(--dx-radius-sm);
+    border-radius: 5px;
     background: transparent;
     color: var(--dx-accent-text);
+    font-family: inherit;
     font-size: var(--dx-font-sm);
     font-weight: 600;
+    line-height: 1;
     display: inline-flex;
     align-items: center;
     gap: 2px;
@@ -78,11 +85,12 @@
   }
 }
 
-/* 2. 多页展开态（2~20 页紧凑册页签条） */
+/* 2. 多页展开态（2~20 页高质感同心圆角胶囊分段条：外 9px - padding 3px = 内 6px） */
 .dx-page-tabs.is-multi {
-  height: 28px;
-  padding: 2px;
+  height: 32px;
+  padding: 3px;
   gap: 2px;
+  border-radius: 9px;
 }
 
 .dx-page-tabs__scroll {
@@ -90,6 +98,8 @@
   align-items: center;
   gap: 2px;
   min-width: 0;
+  padding: 1px;
+  margin: -1px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -104,13 +114,16 @@
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  height: 22px;
-  border-radius: 5px;
+  height: 24px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dx-text-2);
-  transition: background-color var(--dx-transition-fast), color var(--dx-transition-fast);
+  transition:
+    background-color var(--dx-transition-fast),
+    color var(--dx-transition-fast),
+    box-shadow var(--dx-transition-fast);
 
-  &:hover {
+  &:hover:not(.is-active) {
     background: var(--dx-hover-bg);
     color: var(--dx-text);
   }
@@ -119,38 +132,48 @@
     background: var(--dx-bg-surface);
     color: var(--dx-accent-text);
     box-shadow:
-      inset 0 2px 0 var(--dx-accent),
-      inset 0 0 0 1px var(--dx-border);
+      0 1px 2px rgba(22, 36, 35, 0.08),
+      inset 0 0 0 1px var(--dx-border-float);
   }
+}
+
+:root[data-theme='dark'] .dx-page-tabs__item.is-active {
+  background: var(--dx-hover-bg);
+  box-shadow:
+    0 1px 2px rgba(4, 10, 9, 0.36),
+    inset 0 0 0 1px var(--dx-accent-border);
 }
 
 .dx-page-tabs__tab-btn {
   flex: 0 0 auto;
   height: 100%;
   max-width: 196px;
-  padding: 0 8px;
+  padding: 0 9px;
   border: none;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   font-family: inherit;
   font-size: var(--dx-font-sm);
   font-weight: 500;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   cursor: pointer;
   white-space: nowrap;
 
   .is-active & {
     font-weight: 600;
     padding-right: 4px;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
   }
 }
 
 .dx-page-tabs__home-dot {
-  width: 5px;
-  height: 5px;
+  width: 5.5px;
+  height: 5.5px;
   border-radius: 50%;
   background: var(--dx-cinnabar);
   flex-shrink: 0;
@@ -160,6 +183,7 @@
   display: block;
   flex: 0 1 auto;
   max-width: 164px;
+  line-height: 1.2;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -168,14 +192,15 @@
 .dx-page-tabs__more-btn {
   width: 18px;
   height: 18px;
-  margin-left: 2px;
+  margin-left: 1px;
   margin-right: 3px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--dx-radius-sm);
-  background: var(--dx-bg-control);
-  color: var(--dx-text-2);
-  font-size: 11px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dx-text-3);
+  font-size: 12px;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -183,7 +208,9 @@
   flex-shrink: 0;
   transition: background-color var(--dx-transition-fast), color var(--dx-transition-fast);
 
-  &:hover {
+  &:hover,
+  &.ant-dropdown-open,
+  &[aria-expanded='true'] {
     background: var(--dx-accent-soft);
     color: var(--dx-accent-text);
   }
@@ -192,25 +219,39 @@
 .dx-page-tabs__rename-input {
   width: 116px;
   height: 20px;
-  margin: 0 3px;
-  padding: 0 5px;
+  margin: 0 2px;
+  padding: 0 6px;
   border: 1px solid var(--dx-accent);
-  border-radius: var(--dx-radius-sm);
+  border-radius: 4px;
   background: var(--dx-bg-surface);
   color: var(--dx-text);
   font-family: var(--dx-font-sans);
   font-size: var(--dx-font-sm);
+  box-shadow: 0 0 0 2px var(--dx-accent-soft);
   outline: none;
 }
 
 .dx-page-tabs__tools {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding-left: 3px;
-  margin-left: 1px;
-  border-left: 1px solid var(--dx-border-strong);
+  padding-left: 5px;
+  margin-left: 2px;
   flex-shrink: 0;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1px;
+    height: 14px;
+    border-radius: 1px;
+    background: var(--dx-border-strong);
+    pointer-events: none;
+  }
 }
 
 .dx-page-tabs__add-wrap {
@@ -219,14 +260,15 @@
 
 .dx-page-tabs__icon-btn,
 .dx-page-tabs__jump-btn {
-  height: 22px;
+  height: 24px;
   border: none;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dx-text-2);
   font-family: var(--dx-font-sans);
   font-size: var(--dx-font-sm);
   font-weight: 500;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -239,6 +281,12 @@
     color: var(--dx-text);
   }
 
+  &[aria-expanded='true'] {
+    background: var(--dx-accent-soft);
+    color: var(--dx-accent-text);
+    font-weight: 600;
+  }
+
   &:disabled {
     color: var(--dx-text-disabled);
     cursor: not-allowed;
@@ -247,55 +295,66 @@
 }
 
 .dx-page-tabs__icon-btn {
-  width: 22px;
+  width: 24px;
   padding: 0;
+  font-size: 12px;
 }
 
 .dx-page-tabs__jump-btn {
-  padding: 0 6px;
+  padding: 0 8px;
   gap: 4px;
   font-variant-numeric: tabular-nums;
 
   .anticon {
-    font-size: 9px;
-    color: var(--dx-text-3);
+    font-size: 9.5px;
+    color: currentColor;
+    opacity: 0.72;
   }
 }
 
-/* 3. 移动端 < 768px（含 390×844）：单触控下拉胶囊（点击区 >= 38~40px，关闭模糊毛玻璃） */
+/* 3. 移动端 < 768px（含 390×844）：单触控下拉胶囊（点击区 >= 38~40px，关闭模糊毛玻璃，外 9px - padding 2px = 内 7px） */
 .dx-page-tabs.is-mobile {
   top: 24px;
   left: 24px;
   height: 40px;
   min-height: 40px;
   max-width: calc(100% - 34px);
-  padding: 0 2px;
+  padding: 2px;
+  border-radius: 9px;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
 .dx-page-tabs__mobile-trigger {
-  height: 38px;
-  min-height: 38px;
+  height: 36px;
+  min-height: 36px;
   max-width: 100%;
-  padding: 0 10px;
+  padding: 0 11px;
   border: none;
-  border-radius: var(--dx-radius-md);
+  border-radius: 7px;
   background: transparent;
   color: var(--dx-text);
   font-family: var(--dx-font-sans);
   font-size: var(--dx-font-sm);
   font-weight: 600;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   cursor: pointer;
   min-width: 0;
+  transition: background-color var(--dx-transition-fast), color var(--dx-transition-fast);
+
+  &[aria-expanded='true'] {
+    background: var(--dx-accent-soft);
+    color: var(--dx-accent-text);
+  }
 
   .dx-page-tabs__mobile-name {
     display: block;
     min-width: 0;
     max-width: 150px;
+    line-height: 1.2;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -304,6 +363,7 @@
   .dx-page-tabs__mobile-count {
     font-family: var(--dx-font-mono);
     font-variant-numeric: tabular-nums;
+    line-height: 1;
     color: var(--dx-accent-text);
     flex-shrink: 0;
   }
