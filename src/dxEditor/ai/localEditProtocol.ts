@@ -6,6 +6,7 @@ import {
 } from '#core/ai/ops'
 import { previewEditOps, type EditOpsPreviewResult } from '#core/ai/preview'
 import { formatDrawingSummaryText, summarizeDrawing } from '#core/ai/reader'
+import type { SetOfMarkPlanResult } from '#core/ai/setOfMarkPlan'
 import { buildDocIndex } from '#core/doc/indexBuilder'
 import { computeIndexedWorldAabb } from '#core/geometry/bounds2d'
 import type { CoreSymbolDef } from '#core/symbol/catalog'
@@ -16,6 +17,7 @@ import type { AiPreviewOverlayBox } from '@/dxEditor/selector/anchorAndAiOverlay
 import { normalizeDocument } from '@/monitor/document'
 import {
   callOpenAiCompatibleChat,
+  type AiChatMessage,
   type AiChatResult,
   type AiProviderId
 } from './aiClient'
@@ -59,6 +61,7 @@ export function buildLocalEditSystemPrompt(options: {
   readonly editor: EditorView
   readonly customSymbols: readonly CustomSymbolDef[]
   readonly selectedUuids?: readonly string[]
+  readonly setOfMarkPlan?: SetOfMarkPlanResult | null
 }): string {
   const doc = options.editor.docStore.doc
   const pageId = options.editor.getActivePageId()
@@ -79,17 +82,20 @@ export function buildLocalEditSystemPrompt(options: {
     options.customSymbols.length > 0
       ? `\n自定义图元: ${options.customSymbols.map(s => `"${s.name}"(${s.ports.length}口)`).join(', ')}`
       : ''
+  const somSection = options.setOfMarkPlan
+    ? `\n\n${options.setOfMarkPlan.promptMappingText}\n提示：截图中的深青色圆角编号牌 1..N 对应上方主对象，朱红/琥珀色编号牌 T1..Tk 对应重叠或待调整文字标签；请严格使用映射表中的真实 uuid 输出操作（切勿把编号 1 或 T1 直接当成 uuid）。`
+    : ''
 
   return `你是 DX 电力与工业组态编辑器的无损局部改图助手。当前画布非空，请保留全部无关既有图元的 uuid、坐标与台账，只输出需要执行的增量操作 JSON。
 
 ## 1. 当前页面紧凑结构大纲（两段式读图第一段）
-${summaryText}${pointsLine}
+${summaryText}${pointsLine}${somSection}
 
 ## 2. 可用内置图元清单
 ${buildBuiltinCatalogCompactText()}${customLine}
 
 ## 3. 输出契约（仅输出 1 个 \`\`\`json 代码块，单批 <= 50 条）
-输出格式为 \`{"ops": [ ... ]}\`，仅允许以下 8 种 EditOp：
+输出格式为 \`{"ops": [ ... ]}\`，仅允许以下 9 种 EditOp：
 - 新增设备（自动挂靠同名标签）：\`{"op":"addDevice","symbol":"断路器","id":"q916","name":"新增馈线开关","near":"b10-1","side":"bottom","gap":24}\`（\`side\` 取 \`top|bottom|left|right\`）
 - 连线（端口为 0-based 下标如 \`q916:1\`，母线直接写 \`b10-1\`）：\`{"op":"connect","from":"b10-1","to":"q916:1","wireId":"q916-bus","name":"母线引线"}\`
 - 断开导线：\`{"op":"disconnect","wire":"导线uuid"}\`
@@ -97,6 +103,7 @@ ${buildBuiltinCatalogCompactText()}${customLine}
 - 重命名：\`{"op":"rename","id":"图元uuid","name":"新名称"}\`
 - 切换开关分合态：\`{"op":"setState","id":"开关uuid","closed":false}\`
 - 移动图元：\`{"op":"move","id":"图元uuid","near":"参考uuid","side":"bottom","gap":60}\`
+- 移动文字标签（解除文字重叠或切换方位，gap 默认 8，范围 0..120）：\`{"op":"moveLabel","id":"标签uuid","side":"right","gap":8,"near":"宿主uuid(可选)"}\`
 - 绑定测点：\`{"op":"bindPoint","id":"图元uuid","point":"测点id","effect":"color"}\``
 }
 
@@ -106,11 +113,18 @@ export function buildLocalEditCopyablePrompt(
     readonly editor: EditorView
     readonly customSymbols: readonly CustomSymbolDef[]
     readonly selectedUuids?: readonly string[]
+    readonly setOfMarkPlan?: SetOfMarkPlanResult | null
   }
 ): string {
   const sys = buildLocalEditSystemPrompt(options)
-  const ask = userAsk.trim() || '请在 10kV Ⅰ段母线旁新增一路馈线开关与负荷并完成连线'
-  return `${sys}\n\n## 用户局部改图需求\n${ask}\n\n请直接输出 \`\`\`json 操作包：`
+  const defaultAsk = options.setOfMarkPlan
+    ? '请结合附带的视口编号截图，将存在遮挡重叠的文字标签（T1..Tk）用 moveLabel 调整到清晰无遮挡方位'
+    : '请在 10kV Ⅰ段母线旁新增一路馈线开关与负荷并完成连线'
+  const ask = userAsk.trim() || defaultAsk
+  const imageAttachNote = options.setOfMarkPlan
+    ? '\n（已附带当前视口编号截图 PNG，请结合图片中的编号徽章与上方映射表输出 EditOp JSON）'
+    : ''
+  return `${sys}\n\n## 用户局部改图需求\n${ask}${imageAttachNote}\n\n请直接输出 \`\`\`json 操作包：`
 }
 
 export function buildLocalEditRepairPrompt(
@@ -347,6 +361,7 @@ export async function requestDirectLocalEditChat(params: {
   readonly userAsk: string
   readonly customSymbols: readonly CustomSymbolDef[]
   readonly selectedUuids?: readonly string[]
+  readonly setOfMark?: { readonly plan: SetOfMarkPlanResult; readonly dataUrl: string } | null
   readonly repairContext?: { readonly previousText: string; readonly issues: readonly EditOpIssue[] }
   readonly signal: AbortSignal
   readonly clientConfig: {
@@ -359,15 +374,23 @@ export async function requestDirectLocalEditChat(params: {
   const systemPrompt = buildLocalEditSystemPrompt({
     editor: params.editor,
     customSymbols: params.customSymbols,
-    selectedUuids: params.selectedUuids
+    selectedUuids: params.selectedUuids,
+    setOfMarkPlan: params.setOfMark?.plan ?? null
   })
-  const messages = params.repairContext
+  const firstUserContent: AiChatMessage['content'] = params.setOfMark?.dataUrl
     ? [
-        { role: 'system' as const, content: systemPrompt },
-        { role: 'user' as const, content: params.userAsk },
-        { role: 'assistant' as const, content: params.repairContext.previousText },
+        { type: 'text', text: params.userAsk },
+        { type: 'image_url', image_url: { url: params.setOfMark.dataUrl } }
+      ]
+    : params.userAsk
+
+  const messages: AiChatMessage[] = params.repairContext
+    ? [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: firstUserContent },
+        { role: 'assistant', content: params.repairContext.previousText },
         {
-          role: 'user' as const,
+          role: 'user',
           content: buildLocalEditRepairPrompt(
             params.repairContext.previousText,
             params.repairContext.issues
@@ -375,8 +398,8 @@ export async function requestDirectLocalEditChat(params: {
         }
       ]
     : [
-        { role: 'system' as const, content: systemPrompt },
-        { role: 'user' as const, content: params.userAsk }
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: firstUserContent }
       ]
 
   return await callOpenAiCompatibleChat({

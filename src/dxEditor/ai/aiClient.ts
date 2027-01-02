@@ -25,7 +25,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = Object.freeze([
     defaultModel: 'glm-4-flash',
     requiresApiKey: true,
     keyGuideUrl: 'https://open.bigmodel.cn',
-    description: '智谱开放平台永久免费模型 glm-4-flash，支持浏览器跨域直连。'
+    description: '智谱开放平台永久免费模型 glm-4-flash（视觉多模态可填 glm-4v-flash），支持浏览器跨域直连。'
   }),
   Object.freeze({
     id: 'siliconflow',
@@ -642,9 +642,26 @@ export function getActiveAiProviderConfig(explicitStorage?: StorageLike): Active
   }
 }
 
+export type AiChatContentPart =
+  | { readonly type: 'text'; readonly text: string }
+  | { readonly type: 'image_url'; readonly image_url: { readonly url: string } }
+
+export type AiChatMessageContent = string | readonly AiChatContentPart[]
+
 export type AiChatMessage = {
   role: 'system' | 'user' | 'assistant'
-  content: string
+  content: AiChatMessageContent
+}
+
+export function hasMultimodalImagePayload(messages: readonly AiChatMessage[]): boolean {
+  for (let i = 0; i < messages.length; i++) {
+    const content = messages[i]?.content
+    if (!Array.isArray(content)) continue
+    for (let j = 0; j < content.length; j++) {
+      if (content[j]?.type === 'image_url') return true
+    }
+  }
+  return false
 }
 
 export type AiChatRequestOptions = {
@@ -666,6 +683,7 @@ export type AiClientErrorCode =
   | 'MISSING_API_KEY'
   | 'UNAUTHORIZED'
   | 'RATE_LIMITED'
+  | 'VISION_NOT_SUPPORTED'
   | 'TIMEOUT'
   | 'ABORTED'
   | 'OLLAMA_CORS_OR_OFFLINE'
@@ -805,14 +823,26 @@ export async function callOpenAiCompatibleChat(
   const endpoint = `${urlCheck.normalizedUrl}/chat/completions`
   const isOllamaLike =
     options.providerId === 'ollama' || urlCheck.isLocalLoopback
+  const hasVisionImage = hasMultimodalImagePayload(options.messages)
 
   try {
+    const serializedMessages = options.messages.map(m => ({
+      role: m.role,
+      content: Array.isArray(m.content)
+        ? m.content.map(part =>
+            part.type === 'image_url'
+              ? { type: 'image_url' as const, image_url: { url: part.image_url.url } }
+              : { type: 'text' as const, text: part.text }
+          )
+        : m.content
+    }))
+
     const response = await fetchFn(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify({
         model,
-        messages: options.messages.map(m => ({ role: m.role, content: m.content })),
+        messages: serializedMessages,
         temperature: typeof options.temperature === 'number' ? options.temperature : 0.2,
         ...(typeof options.maxTokens === 'number' && options.maxTokens > 0
           ? { max_tokens: options.maxTokens }
@@ -847,6 +877,26 @@ export async function callOpenAiCompatibleChat(
           code: 'RATE_LIMITED',
           status: 429,
           message: `请求过于频繁或当前免费额度已达上限（HTTP 429）${upstreamHint ? `：${upstreamHint}` : ''}。请稍后重试、切换其他免费预设，或改用「复制提示词」模式`,
+          canFallbackToCopyPrompt: true
+        }
+      }
+
+      const looksLikeVisionReject =
+        hasVisionImage &&
+        (response.status === 400 ||
+          response.status === 404 ||
+          response.status === 415 ||
+          response.status === 422 ||
+          /image|vision|multimodal|media|image_url|array|unmarshal|unsupported|not support/i.test(
+            upstreamHint
+          ))
+
+      if (looksLikeVisionReject) {
+        return {
+          ok: false,
+          code: 'VISION_NOT_SUPPORTED',
+          status: response.status,
+          message: `当前所选模型（${model}）不支持多模态图片输入（HTTP ${response.status}）${upstreamHint ? `：${upstreamHint}` : ''}。请改填视觉模型（如 gemini-2.5-flash / glm-4v-flash），或一键切回免 Key 模式`,
           canFallbackToCopyPrompt: true
         }
       }

@@ -10,6 +10,7 @@ import {
   CloseOutlined,
   CodeOutlined,
   CopyOutlined,
+  DownloadOutlined,
   EditOutlined,
   ExclamationCircleOutlined,
   LoadingOutlined,
@@ -81,6 +82,14 @@ import {
   stageLocalEditOps,
   type StagedLocalEditState
 } from './localEditProtocol'
+import SetOfMarkAttachmentBar from './SetOfMarkAttachmentBar'
+import {
+  canCopyImageToClipboard,
+  captureEditorViewportSetOfMark,
+  copySetOfMarkImageToClipboard,
+  downloadSetOfMarkImage,
+  type SetOfMarkCaptureSnapshot
+} from './setOfMarkCapture'
 import './aiAssistant.scss'
 
 export type AiAssistantMode = 'nokey' | 'direct'
@@ -96,7 +105,7 @@ const PROVIDER_PILL_LABELS: Record<AiProviderId, string> = {
 }
 
 const EDIT_OP_KEYWORDS_RE =
-  /"op"\s*:\s*"(?:addDevice|connect|disconnect|delete|rename|setState|move|bindPoint)"/
+  /"op"\s*:\s*"(?:addDevice|connect|disconnect|delete|rename|setState|move|moveLabel|bindPoint)"/
 
 function hasAnyConfiguredDirectProvider(): boolean {
   const settings = loadAiSettings()
@@ -285,6 +294,12 @@ export default function AiAssistantDrawer({
 
   const [userAsk, setUserAsk] = useState('')
   const [attachCanvas, setAttachCanvas] = useState<boolean>(() => !isCurrentPageEmpty)
+  const [somEnabled, setSomEnabled] = useState(false)
+  const [somIncludeAllLabels, setSomIncludeAllLabels] = useState(false)
+  const [somSnapshot, setSomSnapshot] = useState<SetOfMarkCaptureSnapshot | null>(null)
+  const [somLoading, setSomLoading] = useState(false)
+  const somCaptureSeqRef = useRef(0)
+  const canCopyImg = useMemo(() => canCopyImageToClipboard(), [])
   const [copiedSuccess, setCopiedSuccess] = useState(false)
   const [fallbackPromptText, setFallbackPromptText] = useState<string | null>(null)
   const [pastedReply, setPastedReply] = useState('')
@@ -421,12 +436,46 @@ export default function AiAssistantDrawer({
       prevPageStateRef.current = { pageId: activePageId, empty: isCurrentPageEmpty }
       setScopeMode(isCurrentPageEmpty ? 'full' : 'patch')
       setAttachCanvas(!isCurrentPageEmpty)
+      if (isCurrentPageEmpty) {
+        setSomEnabled(false)
+        setSomSnapshot(null)
+      }
       if (prev.pageId !== activePageId || isCurrentPageEmpty) {
         setStagedLocalEdit(null)
         editor.setAiPreviewOverlay(null)
       }
     }
   }, [activePageId, isCurrentPageEmpty, editor])
+
+  const refreshSetOfMarkSnapshot = useCallback(
+    async (allLabels = somIncludeAllLabels): Promise<SetOfMarkCaptureSnapshot | null> => {
+      if (isCurrentPageEmpty) return null
+      const seq = ++somCaptureSeqRef.current
+      setSomLoading(true)
+      try {
+        const snap = await captureEditorViewportSetOfMark(editor, {
+          includeAllLabels: allLabels,
+          darkTheme: theme === 'dark'
+        })
+        if (somCaptureSeqRef.current === seq) {
+          setSomSnapshot(snap)
+          setSomLoading(false)
+        }
+        return snap
+      } catch {
+        if (somCaptureSeqRef.current === seq) {
+          setSomLoading(false)
+        }
+        return null
+      }
+    },
+    [somIncludeAllLabels, isCurrentPageEmpty, editor, theme]
+  )
+
+  useEffect(() => {
+    if (!open || activeTab !== 'ai' || !somEnabled || isCurrentPageEmpty) return
+    void refreshSetOfMarkSnapshot(somIncludeAllLabels)
+  }, [open, activeTab, somEnabled, somIncludeAllLabels, isCurrentPageEmpty, revision, activePageId, theme, refreshSetOfMarkSnapshot])
 
   // 严密同步主画布 sky 虚线高亮：抽屉关闭、切到文本代码页、切离选择工具、取消或无有效局部预演时立即清除
   useEffect(() => {
@@ -460,17 +509,23 @@ export default function AiAssistantDrawer({
   const demoPrompts = useMemo(
     () =>
       effectiveScope === 'patch'
-        ? [
-            '在 10kV Ⅰ段母线旁新增一路馈线开关与负荷并连线',
-            '把江北线进线断路器切换为分闸状态',
-            '给当前画布追加两路 10kV 充电桩馈线'
-          ]
+        ? somEnabled
+          ? [
+              '结合编号截图，把存在遮挡重叠的文字标签用 moveLabel 移到清晰位置',
+              '在 10kV Ⅰ段母线旁新增一路馈线开关与负荷并连线',
+              '把江北线进线断路器切换为分闸状态'
+            ]
+          : [
+              '在 10kV Ⅰ段母线旁新增一路馈线开关与负荷并连线',
+              '把江北线进线断路器切换为分闸状态',
+              '给当前画布追加两路 10kV 充电桩馈线'
+            ]
         : [
             '画 10kV 双母线配电室，含母联开关和两路馈线',
             '造一个双电源切换开关图元（上2下1口）',
             isCurrentPageEmpty ? '画光伏储能并网站' : '给当前画布追加两路 10kV 充电桩馈线'
           ],
-    [effectiveScope, isCurrentPageEmpty]
+    [effectiveScope, somEnabled, isCurrentPageEmpty]
   )
 
   const activePageName = activeSummary?.name || editor.project.name || '组态接线图'
@@ -509,38 +564,79 @@ export default function AiAssistantDrawer({
     [message]
   )
 
-  const handleCopyPromptForExternalAi = useCallback(async () => {
-    const prompt =
-      effectiveScope === 'patch'
-        ? buildLocalEditCopyablePrompt(userAsk, {
-            editor,
-            customSymbols: mergedCustomSymbols,
-            selectedUuids: focusedUuids.length > 0 ? focusedUuids : undefined
-          })
-        : buildCopyablePrompt(userAsk, {
-            customSymbols: mergedCustomSymbols,
-            currentCanvasDsl: extractCurrentCanvasContextDsl(),
-            pageName: activePageName
-          })
-    const ok = await copyTextWithFallback(
-      prompt,
-      val => setFallbackPromptText(val || null),
-      '已复制完整提示词，可直接粘贴给豆包 / DeepSeek / Kimi'
-    )
-    if (ok) {
-      setCopiedSuccess(true)
-      window.setTimeout(() => setCopiedSuccess(false), 2400)
+  const ensureActiveSomSnapshot = useCallback(async (): Promise<SetOfMarkCaptureSnapshot | null> => {
+    if (!somEnabled || isCurrentPageEmpty) return null
+    if (somSnapshot && somSnapshot.includeAllLabels === somIncludeAllLabels) {
+      return somSnapshot
     }
-  }, [
-    effectiveScope,
-    userAsk,
-    editor,
-    mergedCustomSymbols,
-    focusedUuids,
-    extractCurrentCanvasContextDsl,
-    activePageName,
-    copyTextWithFallback
-  ])
+    return await refreshSetOfMarkSnapshot(somIncludeAllLabels)
+  }, [somEnabled, isCurrentPageEmpty, somSnapshot, somIncludeAllLabels, refreshSetOfMarkSnapshot])
+
+  const handleSaveSomImage = useCallback(async () => {
+    const snap = await ensureActiveSomSnapshot()
+    if (!snap) return
+    const savedName = downloadSetOfMarkImage(snap.blob, activePageName)
+    message.success(`已保存编号截图「${savedName}」`)
+  }, [ensureActiveSomSnapshot, activePageName, message])
+
+  const handleCopySomImage = useCallback(async () => {
+    const snap = await ensureActiveSomSnapshot()
+    if (!snap) return
+    const ok = await copySetOfMarkImageToClipboard(snap.blob)
+    if (ok) {
+      message.success('已复制编号截图到剪贴板，可直接粘贴给多模态 AI')
+    } else {
+      downloadSetOfMarkImage(snap.blob, activePageName)
+      message.info('当前浏览器限制图片直接写入剪贴板，已自动为你下载编号截图 PNG')
+    }
+  }, [ensureActiveSomSnapshot, activePageName, message])
+
+  const handleCopyPromptForExternalAi = useCallback(
+    async (alsoSaveSomImage = false) => {
+      const activeSom = await ensureActiveSomSnapshot()
+      const prompt =
+        effectiveScope === 'patch'
+          ? buildLocalEditCopyablePrompt(userAsk, {
+              editor,
+              customSymbols: mergedCustomSymbols,
+              selectedUuids: focusedUuids.length > 0 ? focusedUuids : undefined,
+              setOfMarkPlan: activeSom?.plan ?? null
+            })
+          : buildCopyablePrompt(userAsk, {
+              customSymbols: mergedCustomSymbols,
+              currentCanvasDsl: extractCurrentCanvasContextDsl(),
+              pageName: activePageName,
+              setOfMarkMappingText: activeSom?.plan.promptMappingText
+            })
+      if (alsoSaveSomImage && activeSom) {
+        downloadSetOfMarkImage(activeSom.blob, activePageName)
+      }
+      const toastText =
+        alsoSaveSomImage && activeSom
+          ? '已复制含编号映射的提示词并保存编号截图 PNG'
+          : '已复制完整提示词，可直接粘贴给豆包 / DeepSeek / Kimi'
+      const ok = await copyTextWithFallback(
+        prompt,
+        val => setFallbackPromptText(val || null),
+        toastText
+      )
+      if (ok) {
+        setCopiedSuccess(true)
+        window.setTimeout(() => setCopiedSuccess(false), 2400)
+      }
+    },
+    [
+      ensureActiveSomSnapshot,
+      effectiveScope,
+      userAsk,
+      editor,
+      mergedCustomSymbols,
+      focusedUuids,
+      extractCurrentCanvasContextDsl,
+      activePageName,
+      copyTextWithFallback
+    ]
+  )
 
   const applyNewStageResult = useCallback(
     (res: StageAiArtifactsResult, autoRepaired = false) => {
@@ -629,7 +725,13 @@ export default function AiAssistantDrawer({
   )
 
   const handleRunDirectGeneration = async (repairFrom?: StagedLocalEditState) => {
-    const cleanAsk = userAsk.trim() || (repairFrom ? '请修正上一轮局部改图操作' : '')
+    const cleanAsk =
+      userAsk.trim() ||
+      (repairFrom
+        ? '请修正上一轮局部改图操作'
+        : somEnabled && effectiveScope === 'patch'
+          ? '请结合视口编号截图，将重叠遮挡的文字标签用 moveLabel 调整到清晰无遮挡方位'
+          : '')
     if (!cleanAsk) {
       message.warning('请先输入或点选一条组态设计需求')
       return
@@ -645,6 +747,12 @@ export default function AiAssistantDrawer({
     setAutoRepairedBadge(false)
     setRunningPhase(repairFrom ? 'repairing' : 'generating')
 
+    const activeSom = await ensureActiveSomSnapshot()
+    if (controller.signal.aborted) {
+      setRunningPhase(null)
+      return
+    }
+
     if (effectiveScope === 'patch') {
       try {
         const chatRes = await requestDirectLocalEditChat({
@@ -652,6 +760,7 @@ export default function AiAssistantDrawer({
           userAsk: cleanAsk,
           customSymbols: mergedCustomSymbols,
           selectedUuids: focusedUuids.length > 0 ? focusedUuids : undefined,
+          setOfMark: activeSom ? { plan: activeSom.plan, dataUrl: activeSom.dataUrl } : null,
           repairContext: repairFrom
             ? { previousText: repairFrom.rawText, issues: repairFrom.preview.issues }
             : undefined,
@@ -702,6 +811,8 @@ export default function AiAssistantDrawer({
         existingLibrarySymbols: mergedCustomSymbols,
         currentCanvasDsl,
         pageName: activePageName,
+        setOfMarkMappingText: activeSom?.plan.promptMappingText,
+        visionImageDataUrl: activeSom?.dataUrl,
         requireDsl: !asksOnlySymbol,
         signal: controller.signal,
         onStatusChange: phase => setRunningPhase(phase),
@@ -1318,6 +1429,23 @@ export default function AiAssistantDrawer({
                   ))}
                 </div>
 
+                <SetOfMarkAttachmentBar
+                  enabled={somEnabled}
+                  disabled={isCurrentPageEmpty}
+                  includeAllLabels={somIncludeAllLabels}
+                  loading={somLoading}
+                  snapshot={somSnapshot}
+                  canCopyImage={canCopyImg}
+                  onToggleEnabled={next => {
+                    setSomEnabled(next)
+                    if (!next) setSomSnapshot(null)
+                  }}
+                  onToggleIncludeAllLabels={next => setSomIncludeAllLabels(next)}
+                  onRefresh={() => void refreshSetOfMarkSnapshot(somIncludeAllLabels)}
+                  onSaveImage={() => void handleSaveSomImage()}
+                  onCopyImage={() => void handleCopySomImage()}
+                />
+
                 <Input.TextArea
                   aria-label="AI 设计需求"
                   data-testid="ai-ask-input"
@@ -1347,18 +1475,44 @@ export default function AiAssistantDrawer({
                 )}
 
                 {mode === 'nokey' ? (
-                  <Button
-                    type="primary"
-                    block
-                    icon={copiedSuccess ? <CheckCircleOutlined /> : <CopyOutlined />}
-                    data-testid="ai-copy-prompt-btn"
-                    className={`dx-ai-primary-btn${copiedSuccess ? ' is-copied' : ''}`}
-                    onClick={() => void handleCopyPromptForExternalAi()}
-                  >
-                    {copiedSuccess
-                      ? '已复制提示词，去豆包 / DeepSeek 粘贴即可'
-                      : '复制提示词给豆包 / DeepSeek / Kimi'}
-                  </Button>
+                  somEnabled && !isCurrentPageEmpty ? (
+                    <div className="dx-ai-nokey-btn-stack">
+                      <Button
+                        type="primary"
+                        block
+                        icon={copiedSuccess ? <CheckCircleOutlined /> : <DownloadOutlined />}
+                        data-testid="ai-som-copy-and-save-btn"
+                        className={`dx-ai-primary-btn${copiedSuccess ? ' is-copied' : ''}`}
+                        onClick={() => void handleCopyPromptForExternalAi(true)}
+                      >
+                        {copiedSuccess
+                          ? '已复制提示词并保存编号图，去粘贴发图即可'
+                          : '复制提示词 + 保存编号图'}
+                      </Button>
+                      <Button
+                        block
+                        size="small"
+                        icon={<CopyOutlined />}
+                        data-testid="ai-copy-prompt-btn"
+                        onClick={() => void handleCopyPromptForExternalAi(false)}
+                      >
+                        仅复制含编号映射的提示词
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      type="primary"
+                      block
+                      icon={copiedSuccess ? <CheckCircleOutlined /> : <CopyOutlined />}
+                      data-testid="ai-copy-prompt-btn"
+                      className={`dx-ai-primary-btn${copiedSuccess ? ' is-copied' : ''}`}
+                      onClick={() => void handleCopyPromptForExternalAi(false)}
+                    >
+                      {copiedSuccess
+                        ? '已复制提示词，去豆包 / DeepSeek 粘贴即可'
+                        : '复制提示词给豆包 / DeepSeek / Kimi'}
+                    </Button>
+                  )
                 ) : (
                   <div className="dx-ai-direct-actions">
                     {runningPhase ? (
@@ -1479,7 +1633,9 @@ export default function AiAssistantDrawer({
                       className="dx-ai-rescue-btn"
                       onClick={() => void handleRescueToNoKey()}
                     >
-                      改用免 Key 复制本次提示词
+                      {directClientError.code === 'VISION_NOT_SUPPORTED' || somEnabled
+                        ? '一键切回免 Key 模式（复制提示词）'
+                        : '改用免 Key 复制本次提示词'}
                     </Button>
                   )}
                 </section>

@@ -500,3 +500,82 @@ test('W4-MINOR: commitLocalEditOpsToEditor 在 0 净改动（无提交产生）�
   assert.deepEqual(realRes, { ok: true, appliedCount: 1, committed: true })
   assert.equal(docStore.getHistory().undoStack.length, 2)
 })
+
+test('E-W5: callOpenAiCompatibleChat 支持 OpenAI 兼容多模态 image_url 数组载荷，且非视觉模型报错时精准返回 VISION_NOT_SUPPORTED 与免 Key 降级提示', async () => {
+  const samplePngDataUrl =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQIW2NgAAIAAAUAAR4f7BQAAAAASUVORK5CYII='
+
+  let postedPayload = null
+  const okVisionRes = await callOpenAiCompatibleChat({
+    providerId: 'gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    apiKey: 'secret-vision-key-never-leak',
+    model: 'gemini-2.5-flash',
+    messages: [
+      { role: 'system', content: '你是局部改图助手' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: '把重叠标签 T1 移到右侧' },
+          { type: 'image_url', image_url: { url: samplePngDataUrl } }
+        ]
+      }
+    ],
+    fetchImpl: async (_url, init) => {
+      postedPayload = JSON.parse(String(init?.body ?? '{}'))
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            model: 'gemini-2.5-flash',
+            choices: [
+              {
+                message: {
+                  content: '```json\n{"ops":[{"op":"moveLabel","id":"label-cb901","side":"right"}]}\n```'
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  })
+
+  assert.equal(okVisionRes.ok, true)
+  assert.ok(Array.isArray(postedPayload.messages[1].content))
+  assert.deepEqual(postedPayload.messages[1].content[1], {
+    type: 'image_url',
+    image_url: { url: samplePngDataUrl }
+  })
+
+  // 模拟纯文本模型不支持多模态 content array 返回 HTTP 400
+  const rejectVisionRes = await callOpenAiCompatibleChat({
+    providerId: 'zhipu',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    apiKey: 'secret-zhipu-key',
+    model: 'glm-4-flash',
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: '看图调整标签' },
+          { type: 'image_url', image_url: { url: samplePngDataUrl } }
+        ]
+      }
+    ],
+    fetchImpl: async () => ({
+      ok: false,
+      status: 400,
+      async json() {
+        return { error: { message: 'Invalid content: model does not support image_url' } }
+      }
+    })
+  })
+
+  assert.equal(rejectVisionRes.ok, false)
+  assert.equal(rejectVisionRes.code, 'VISION_NOT_SUPPORTED')
+  assert.equal(rejectVisionRes.canFallbackToCopyPrompt, true)
+  assert.match(rejectVisionRes.message, /不支持多模态图片输入/)
+  assert.match(rejectVisionRes.message, /免 Key/)
+})

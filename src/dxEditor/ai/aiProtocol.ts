@@ -57,6 +57,7 @@ export type BuildAiPromptOptions = {
   customSymbols?: readonly CustomSymbolDef[]
   currentCanvasDsl?: string
   pageName?: string
+  setOfMarkMappingText?: string
 }
 
 export type ExtractedAiBlocks = {
@@ -173,6 +174,10 @@ export function buildAiSystemPrompt(options: BuildAiPromptOptions = {}): string 
     typeof options.currentCanvasDsl === 'string' && options.currentCanvasDsl.trim()
       ? `\n## 当前画布现有拓扑（若用户要求在现有图纸基础上修改/扩建，请保留未改动节点并输出完整更新后的 dx-dsl）\n\`\`\`dx-dsl\n${options.currentCanvasDsl.trim()}\n\`\`\`\n`
       : ''
+  const somContext =
+    typeof options.setOfMarkMappingText === 'string' && options.setOfMarkMappingText.trim()
+      ? `\n${options.setOfMarkMappingText.trim()}\n`
+      : ''
 
   return `你是 DX 电力与工业组态编辑器的拓扑设计助手。请严格按以下双代码块协议输出，不要输出无关长篇解释：
 
@@ -194,7 +199,7 @@ ${customLines}
 - 母线声明：\`母线 B1 "10kV I段母线" [电压=10kV]\`；
 - 设备声明：\`<图元名> <节点ID> "<显示名>"\`，自定义图元名若含空格必须加双引号（如 \`"双电源ATS" ATS1 "备用切换"\`）；
 - 可选方括号属性：开关状态 \`[合闸]\` / \`[分闸]\`，拓扑角色 \`[角色=电源]\` / \`[角色=开关]\` / \`[角色=隔离]\` / \`[角色=负荷]\` / \`[角色=接地]\`；
-- 拓扑连线：\`S1 -> QF1 -> B1\`（3 端口及以上设备可指定 1-based 端口号如 \`ATS1:1\`），同层分段母联写 \`B1 -- QF100 -- B2\`。${canvasContext}`
+- 拓扑连线：\`S1 -> QF1 -> B1\`（3 端口及以上设备可指定 1-based 端口号如 \`ATS1:1\`），同层分段母联写 \`B1 -- QF100 -- B2\`。${canvasContext}${somContext}`
 }
 
 /**
@@ -1107,6 +1112,8 @@ export type RunDirectAiGenerationOptions = {
   existingLibrarySymbols?: readonly CustomSymbolDef[]
   currentCanvasDsl?: string
   pageName?: string
+  setOfMarkMappingText?: string
+  visionImageDataUrl?: string
   requireDsl?: boolean
   signal?: AbortSignal
   /** 状态阶段变化回调（首轮请求 generating / 自动纠错重试 repairing） */
@@ -1167,12 +1174,20 @@ export async function runDirectAiGeneration(
   const systemPrompt = buildAiSystemPrompt({
     customSymbols: existingSymbols,
     currentCanvasDsl: options.currentCanvasDsl,
-    pageName: options.pageName
+    pageName: options.pageName,
+    setOfMarkMappingText: options.setOfMarkMappingText
   })
+
+  const firstUserContent: AiChatMessage['content'] = options.visionImageDataUrl
+    ? [
+        { type: 'text', text: options.userAsk.trim() },
+        { type: 'image_url', image_url: { url: options.visionImageDataUrl } }
+      ]
+    : options.userAsk.trim()
 
   const messages: AiChatMessage[] = [
     { role: 'system', content: systemPrompt },
-    { role: 'user', content: options.userAsk.trim() }
+    { role: 'user', content: firstUserContent }
   ]
 
   const rawResponses: string[] = []
