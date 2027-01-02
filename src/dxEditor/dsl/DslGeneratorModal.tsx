@@ -6,7 +6,7 @@ import {
 } from '@ant-design/icons'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { getEffectiveLineRole, isEffectiveBusbar } from '#core/topology/lineRole'
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import type { EditorView } from '@/dxEditor'
 import { BUILTIN_SYMBOL_IDS_SET } from '@/dxEditor/customSymbol/schema'
 import { listCustomSymbols, subscribeCustomSymbols } from '@/dxEditor/customSymbol/store'

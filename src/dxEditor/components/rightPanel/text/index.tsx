@@ -7,7 +7,7 @@
  */
 import { Collapse, ColorPicker, Select } from 'antd'
 import { useContext } from 'react'
-import { type Box, type Text, TextStyle, type TextStyleType } from '@/dxCanvas'
+import { type Box, type Text, TextStyle, type TextStyleType } from '@dx/canvas'
 import { updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import EditorContext from '@/dxEditor/context'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'

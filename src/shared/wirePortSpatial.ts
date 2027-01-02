@@ -8,7 +8,7 @@ import {
   isSameWireConnection
 } from '#core/topology/wireData'
 import type { SymbolPortDir } from '#core/types'
-import { getSymbolPorts, Group, Img, Line, Object2D, Vector2 } from '@/dxCanvas'
+import { getSymbolPorts, Group, Img, Line, Object2D, Vector2 } from '@dx/canvas'
 
 export { isEffectiveBusbar, type LineRole }
 export type PortDir = SymbolPortDir

@@ -8,7 +8,7 @@ before(async () => {
   globalThis.Image = class {}
   globalThis.document = { createElement: () => ({ getContext: () => ({}) }) }
   vite = await createServer({ configFile:false, logLevel:'silent', appType:'custom',
-    resolve:{ alias:{'@':path.resolve('src')} },server:{middlewareMode:true,hmr:false,watch:null},
+    resolve:{ alias:{'@dx/canvas/schema': path.resolve('src/dxCanvas/schema.ts'), '@dx/canvas': path.resolve('src/dxCanvas/index.ts'), '@':path.resolve('src')} },server:{middlewareMode:true,hmr:false,watch:null},
     optimizeDeps:{noDiscovery:true} })
   const load = name => vite.ssrLoadModule('/src/monitor/'+name+'.ts')
   canvas = await vite.ssrLoadModule('/src/dxCanvas/index.ts')

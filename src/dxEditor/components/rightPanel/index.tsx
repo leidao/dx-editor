@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, ColorPicker } from 'antd'
 import { AppstoreAddOutlined, GroupOutlined, UngroupOutlined, ArrowUpOutlined } from '@ant-design/icons'
-import { Text, Line, Img, Box, Rect, Ellipse, Object2D, Group } from '@/dxCanvas'
+import { Text, Line, Img, Box, Rect, Ellipse, Object2D, Group } from '@dx/canvas'
 import { inspectSelectionForSymbol } from '@/dxEditor/customSymbol/selectionInspect'
 import { updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import { groupSelection, ungroupSelection } from '@/dxEditor/grouping'

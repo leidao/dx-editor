@@ -1,4 +1,4 @@
-import { Ellipse, Group, type IPointerEvent } from '@/dxCanvas'
+import { Ellipse, Group, type IPointerEvent } from '@dx/canvas'
 import { bayDiagram } from '@/monitor/bays/diagram'
 import { planBay, type BayInput } from '@/monitor/bays/model'
 import type { Position } from '@/monitor/diagram'

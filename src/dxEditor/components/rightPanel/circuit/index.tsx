@@ -1,4 +1,4 @@
-import { Img } from '@/dxCanvas'
+import { Img } from '@dx/canvas'
 import GeometrySetting from '../geometry'
 
 const CircuitSetting = ({ selectList }: { selectList: Img[] }) =>

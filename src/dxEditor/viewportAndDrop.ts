@@ -1,4 +1,4 @@
-import { Text, type FitPadding, type Object2D } from '@/dxCanvas'
+import { Text, type FitPadding, type Object2D } from '@dx/canvas'
 import {
   canonicalizeDraftObject,
   insertRecordsCommand

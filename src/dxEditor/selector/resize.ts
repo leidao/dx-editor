@@ -1,4 +1,4 @@
-import { Ellipse, getSymbolPorts, Img, Rect, Vector2, type Object2D } from '@/dxCanvas'
+import { Ellipse, getSymbolPorts, Img, Rect, Vector2, type Object2D } from '@dx/canvas'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'
 import { isVisibleInTree } from '../visibility'
 

@@ -1,6 +1,7 @@
 import {
   Bounds,
   Box,
+  Creator,
   DEFAULT_MAX_LAYER_PIXELS,
   Group,
   Line,
@@ -12,10 +13,9 @@ import {
   Vector2,
   ViewportController,
   type FitPadding
-} from '@/dxCanvas'
+} from '@dx/canvas'
 import type { Grid25DVfxMeta, GridLabelLodEntry } from '#core/plugins/gridNodeMapPlugin'
 import type { PartialRoutingConfig } from '#core/topology/parallelLanes'
-import { Creator } from '@/dxCanvas/utils'
 import {
   createThemeColorResolver,
   type CanvasThemeProfile

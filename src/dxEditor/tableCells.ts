@@ -1,4 +1,4 @@
-import { TABLE_LIMITS } from '@/dxCanvas/objects/drawingTable'
+import { TABLE_LIMITS } from '@dx/canvas/schema'
 import type { Entity } from '@/monitor/model'
 
 export const registerCells = (entities: Entity[]) => [

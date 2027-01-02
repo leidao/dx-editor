@@ -1,4 +1,4 @@
-import { Bounds, Line, Object2D, Vector2 } from '@/dxCanvas'
+import { Bounds, Line, Object2D, Vector2 } from '@dx/canvas'
 import type { EditorView } from '..'
 import type { ICursor } from '../cursor/cursorManager'
 import { getEditingTextUuid, isVisibleInTree, visibleBounds } from '../visibility'

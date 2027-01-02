@@ -1,5 +1,5 @@
 import isEqual from 'lodash/isEqual'
-import { Group, Img, Line, Vector2, type IObject, type Object2D } from '@/dxCanvas'
+import { Group, Img, Line, Vector2, type IObject, type Object2D } from '@dx/canvas'
 import type { EditorView } from './index'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'
 import { assertProject } from '@/monitor/validation'

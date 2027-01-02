@@ -27,7 +27,7 @@ function makeVite() {
   return createServer({
     configFile: false, logLevel: 'silent', appType: 'custom',
     plugins: [{ name: 'ignore-scss', enforce: 'pre', resolveId: id => (id.endsWith('.scss') ? `\0scss:${id}.js` : null), load: id => (id.startsWith('\0scss:') ? 'export default ""' : null) }],
-    resolve: { alias: { '@': path.resolve('src') } }, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true }
+    resolve: { alias: { '@dx/canvas/schema': path.resolve('src/dxCanvas/schema.ts'), '@dx/canvas': path.resolve('src/dxCanvas/index.ts'), '@': path.resolve('src') } }, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true }
   })
 }
 let server, dx, docMod, cjMod, pagesMod, tableMod, visMod, selAreaMod

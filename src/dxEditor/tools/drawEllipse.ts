@@ -1,5 +1,5 @@
 import type { StopId } from '#core/doc/types'
-import { Ellipse, IPointerEvent, Vector2 } from '@/dxCanvas'
+import { Ellipse, IPointerEvent, Vector2 } from '@dx/canvas'
 import {
   canonicalizeDraftObject,
   insertRecordsCommand,

@@ -37,7 +37,7 @@ test('DX-DEP-001：拦截 src/core 运行时导入 react/antd/dxCanvas 及访问
   const { dir, baselinePath } = makeTempFixture(
     {
       'src/dxCanvas/index.ts': 'export class Group {}\nexport type IObject = { tag: string }\n',
-      'src/core/clean.ts': "import type { IObject } from '@/dxCanvas'\nexport const ok = (x: IObject) => x.tag\n",
+      'src/core/clean.ts': "import type { IObject } from '@dx/canvas'\nexport const ok = (x: IObject) => x.tag\n",
       'src/core/badReact.ts': "import React from 'react'\nexport const x = React\n",
       'src/core/badCanvas.ts': "import { Group } from '../dxCanvas/index'\nexport const g = Group\n",
       'src/core/badDom.ts': 'export const title = () => document.title + window.innerWidth\n',
@@ -127,7 +127,7 @@ test('DX-DEP-004 & DX-CYCLE-001：白名单拦截 src/shared 越界依赖（含�
     'src/core/typeA.ts': "import type { TypeB } from '#core/typeB'\nexport type TypeA = { b?: TypeB }\nexport const x = 1\n",
     'src/core/typeB.ts': "import type { TypeA } from '#core/typeA'\nimport { x } from '#core/typeA'\nexport type TypeB = { a?: TypeA }\nexport const y = x + 1\n",
     'src/shared/goodShared.ts':
-      "import { x } from '#core/typeA'\nimport { Vector2 } from '@/dxCanvas'\nimport type { AppMode } from '@/App'\nexport type M = AppMode\nexport const ok = [x, Vector2]\n",
+      "import { x } from '#core/typeA'\nimport { Vector2 } from '@dx/canvas'\nimport type { AppMode } from '@/App'\nexport type M = AppMode\nexport const ok = [x, Vector2]\n",
     'src/shared/badShared.ts': "import { aVal } from '@/dxEditor/a'\nexport const s = aVal\n",
     'src/shared/badEntryApp.ts': "import { App } from '@/App'\nexport const appRef = App\n",
     'src/shared/badEntryMain.ts': "import { boot } from '../main'\nexport const bRef = boot\n"
@@ -161,6 +161,49 @@ test('DX-DEP-004 & DX-CYCLE-001：白名单拦截 src/shared 越界依赖（含�
     )
     assert.equal(res.errors.some(e => e.rule === 'DX-CYCLE-001' && e.detail.includes('src/dxEditor/a.ts')), true)
     assert.equal(res.errors.some(e => e.detail.includes('src/core/typeA.ts')), false)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('DX-DEP-005：拦截 src/dxCanvas 业务/外部导入与外层生产源码深路径导入，放行 @dx/canvas 与 @dx/canvas/schema', () => {
+  const { dir, baselinePath } = makeTempFixture(
+    {
+      'src/core/types.ts': 'export type CoreDoc = { id: string }\n',
+      'src/dxEditor/editor.ts': 'export const editorName = "dx"\n',
+      'src/monitor/model.ts': 'export const SCHEMA_VERSION = 2\n',
+      'src/nodemap/case.ts': 'export const caseId = "nm"\n',
+      'src/shared/theme.ts': 'export const theme = "light"\n',
+      'src/dxCanvas/schema.ts': 'export const MAX_CURVE_KNOTS = 2048\nexport type PathKind = "straight"\n',
+      'src/dxCanvas/objects/Line.ts': 'export type LineJumpArc = { segmentIndex: number }\nexport class Line {}\n',
+      'src/dxCanvas/event/index.ts': 'export class IPointerEvent {}\n',
+      'src/dxCanvas/index.ts': "export * from './schema'\nexport * from './objects/Line'\nexport * from './event'\n",
+      'src/dxCanvas/badCore.ts': "import type { CoreDoc } from '#core/types'\nexport type T = CoreDoc\n",
+      'src/dxCanvas/badEditor.ts': "import { editorName } from '@/dxEditor/editor'\nexport const e = editorName\n",
+      'src/dxCanvas/badMonitor.ts': "import { SCHEMA_VERSION } from '@/monitor/model'\nexport const v = SCHEMA_VERSION\n",
+      'src/dxCanvas/badNodemap.ts': "import { caseId } from '@/nodemap/case'\nexport const c = caseId\n",
+      'src/dxCanvas/badShared.ts': "import { theme } from '@/shared/theme'\nexport const t = theme\n",
+      'src/dxCanvas/badReact.ts': "import React from 'react'\nimport { Button } from 'antd'\nexport const ui = [React, Button]\n",
+      'src/dxEditor/goodConsumer.ts':
+        "import { Line, IPointerEvent } from '@dx/canvas'\nimport { MAX_CURVE_KNOTS, type PathKind } from '@dx/canvas/schema'\nexport const ok = [Line, IPointerEvent, MAX_CURVE_KNOTS] as const\nexport type K = PathKind\n",
+      'src/monitor/goodSchemaOnly.ts':
+        "import { MAX_CURVE_KNOTS } from '@dx/canvas/schema'\nexport const limit = MAX_CURVE_KNOTS\n",
+      'src/dxEditor/badDeepEvent.ts': "import { IPointerEvent } from '@/dxCanvas/event'\nexport const ev = IPointerEvent\n",
+      'src/shared/badDeepType.ts': "import type { LineJumpArc } from '@/dxCanvas/objects/Line'\nexport type A = LineJumpArc\n",
+      'src/monitor/badRelDeep.ts': "import { MAX_CURVE_KNOTS } from '../dxCanvas/schema'\nexport const k = MAX_CURVE_KNOTS\n",
+      'src/dxEditor/badAliasSubpath.ts': "import { Line } from '@dx/canvas/objects/Line'\nexport const l = Line\n"
+    },
+    [{ rule: 'DX-DEP-005', from: 'src/dxEditor/badDeepEvent.ts', target: 'src/dxCanvas/event' }]
+  )
+
+  try {
+    const res = checkDeps({ rootDir: dir, baselinePath })
+    assert.equal(res.ok, false)
+    const dep005 = res.errors.filter(e => e.rule === 'DX-DEP-005')
+    // 1 条非法基线豁免 + 7 条 dxCanvas 内部越界（core/editor/monitor/nodemap/shared/react/antd）+ 4 条外层深路径 = 12 条
+    assert.equal(dep005.length, 12)
+    assert.equal(res.errors.some(e => e.from === 'src/dxEditor/goodConsumer.ts'), false)
+    assert.equal(res.errors.some(e => e.from === 'src/monitor/goodSchemaOnly.ts'), false)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

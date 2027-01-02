@@ -1,4 +1,4 @@
-import { Bounds, Box, Group, type Object2D } from '@/dxCanvas'
+import { Bounds, Box, Group, type Object2D } from '@dx/canvas'
 import { hasInk } from '@/monitor/ink'
 
 type EditingEditorLike = {

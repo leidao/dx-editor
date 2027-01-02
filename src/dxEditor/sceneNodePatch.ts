@@ -1,5 +1,5 @@
 import { clonePlainValue } from '#core/doc/valueUtils'
-import { Box, Creator, Ellipse, Group, Img, Line, Rect, Text, type IObject, type Object2D } from '@/dxCanvas'
+import { Box, Creator, Ellipse, Group, Img, Line, Rect, Text, type IObject, type Object2D } from '@dx/canvas'
 
 export interface PatchNodeOptions {
   readonly editingTextUuid?: string

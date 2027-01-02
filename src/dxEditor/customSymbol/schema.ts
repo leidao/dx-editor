@@ -5,7 +5,7 @@ import {
   roundSvg6,
   utf8ByteLength
 } from '#core/svg/svgSafe'
-import { Group, Img, setSymbolPorts, type IObject } from '@/dxCanvas'
+import { Group, Img, setSymbolPorts, type IObject } from '@dx/canvas'
 import { isPortDir, type PortDir } from '@/shared/wireConnections'
 import { checkImage } from '@/monitor/document'
 import {

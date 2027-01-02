@@ -1,7 +1,7 @@
 import { Empty, Input } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
 import { useContext, useLayoutEffect, useMemo, useReducer, useState } from 'react'
-import { Group, Object2D } from '@/dxCanvas'
+import { Group, Object2D } from '@dx/canvas'
 import type { EditorView } from '@/dxEditor'
 import { moveLayerAfterTargetCommand, updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import EditorContext from '@/dxEditor/context'

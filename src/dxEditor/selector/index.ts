@@ -12,11 +12,10 @@ import { getCommandHost } from '../commands/runtime'
 import { pendingShape } from '../design'
 import { getClosestTimesVal } from "../utils"
 import globalConfig from '../config'
-import { Box, Group, Img, IObject, Object2D, Rect, Text } from "@/dxCanvas"
+import { Box, Group, Img, IObject, IPointerEvent, Object2D, Rect, Text } from '@dx/canvas'
 import { PointerEvent, DragEvent, EditorEvent, KeyEvent } from '../event'
 import { LeafList } from "./leafList"
 import { EditToolCreator } from "./editTool/EditToolCreator"
-import { IPointerEvent } from "@/dxCanvas/event"
 import { VirtualGroup } from "./virtualGroup"
 import EditOuter from "./editTool/editTool"
 import ImgEditOuter from "./editOuter/imgEditOuter"

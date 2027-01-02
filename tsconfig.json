@@ -22,6 +22,8 @@
     "jsx": "react-jsx",
     "baseUrl": "./",
     "paths": {
+      "@dx/canvas": ["src/dxCanvas/index.ts"],
+      "@dx/canvas/schema": ["src/dxCanvas/schema.ts"],
       "@/*": ["src/*"],
       "#core/*": ["src/core/*"]
     }

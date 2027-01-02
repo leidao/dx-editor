@@ -1,7 +1,7 @@
 import type { Commit, DocHistoryState, Patch } from '#core/doc/types'
 import { applyRecordChanges } from '#core/doc/valueUtils'
 import type { IObject, Project } from '#core/types'
-import type { Object2D } from '@/dxCanvas'
+import type { Object2D } from '@dx/canvas'
 import type { EditorView } from '@/dxEditor'
 import { EditorEvent } from '@/dxEditor/event'
 import { describeCommit } from './describeEdit'

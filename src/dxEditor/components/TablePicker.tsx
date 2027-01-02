@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { App, Button, Popover } from 'antd'
-import { emptyTable, TABLE_LIMITS, type DrawingTable } from '@/dxCanvas/objects/drawingTable'
+import { emptyTable, TABLE_LIMITS, type DrawingTable } from '@dx/canvas/schema'
 import type { EditorView } from '@/dxEditor'
 import { registerCells } from '../tableCells'
 import './tablePicker.scss'

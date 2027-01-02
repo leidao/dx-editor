@@ -1,4 +1,4 @@
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import { analyzeDrawingTopology, getEffectiveLineRole } from '#core/topology/topologyCore'
 import { bindingPoints, buildMultiPageReferenceIndex, buildReferenceIndex, restrictions } from './references'
 import { EFFECTS, getAllowedConditions, type Binding, type Drawing, type Point } from './model'

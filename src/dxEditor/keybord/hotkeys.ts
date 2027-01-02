@@ -12,7 +12,7 @@ import { applyPosesCommand, removeNodesCommand, translateNodesInTx } from '../co
 import { getCommandHost } from '../commands/runtime'
 import { assertEditGeometry } from '@/monitor/document'
 import { designChildren, pendingShape, snapshotChildren } from '../design'
-import { Bounds, Group, type Object2D } from '@/dxCanvas'
+import { Bounds, Group, type Object2D } from '@dx/canvas'
 import type { EditorView } from "../editorTypes";
 import { EditorEvent } from "../event";
 import { collectVisibleBoundsNodes, getEditingTextUuid, isVisibleInTree, visibleBounds } from '../visibility';

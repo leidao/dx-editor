@@ -5,7 +5,7 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-10-23 10:23:43
  */
-import { Object2D } from "@/dxCanvas"
+import { Object2D } from "@dx/canvas"
 
 export class LeafList {
 

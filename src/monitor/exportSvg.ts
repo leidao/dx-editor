@@ -11,8 +11,8 @@ import type { PartialRoutingConfig } from '#core/topology/parallelLanes'
 import {
   Box, Ellipse, Group, Img, Line, Matrix3, Rect, Text, Vector2,
   type BasicStyleType, type Object2D, type StandStyleType, type TextStyleType
-} from '@/dxCanvas'
-import type { DrawingTable } from '@/dxCanvas/objects/drawingTable'
+} from '@dx/canvas'
+import type { DrawingTable } from '@dx/canvas/schema'
 import { getLineRole, syncWireConnections } from '@/shared/wireConnections'
 import { syncWireJumpArcs } from '@/shared/wireRouting'
 import { normalizeDocument } from './document'

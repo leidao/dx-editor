@@ -1,5 +1,5 @@
 import { DisjointSet } from '#core/topology/topologyCore'
-import { getSymbolPorts, Group, Img, Line, type Object2D } from '@/dxCanvas'
+import { getSymbolPorts, Group, Img, Line, type Object2D } from '@dx/canvas'
 import {
   getLineRole,
   isBusbar,

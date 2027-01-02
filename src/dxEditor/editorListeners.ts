@@ -1,5 +1,4 @@
-import { OrbitEvent } from '@/dxCanvas'
-import type { IPointerEvent } from '@/dxCanvas/event'
+import { OrbitEvent, type IPointerEvent } from '@dx/canvas'
 import { subscribeCanvasFollowTheme, subscribeWorkbenchTheme } from '@/shared/themeStore'
 import globalConfig from './config'
 import type { EditorRuntimeHost } from './editorTypes'

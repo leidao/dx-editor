@@ -12,10 +12,9 @@ import { hasRoom } from '../design'
 import type { EditorView } from '../editorTypes'
 import ToolBase from './toolBase'
 import globalConfig from '@/dxEditor/config'
-import { Text } from '@/dxCanvas'
+import { IPointerEvent, Text } from '@dx/canvas'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import { EditorEvent, PointerEvent } from '@/dxEditor/event'
-import { IPointerEvent } from '@/dxCanvas/event'
 export default class ToolDrawText extends ToolBase {
   readonly type = 'drawText'
   private createdText: Text | null = null

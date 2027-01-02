@@ -1,5 +1,5 @@
 import { getHostWorldReferencePoint, getLabelAnchor } from '#core/doc/anchor'
-import { Object2D } from '@/dxCanvas'
+import { Object2D } from '@dx/canvas'
 import type { EditorView } from '..'
 import { getEditingTextUuid, isVisibleInTree, visibleBounds } from '../visibility'
 

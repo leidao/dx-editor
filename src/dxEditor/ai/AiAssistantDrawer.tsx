@@ -28,7 +28,7 @@ import {
   useSyncExternalStore
 } from 'react'
 import type { Commit } from '#core/doc/types'
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import type { EditorView } from '@/dxEditor'
 import type { CustomSymbolDef } from '@/dxEditor/customSymbol/schema'
 import {

@@ -1,7 +1,6 @@
 import { getActivePageIdOf } from '#core/doc/indexBuilder'
 import type { Commit, DocStore } from '#core/doc/store'
-import { Group, type IObject, type Object2D } from '@/dxCanvas'
-import { Creator } from '@/dxCanvas/utils'
+import { Creator, Group, type IObject, type Object2D } from '@dx/canvas'
 import {
   emptyProject,
   MAX_PAGE_NAME_LENGTH,

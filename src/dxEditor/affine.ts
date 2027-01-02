@@ -1,4 +1,4 @@
-import { Matrix3, type Object2D } from '@/dxCanvas'
+import { Matrix3, type Object2D } from '@dx/canvas'
 
 export type Pose = {
   position: [number, number]

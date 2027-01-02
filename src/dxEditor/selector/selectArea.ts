@@ -1,4 +1,4 @@
-import { Bounds, Rect, Vector2 } from "@/dxCanvas";
+import { Bounds, Rect, Vector2 } from "@dx/canvas";
 import type { EditorView } from "../editorTypes";
 import { getEditingTextUuid, visibleBounds } from "../visibility";
 

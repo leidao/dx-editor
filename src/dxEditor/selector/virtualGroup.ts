@@ -6,7 +6,7 @@
  * @LastEditTime: 2024-11-07 09:38:23
  */
 
-import { Bounds, Object2D } from "@/dxCanvas"
+import { Bounds, Object2D } from "@dx/canvas"
 
 
 class VirtualGroup {

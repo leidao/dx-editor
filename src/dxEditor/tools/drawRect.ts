@@ -1,5 +1,5 @@
 import type { StopId } from '#core/doc/types'
-import { IPointerEvent, Rect, Vector2 } from '@/dxCanvas'
+import { IPointerEvent, Rect, Vector2 } from '@dx/canvas'
 import {
   canonicalizeDraftObject,
   insertRecordsCommand,
@@ -12,7 +12,7 @@ import { getClosestTimesVal } from '@/dxEditor/utils'
 import ToolBase from './toolBase'
 import { hasRoom } from '../design'
 import type { EditorView } from '@/dxEditor'
-import { emptyTable, type DrawingTable } from '@/dxCanvas/objects/drawingTable'
+import { emptyTable, type DrawingTable } from '@dx/canvas/schema'
 
 export type TablePlacement = { name: string, table: DrawingTable }
 

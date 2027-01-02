@@ -1,4 +1,4 @@
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import { createBinding, type Binding, type Drawing, type Point } from '../model'
 import { formatValue } from '../rules'
 import { heatStationProject } from './plant'

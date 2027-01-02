@@ -16,7 +16,7 @@ import {
   type ThemePaletteService,
   unbindDetachedNodePainter,
   Vector2
-} from '@/dxCanvas'
+} from '@dx/canvas'
 import { syncWireConnections } from '@/shared/wireConnections'
 import { syncWireJumpArcs, type ParallelLaneOptions } from '@/shared/wireRouting'
 import { alignMovingEnds, attachMovingEnds, type MovingEnd } from './wires'

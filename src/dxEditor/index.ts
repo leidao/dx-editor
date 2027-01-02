@@ -4,14 +4,14 @@ import isEqual from 'lodash/isEqual'
 import {
   Camera,
   DEFAULT_MAX_LAYER_PIXELS,
+  EventDispatcher,
   Group,
   Scene,
   ViewportController,
   type FitPadding,
   type IObject,
   type Object2D
-} from '@/dxCanvas'
-import { EventDispatcher } from '@/dxCanvas/event'
+} from '@dx/canvas'
 import { chengjiangStation } from '@/monitor/chengjiang/drawing'
 import {
   emptyProject,

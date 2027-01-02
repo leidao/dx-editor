@@ -56,7 +56,7 @@ before(async () => {
   // Vite is used only as the repository's TS loader, with no listening port or file watcher.
   vite = await createServer({
     configFile: false, logLevel: 'silent', appType: 'custom',
-    resolve: { alias: { '@': path.resolve('src') } },
+    resolve: { alias: { '@dx/canvas/schema': path.resolve('src/dxCanvas/schema.ts'), '@dx/canvas': path.resolve('src/dxCanvas/index.ts'), '@': path.resolve('src') } },
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true }
   })

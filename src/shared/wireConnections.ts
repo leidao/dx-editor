@@ -2,7 +2,7 @@ import { getLabelAnchor, withLabelAnchor } from '#core/doc/anchor'
 import type { Tx } from '#core/doc/types'
 import { applyAffineToPoint, getAnchorWorldMatrix } from '#core/geometry/transform2d'
 import { isEffectiveBusbar } from '#core/topology/lineRole'
-import { Group, Img, Line, Object2D, Vector2 } from '@/dxCanvas'
+import { Group, Img, Line, Object2D, Vector2 } from '@dx/canvas'
 import {
   getConnectionWorldPoint,
   isBusbar,

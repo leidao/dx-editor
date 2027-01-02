@@ -68,6 +68,8 @@ export default defineConfig({
   resolve: {
     alias: {
       // 路径别名设置
+      '@dx/canvas/schema': path.resolve(__dirname, 'src/dxCanvas/schema.ts'),
+      '@dx/canvas': path.resolve(__dirname, 'src/dxCanvas/index.ts'),
       '@': path.resolve(__dirname, 'src'),
       '~': path.resolve(__dirname, 'node_modules/')
     }

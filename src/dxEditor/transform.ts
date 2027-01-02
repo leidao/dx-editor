@@ -1,4 +1,4 @@
-import { Line, type Object2D } from '@/dxCanvas'
+import { Line, type Object2D } from '@dx/canvas'
 import type { Pose } from './affine'
 
 export function applyPose(node: Object2D, pose: Pose) {

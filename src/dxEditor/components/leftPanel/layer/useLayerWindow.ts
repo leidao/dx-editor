@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Group, type Object2D } from '@/dxCanvas'
+import { Group, type Object2D } from '@dx/canvas'
 import type { LayerFocus } from '@/dxEditor/layerAccess'
 
 type Row = { obj: Object2D, depth: number }

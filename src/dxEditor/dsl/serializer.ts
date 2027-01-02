@@ -1,5 +1,5 @@
 import { getEffectiveLineRole } from '#core/topology/lineRole'
-import { Matrix3, Vector2, type IObject } from '@/dxCanvas'
+import { Matrix3, Vector2, type IObject } from '@dx/canvas'
 import { getBuiltinSymbolById } from '@/dxEditor/customSymbol/builtinSymbols'
 import {
   extractProjectCustomSymbols,

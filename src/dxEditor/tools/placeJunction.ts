@@ -1,4 +1,4 @@
-import { Line, type IPointerEvent } from '@/dxCanvas'
+import { Line, type IPointerEvent } from '@dx/canvas'
 import { PointerEvent } from '../event'
 import { WireSnapMarker } from '../selector/selectionLayer'
 import { branchTarget, insertJunction } from '../junction'

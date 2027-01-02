@@ -1,5 +1,13 @@
-import { Bounds, Box, Group, Line, type Object2D, type Scene, Vector2 } from '@/dxCanvas'
-import { distancePointToLineSegment } from '@/dxCanvas/objects/ObjectUtils'
+import {
+  Bounds,
+  Box,
+  distancePointToLineSegment,
+  Group,
+  Line,
+  type Object2D,
+  type Scene,
+  Vector2
+} from '@dx/canvas'
 import type { Binding, Drawing, PageLink } from '../model'
 import { hasInk } from '../ink'
 import { getActiveDrawingPage, getAllDrawingPages, isMultiPageDrawing, readObjectPageLink } from '../pages'

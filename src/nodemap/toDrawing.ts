@@ -1,4 +1,4 @@
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import { createPoint, emptyProject, type Drawing, type Entity, type Point } from '@/monitor/model'
 import { EDGE_CATEGORY_LABELS, NODE_CATEGORY_LABELS } from './parser'
 import { NODE_MAP_THEMES, nodeVisualRadius } from './theme'

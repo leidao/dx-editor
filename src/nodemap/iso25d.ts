@@ -1,4 +1,4 @@
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import { createBinding, type Binding, type Drawing, type Project } from '@/monitor/model'
 import type { GridLabelLodEntry } from './dxDrawingCase'
 import { TIDE_REGIMES, type EdgeCategory, type GridDataset, type GridEdgeRecord, type GridNodeRecord } from './types'

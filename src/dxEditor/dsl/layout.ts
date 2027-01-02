@@ -1,4 +1,4 @@
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import { getBuiltinSymbolById } from '@/dxEditor/customSymbol/builtinSymbols'
 import { round6, type QuarterTurns } from '@/dxEditor/customSymbol/portOps'
 import {

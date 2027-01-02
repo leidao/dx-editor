@@ -9,7 +9,7 @@
 import { EditToolCreator } from "./EditToolCreator"
 import { DragEvent, EditorEvent } from '../../event'
 // import EditSelect from "./editSelect"
-import { Object2D } from "@/dxCanvas";
+import { Object2D } from "@dx/canvas";
 import type { EditorView } from "../../editorTypes";
 import { translateWorld } from '../../transform'
 

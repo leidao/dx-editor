@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
@@ -5,7 +6,7 @@ import { createServer } from 'vite'
 let server, createPoint, emptyProject, exportRuntimeCsv
 before(async () => {
   server = await createServer({
-    configFile: false, logLevel: 'silent', appType: 'custom',
+    configFile: false, resolve: { alias: { '@dx/canvas/schema': path.resolve('src/dxCanvas/schema.ts'), '@dx/canvas': path.resolve('src/dxCanvas/index.ts'), '@': path.resolve('src') } }, logLevel: 'silent', appType: 'custom',
     server: { middlewareMode: true, hmr: false }, optimizeDeps: { noDiscovery: true }
   })
   const load = name => server.ssrLoadModule('/src/monitor/' + name + '.ts')

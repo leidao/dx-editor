@@ -1,4 +1,4 @@
-import { Object2D, OrbitEvent, Scene, Vector2, ViewportController } from '@/dxCanvas'
+import { Object2D, OrbitEvent, Scene, Vector2, ViewportController } from '@dx/canvas'
 import { computeVisibleLabelIds } from './lod'
 import { GridSpatialIndex, type VisibilityFilter } from './spatialIndex'
 import { externalCapsuleSize, NODE_MAP_THEMES, nodeVisualRadius, type ThemePalette } from './theme'

@@ -130,7 +130,7 @@ before(async () => {
         }
       }
     ],
-    resolve: { alias: { '@': path.resolve('src') } },
+    resolve: { alias: { '@dx/canvas/schema': path.resolve('src/dxCanvas/schema.ts'), '@dx/canvas': path.resolve('src/dxCanvas/index.ts'), '@': path.resolve('src') } },
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true }
   })

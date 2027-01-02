@@ -12,8 +12,7 @@ import { canonicalizeDraftObject, insertRecordsCommand } from '../commands/edito
 import { getCommandHost } from '../commands/runtime'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import { KeyEvent, PointerEvent } from '@/dxEditor/event'
-import { Group, IPointerEvent, Text } from '@/dxCanvas'
-import { Box } from '@/dxCanvas/objects/Box'
+import { Box, Group, IPointerEvent, Text } from '@dx/canvas'
 import { hasRoom } from '../design'
 export default class ToolDrawBtn extends ToolBase {
   readonly type = 'drawBtn'

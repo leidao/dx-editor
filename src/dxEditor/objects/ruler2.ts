@@ -4,7 +4,7 @@
 import globalConfig from '../config'
 import { getClosestTimesVal, getStepByZoom } from '../utils'
 import { EditorView } from '..'
-import { Bounds, Object2D, OrbitEvent } from '@/dxCanvas'
+import { Bounds, Object2D, OrbitEvent } from '@dx/canvas'
 import { EditorEvent } from '../event'
 import { subscribeWorkbenchTheme } from '../theme'
 import { collectVisibleBoundsNodes, getEditingTextUuid } from '../visibility'

@@ -174,6 +174,12 @@ test('normalizeDocument：不含 anchor 的历史示例工程打开->保存->再
   const srcRootUrl = pathToFileURL(path.join(REPO_ROOT, 'src') + path.sep).href
   registerHooks({
     resolve(specifier, context, nextResolve) {
+      if (specifier === '@dx/canvas/schema') {
+        return nextResolve(new URL('dxCanvas/schema.ts', srcRootUrl).href, context)
+      }
+      if (specifier === '@dx/canvas') {
+        return nextResolve(new URL('dxCanvas/index.ts', srcRootUrl).href, context)
+      }
       if (specifier.startsWith('@/')) {
         return nextResolve(new URL(specifier.slice(2) + '.ts', srcRootUrl).href, context)
       }

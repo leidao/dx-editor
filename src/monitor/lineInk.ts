@@ -1,4 +1,4 @@
-import { Bounds, type Line, Vector2 } from '@/dxCanvas'
+import { Bounds, type Line, Vector2 } from '@dx/canvas'
 
 /** Stroke the open path in local coordinates, then project its extrema to world space. */
 export function lineInk(node: Line, strokeWidth: number): Bounds {

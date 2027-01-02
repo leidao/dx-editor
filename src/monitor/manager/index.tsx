@@ -7,7 +7,7 @@ import {
   DatabaseOutlined,
 } from '@ant-design/icons'
 import { EDITOR_EVENTS } from '#core/doc/events'
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import type { EditorView } from '@/dxEditor'
 import type { Drawing, DrawingPage, Project } from '../model'
 import { assertDrawingBindings, getAllDrawingPages, isMultiPageDrawing } from '../pages'

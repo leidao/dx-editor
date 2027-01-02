@@ -1,4 +1,4 @@
-import { Object2D, Vector2 } from '@/dxCanvas'
+import { Object2D, Vector2 } from '@dx/canvas'
 import { occupiedKey } from '@/shared/focus'
 import globalConfig from './config'
 import { pendingShape } from './design'

@@ -1,3 +1,4 @@
+import path from 'node:path'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { after, before, test } from 'node:test'
@@ -8,7 +9,7 @@ import { startDemoGateway } from './demo-gateway.mjs'
 let vite, MonitorRuntime, stationExample
 before(async () => {
   vite = await createServer({
-    configFile: false, logLevel: 'silent', appType: 'custom',
+    configFile: false, resolve: { alias: { '@dx/canvas/schema': path.resolve('src/dxCanvas/schema.ts'), '@dx/canvas': path.resolve('src/dxCanvas/index.ts'), '@': path.resolve('src') } }, logLevel: 'silent', appType: 'custom',
     server: { middlewareMode: true, hmr: false }
   })
   ;({ MonitorRuntime } = await vite.ssrLoadModule('/src/monitor/runtime.ts'))

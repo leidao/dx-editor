@@ -146,7 +146,7 @@ before(async () => {
       resolveId: id => (id.endsWith('.scss') ? `\0scss:${id}.js` : null),
       load: id => (id.startsWith('\0scss:') ? 'export default ""' : null)
     }],
-    resolve: { alias: { '@': path.resolve('src') } },
+    resolve: { alias: { '@dx/canvas/schema': path.resolve('src/dxCanvas/schema.ts'), '@dx/canvas': path.resolve('src/dxCanvas/index.ts'), '@': path.resolve('src') } },
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true }
   })

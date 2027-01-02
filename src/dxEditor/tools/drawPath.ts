@@ -1,5 +1,5 @@
-import { Line, type IPointerEvent } from '@/dxCanvas'
-import { drawingNames, MAX_CURVE_KNOTS, type PathKind, type PathPoint } from '@/dxCanvas/objects/drawingPath'
+import { Line, type IPointerEvent } from '@dx/canvas'
+import { drawingNames, MAX_CURVE_KNOTS, type PathKind, type PathPoint } from '@dx/canvas/schema'
 import type { EditorView } from '@/dxEditor'
 import { canonicalizeDraftObject, insertRecordsCommand } from '../commands/editorCommands'
 import { getCommandHost } from '../commands/runtime'

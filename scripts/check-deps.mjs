@@ -14,6 +14,7 @@ const STRIP_INDEX_RE = /\/index\.(?:tsx?|m?js)$/
 const FORBIDDEN_CORE_GLOBALS = new Set(['window', 'document'])
 const FORBIDDEN_CORE_PACKAGES = new Set(['react', 'react-dom', 'antd'])
 const CORE_LINE_WARN_LIMIT = 300
+const CANVAS_LINE_WARN_LIMIT = 350
 const DEFAULT_CYCLE_CHECK_PREFIXES = ['src/']
 
 const FIX_GUIDES = {
@@ -24,7 +25,9 @@ const FIX_GUIDES = {
   'DX-DEP-003':
     '修复指引：src/monitor/preview/ 禁止对 src/nodemap/ 产生运行时导入。请经 #core/plugins/ 注册表或纯数据契约解耦，或改用 import type。',
   'DX-DEP-004':
-    '修复指引：src/shared/ 作为跨模块共享底层，内部源码运行时依赖采用白名单制（仅允许依赖 src/shared/、src/core/、src/dxCanvas/ 及第三方包），严禁依赖 src/dxEditor/、src/monitor/、src/nodemap/ 或 src/App.tsx、src/main.tsx 等上层入口。',
+    '修复指引：src/shared/ 作为跨模块共享底层，内部源码运行时依赖采用白名单制（仅允许依赖 src/shared/、src/core/、@dx/canvas 及第三方包），严禁依赖 src/dxEditor/、src/monitor/、src/nodemap/ 或 src/App.tsx、src/main.tsx 等上层入口。',
+  'DX-DEP-005':
+    '修复指引：src/dxCanvas/ 作为独立零业务依赖渲染引擎，严禁导入 #core/*、@/dxEditor/*、@/monitor/*、@/nodemap/*、@/shared/*、react、antd 等模块；外层生产源码严禁深路径导入 src/dxCanvas/... 内部文件，只允许通过 @dx/canvas 或 @dx/canvas/schema 导入。',
   'DX-CYCLE-001':
     '修复指引：检测到运行时循环依赖（Tarjan SCC）。请将双向共享契约抽离至独立类型/纯数据模块，或将仅类型引用改为 import type，保持严格单向 DAG。'
 }
@@ -57,6 +60,18 @@ function normalizeInternalTarget(relPosix) {
 
 export function resolveImportTarget(fromRelPosix, rawSpecifier) {
   const cleanSpec = String(rawSpecifier).split('?', 1)[0].trim()
+  if (cleanSpec === '@dx/canvas') {
+    return {
+      kind: 'internal',
+      target: 'src/dxCanvas'
+    }
+  }
+  if (cleanSpec.startsWith('@dx/canvas/')) {
+    return {
+      kind: 'internal',
+      target: normalizeInternalTarget('src/dxCanvas/' + cleanSpec.slice('@dx/canvas/'.length))
+    }
+  }
   if (cleanSpec.startsWith('@/')) {
     return {
       kind: 'internal',
@@ -87,7 +102,11 @@ function resolveActualSourceFile(fromRelPosix, rawSpecifier, knownRelFiles) {
   if (ASSET_EXT_RE.test(cleanSpec)) return null
 
   let candidate = null
-  if (cleanSpec.startsWith('@/')) {
+  if (cleanSpec === '@dx/canvas') {
+    candidate = 'src/dxCanvas/index.ts'
+  } else if (cleanSpec.startsWith('@dx/canvas/')) {
+    candidate = 'src/dxCanvas/' + cleanSpec.slice('@dx/canvas/'.length)
+  } else if (cleanSpec.startsWith('@/')) {
     candidate = 'src/' + cleanSpec.slice(2)
   } else if (cleanSpec.startsWith('#core/')) {
     candidate = 'src/core/' + cleanSpec.slice(6)
@@ -148,6 +167,7 @@ function extractStringSpecifier(expr) {
 
 function collectRuntimeImportsAndGlobals(sourceFile, checkCoreGlobals) {
   const runtimeImports = []
+  const allImports = []
   const coreGlobalHits = []
 
   const lineOf = pos => sourceFile.getLineAndCharacterOfPosition(pos).line + 1
@@ -156,6 +176,17 @@ function collectRuntimeImportsAndGlobals(sourceFile, checkCoreGlobals) {
     const spec = extractStringSpecifier(specNode)
     if (spec !== null) {
       runtimeImports.push({
+        specifier: spec,
+        line: lineOf(specNode.getStart(sourceFile)),
+        via
+      })
+    }
+  }
+
+  function recordAllImport(specNode, via) {
+    const spec = extractStringSpecifier(specNode)
+    if (spec !== null) {
+      allImports.push({
         specifier: spec,
         line: lineOf(specNode.getStart(sourceFile)),
         via
@@ -200,16 +231,29 @@ function collectRuntimeImportsAndGlobals(sourceFile, checkCoreGlobals) {
     return false
   }
 
+  function visitTypeImports(node) {
+    if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteral(node.argument.literal)
+    ) {
+      recordAllImport(node.argument.literal, 'import-type')
+    }
+    ts.forEachChild(node, visitTypeImports)
+  }
+
   function visit(node, parent) {
     if (
       ts.isTypeNode(node) ||
       ts.isInterfaceDeclaration(node) ||
       ts.isTypeAliasDeclaration(node)
     ) {
+      visitTypeImports(node)
       return
     }
 
     if (ts.isImportDeclaration(node)) {
+      recordAllImport(node.moduleSpecifier, 'import')
       if (isRuntimeImportClause(node.importClause)) {
         recordImport(node.moduleSpecifier, 'import')
       }
@@ -217,6 +261,9 @@ function collectRuntimeImportsAndGlobals(sourceFile, checkCoreGlobals) {
     }
 
     if (ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier) {
+        recordAllImport(node.moduleSpecifier, 'export')
+      }
       if (isRuntimeExportDeclaration(node)) {
         recordImport(node.moduleSpecifier, 'export')
       }
@@ -225,12 +272,14 @@ function collectRuntimeImportsAndGlobals(sourceFile, checkCoreGlobals) {
 
     if (ts.isCallExpression(node)) {
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length > 0) {
+        recordAllImport(node.arguments[0], 'dynamic-import')
         recordImport(node.arguments[0], 'dynamic-import')
       } else if (
         ts.isIdentifier(node.expression) &&
         node.expression.text === 'require' &&
         node.arguments.length > 0
       ) {
+        recordAllImport(node.arguments[0], 'require')
         recordImport(node.arguments[0], 'require')
       }
     }
@@ -262,7 +311,7 @@ function collectRuntimeImportsAndGlobals(sourceFile, checkCoreGlobals) {
   }
 
   visit(sourceFile, undefined)
-  return { runtimeImports, coreGlobalHits }
+  return { runtimeImports, allImports, coreGlobalHits }
 }
 
 function isForbiddenCoreImport(fromRel, rawSpecifier, resolved) {
@@ -429,13 +478,13 @@ export function checkDeps({
   const baselineMap = new Map()
   for (const item of baselineEntries) {
     if (!item || typeof item !== 'object') continue
-    if (item.rule === 'DX-DEP-001') {
+    if (item.rule === 'DX-DEP-001' || item.rule === 'DX-DEP-005') {
       errors.push({
-        rule: 'DX-DEP-001',
+        rule: item.rule,
         from: toPosix(path.relative(rootDir, baselinePath)),
         line: 1,
-        detail: 'DX-DEP-001 属于零容忍规则，严禁写入 dep-baseline.json 基线豁免清单',
-        guide: FIX_GUIDES['DX-DEP-001']
+        detail: `${item.rule} 属于零容忍规则，严禁写入 dep-baseline.json 基线豁免清单`,
+        guide: FIX_GUIDES[item.rule]
       })
       continue
     }
@@ -450,6 +499,7 @@ export function checkDeps({
     const fromRel = toPosix(path.relative(rootDir, absFile))
     const content = fs.readFileSync(absFile, 'utf8')
     const inCore = fromRel.startsWith('src/core/')
+    const inCanvas = fromRel.startsWith('src/dxCanvas/')
     const inMonitor = fromRel.startsWith('src/monitor/')
     const inPreview = fromRel.startsWith('src/monitor/preview/')
     const inShared = fromRel.startsWith('src/shared/')
@@ -468,7 +518,16 @@ export function checkDeps({
       }
     }
 
-    if (!inCore && !inMonitor && !inShared && !checkCycleForFile) continue
+    if (inCanvas && !isTestFile) {
+      const lineCount = content.replace(/\r?\n$/, '').split(/\r?\n/).length
+      if (lineCount > CANVAS_LINE_WARN_LIMIT) {
+        warnings.push(
+          `${fromRel} 当前 ${lineCount} 行（超过 ${CANVAS_LINE_WARN_LIMIT} 行上限），建议按职责拆分为小文件。`
+        )
+      }
+    }
+
+    if (isTestFile && !inCore && !inMonitor && !inShared) continue
 
     const sourceFile = ts.createSourceFile(
       absFile,
@@ -478,7 +537,68 @@ export function checkDeps({
       scriptKindForFile(absFile)
     )
 
-    const { runtimeImports, coreGlobalHits } = collectRuntimeImportsAndGlobals(sourceFile, inCore)
+    const { runtimeImports, allImports, coreGlobalHits } = collectRuntimeImportsAndGlobals(sourceFile, inCore)
+
+    if (!isTestFile) {
+      if (inCanvas) {
+        for (const imp of allImports) {
+          const cleanSpec = String(imp.specifier).split('?', 1)[0].trim()
+          const resolved = resolveImportTarget(fromRel, imp.specifier)
+          if (resolved.kind === 'external') {
+            errors.push({
+              rule: 'DX-DEP-005',
+              from: fromRel,
+              line: imp.line,
+              target: resolved.target,
+              detail: `禁止在 src/dxCanvas/ 中导入外部包或 UI 依赖 "${imp.specifier}"`,
+              guide: FIX_GUIDES['DX-DEP-005']
+            })
+          } else if (
+            resolved.target !== 'src/dxCanvas' &&
+            !resolved.target.startsWith('src/dxCanvas/')
+          ) {
+            errors.push({
+              rule: 'DX-DEP-005',
+              from: fromRel,
+              line: imp.line,
+              target: resolved.target,
+              detail: `禁止在 src/dxCanvas/ 中跨层导入业务或内核模块 "${imp.specifier}"（解析目标：${resolved.target}）`,
+              guide: FIX_GUIDES['DX-DEP-005']
+            })
+          } else if (cleanSpec.startsWith('@/')) {
+            errors.push({
+              rule: 'DX-DEP-005',
+              from: fromRel,
+              line: imp.line,
+              target: resolved.target,
+              detail: `src/dxCanvas/ 内部禁止使用业务路径别名 "${imp.specifier}"，请改用相对路径`,
+              guide: FIX_GUIDES['DX-DEP-005']
+            })
+          }
+        }
+      } else {
+        const runtimeSpecSet = new Set(runtimeImports.map(r => `${r.line}|${r.specifier}`))
+        for (const imp of allImports) {
+          const cleanSpec = String(imp.specifier).split('?', 1)[0].trim()
+          const resolved = resolveImportTarget(fromRel, imp.specifier)
+          if (resolved.kind !== 'internal') continue
+          const targetsCanvas =
+            resolved.target === 'src/dxCanvas' || resolved.target.startsWith('src/dxCanvas/')
+          if (!targetsCanvas) continue
+          if (cleanSpec === '@dx/canvas' || cleanSpec === '@dx/canvas/schema') continue
+          // src/core 运行时导入 dxCanvas 已由 DX-DEP-001 报错，不重复叠加
+          if (inCore && runtimeSpecSet.has(`${imp.line}|${imp.specifier}`)) continue
+          errors.push({
+            rule: 'DX-DEP-005',
+            from: fromRel,
+            line: imp.line,
+            target: resolved.target,
+            detail: `禁止在 src/dxCanvas/ 以外通过非公共入口导入 "${imp.specifier}"（解析目标：${resolved.target}），请统一从 @dx/canvas 或 @dx/canvas/schema 导入`,
+            guide: FIX_GUIDES['DX-DEP-005']
+          })
+        }
+      }
+    }
 
     if (checkCycleForFile) {
       const edges = []

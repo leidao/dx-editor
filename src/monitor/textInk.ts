@@ -1,4 +1,4 @@
-import { Bounds, Text, Vector2 } from '@/dxCanvas'
+import { Bounds, Text, Vector2 } from '@dx/canvas'
 
 // TextMetrics describes filled glyphs, without the projecting tips of strokeText.
 // Probe only mitered strokes. Keep a conservative bound when there is no room to sample.

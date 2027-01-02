@@ -1,4 +1,4 @@
-import type { StandStyleType } from '@/dxCanvas'
+import type { StandStyleType } from '@dx/canvas'
 
 export function hasInk(value: StandStyleType['fillStyle']) {
   if (!value) return false

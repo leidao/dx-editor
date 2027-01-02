@@ -15,15 +15,13 @@ import {
   RUNTIME_SVG_RASTER_CACHE_LIMIT,
   SVG_HIDPI_SCALE_THRESHOLD,
   SVG_RASTER_IDLE_MS,
-  type SvgRasterScheduler
-} from '@/dxCanvas/core/SvgRasterService'
-import type {
-  Rect,
-  Scene,
-  SceneRenderDecorator,
-  ThemeColorResolver,
-  ThemeColorRole
-} from '@/dxCanvas'
+  type Rect,
+  type Scene,
+  type SceneRenderDecorator,
+  type SvgRasterScheduler,
+  type ThemeColorResolver,
+  type ThemeColorRole
+} from '@dx/canvas'
 import {
   CANVAS_FOLLOW_THEME_KEY,
   contrastRatio,

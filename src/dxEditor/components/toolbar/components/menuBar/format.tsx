@@ -1,6 +1,6 @@
 import { Divider } from 'antd'
 import { useContext, useEffect, useReducer } from 'react'
-import { degToRad } from '@/dxCanvas'
+import { degToRad } from '@dx/canvas'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
 import { useShortcutHint } from '../../useShortcuts'

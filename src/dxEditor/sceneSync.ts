@@ -1,6 +1,6 @@
 import { getActivePageIdOf, resolveDrawingPages } from '#core/doc/indexBuilder'
 import type { Commit, DocStore, ObjectInsertPatch, ObjectRemovePatch, Patch } from '#core/doc/types'
-import { Group, type IObject, type Object2D } from '@/dxCanvas'
+import { Group, type IObject, type Object2D } from '@dx/canvas'
 import { applyChangesToCanvasNode, instantiateNode } from './sceneNodePatch'
 
 export interface SceneSyncHost {

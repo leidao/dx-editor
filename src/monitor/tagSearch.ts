@@ -1,5 +1,5 @@
 import { getEffectiveLineRole, isEffectiveBusbar } from '#core/topology/lineRole'
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import { buildPinyinTokens, normalizeGridText } from '#core/text/pinyin'
 import { EFFECTS, getAllowedConditions, type Binding, type Drawing, type DrawingPage, type Entity, type Point, type Project } from './model'
 import { kindOf, restrictions } from './references'

@@ -5,7 +5,7 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-05 16:18:44
  */
-import { degToRad, Object2D, Scene } from '@/dxCanvas'
+import { degToRad, Object2D, Scene } from '@dx/canvas'
 import globalConfig from '../config'
 import { getClosestTimesVal, getStepByZoom } from '../utils'
 export class Ruler extends Object2D {

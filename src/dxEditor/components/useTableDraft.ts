@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { DrawingTable } from '@/dxCanvas/objects/drawingTable'
+import type { DrawingTable } from '@dx/canvas/schema'
 
 export type Cell = [number, number]
 type Step = { table: DrawingTable, anchor: Cell, end: Cell }

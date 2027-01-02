@@ -1,6 +1,6 @@
 import type { StopId } from '#core/doc/types'
-import { Line, OrbitEvent, Vector2, type Object2D } from '@/dxCanvas'
-import { MAX_CURVE_KNOTS } from '@/dxCanvas/objects/drawingPath'
+import { Line, OrbitEvent, Vector2, type Object2D } from '@dx/canvas'
+import { MAX_CURVE_KNOTS } from '@dx/canvas/schema'
 import { getCommandHost } from './commands/runtime'
 import { WireSnapMarker } from './selector/selectionLayer'
 import { DragEvent, EditorEvent, PointerEvent } from './event'

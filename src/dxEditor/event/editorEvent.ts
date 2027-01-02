@@ -1,6 +1,5 @@
 import { EDITOR_EVENTS } from '#core/doc/events'
-import type { Object2D } from '@/dxCanvas'
-import { IEvent } from '@/dxCanvas/event'
+import { IEvent, type Object2D } from '@dx/canvas'
 import type { CustomSymbolDef } from '../customSymbol/schema'
 import type { DragEvent } from './dragEvent'
 import type { PointerEvent } from './pointerEvent'

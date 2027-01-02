@@ -1,4 +1,4 @@
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import type { BusbarConnection } from '@/dxEditor/wireConnections'
 import { createDiagramTools, ink, left, muted, open, right, type Position, type Terminal } from '../diagram'
 import { createBinding } from '../model'

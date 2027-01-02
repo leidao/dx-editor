@@ -1,8 +1,6 @@
-export type PathPoint = [number, number]
-export type PathKind = 'straight' | 'arc' | 'curve'
+import { drawingNames, MAX_CURVE_KNOTS, type PathKind, type PathPoint } from '../schema'
 
-export const drawingNames: Record<PathKind, string> = { straight: '直线', arc: '圆弧', curve: '曲线' }
-export const MAX_CURVE_KNOTS = 2048
+export { drawingNames, MAX_CURVE_KNOTS, type PathKind, type PathPoint }
 
 // One outline is used by the canvas, hit testing and PNG bounds. Only the
 // original knots are serialized or used as handles. Limit subdivisions for

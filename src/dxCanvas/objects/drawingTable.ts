@@ -1,12 +1,7 @@
 import type { ThemePaletteService } from '../core/ThemePaletteService'
+import { emptyTable, TABLE_LIMITS, type DrawingTable } from '../schema'
 
-export const TABLE_LIMITS = { rows: 50, columns: 12, text: 256, minFont: 8, maxFont: 72 }
-export type DrawingTable = {
-  cells: string[][]
-  color: string
-  fontSize: number
-  header: boolean
-}
+export { emptyTable, TABLE_LIMITS, type DrawingTable }
 
 const FIT_TEXT_CACHE_LIMIT = 1024
 const fitTextCache = new Map<string, string>()
@@ -14,15 +9,6 @@ const fitTextCache = new Map<string, string>()
 /** 清空表格文本截断 LRU 缓存（供字体重测或测试重置调用） */
 export function clearTableTextCache(): void {
   fitTextCache.clear()
-}
-
-export function emptyTable(rows = 4, columns = 3): DrawingTable {
-  return {
-    header: true,
-    fontSize: 14,
-    color: '#213654',
-    cells: Array.from({ length: rows }, () => Array<string>(columns).fill(''))
-  }
 }
 
 function fitText(ctx: CanvasRenderingContext2D, value: string, width: number): string {

@@ -7,7 +7,7 @@ import {
   type AnchorSide
 } from '#core/doc/anchor'
 import { getSymbolPorts, type IObject } from '#core/types'
-import type { Object2D } from '@/dxCanvas'
+import type { Object2D } from '@dx/canvas'
 import type { EditorView } from '@/dxEditor'
 
 const SIDE_OPTIONS: ReadonlyArray<{ readonly side: AnchorSide; readonly label: string }> = [

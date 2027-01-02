@@ -5,7 +5,7 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-06 14:36:28
  */
-import { Object2D, StandStyle, StandStyleType } from '@/dxCanvas'
+import { Object2D, StandStyle, StandStyleType } from '@dx/canvas'
 import { resolveCanvasThemeProfile } from '../canvasThemeAdapter'
 import globalConfig from '../config'
 

@@ -12,7 +12,13 @@ export type TextType = Object2DType & {
   offset?: [number, number]
 }
 
-const virtuallyCtx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D
+let virtuallyCtx: CanvasRenderingContext2D | null = null
+function getVirtualCtx(): CanvasRenderingContext2D | null {
+  if (!virtuallyCtx && typeof document !== 'undefined') {
+    virtuallyCtx = document.createElement('canvas').getContext('2d')
+  }
+  return virtuallyCtx
+}
 let fontMeasureEpoch = 0
 let lastVirtualFont = ''
 let textMeasureCount = 0
@@ -236,15 +242,16 @@ export class Text extends Object2D {
     }
 
     textMeasureCount++
-    if (lastVirtualFont !== font) {
-      _style.setFont(virtuallyCtx)
+    const ctx = getVirtualCtx()
+    if (ctx && lastVirtualFont !== font) {
+      _style.setFont(ctx)
       lastVirtualFont = font
     }
 
     const lines = text.split('\n')
     let width = 0
     for (const line of lines) {
-      if (line) width = Math.max(width, virtuallyCtx.measureText(line).width)
+      if (line) width = Math.max(width, ctx ? ctx.measureText(line).width : Array.from(line).length * fontSize * 0.6)
     }
     const finalW = maxWidth === undefined ? width : Math.min(width, maxWidth)
     const finalH = lines.length * fontSize

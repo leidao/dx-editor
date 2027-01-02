@@ -8,7 +8,7 @@ import type {
   Object2D,
   Scene,
   ViewportController
-} from '@/dxCanvas'
+} from '@dx/canvas'
 import type { Drawing, DrawingPage, Project } from '@/monitor/model'
 import type CursorManger from './cursor/cursorManager'
 import type { CustomSymbolDef } from './customSymbol/schema'

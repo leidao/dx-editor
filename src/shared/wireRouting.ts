@@ -17,8 +17,7 @@ import {
   type WireCrossing,
   type WorldSegment
 } from '#core/topology/topologyCore'
-import { Group, Line, Matrix3, Vector2 } from '@/dxCanvas'
-import type { LineJumpArc } from '@/dxCanvas/objects/Line'
+import { Group, Line, Matrix3, Vector2, type LineJumpArc } from '@dx/canvas'
 import {
   buildElectricalNets,
   isWorldVisibleInRoot,

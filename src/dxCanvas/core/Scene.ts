@@ -4,6 +4,7 @@ import { clearTableTextCache } from '../objects/drawingTable'
 import { Group } from '../objects/Group'
 import type { Object2D } from '../objects/Object2D'
 import { invalidateTextMeasureCache } from '../objects/Text'
+import { CanvasPluginManager, type CanvasOverlayPlugin, type CanvasPlugin } from '../plugin/CanvasPlugin'
 import { getDprScale } from '../utils'
 import { Camera } from './Camera'
 import { computeLayerDpr, DEFAULT_MAX_LAYER_PIXELS } from './LayerDpr'
@@ -34,6 +35,7 @@ class Scene extends Group {
   readonly themePalette = new ThemePaletteService()
   readonly svgRasterService: SvgRasterService
   readonly _decorators = new RenderDecoratorPipeline()
+  readonly _plugins = new CanvasPluginManager()
   container!: HTMLDivElement
   autoCenter = false
   maxDpr?: number | (() => number)
@@ -80,6 +82,9 @@ class Scene extends Group {
   addDecorator(decorator: SceneRenderDecorator): () => void { return this._decorators.add(decorator, this) }
   removeDecorator(decorator: SceneRenderDecorator): boolean { return this._decorators.remove(decorator, this) }
   getDecorators(): readonly SceneRenderDecorator[] { return this._decorators.list }
+  usePlugin(plugin: CanvasPlugin): () => void { return this._plugins.use(this, plugin) }
+  mountOverlay(overlay: CanvasOverlayPlugin): () => void { return this._plugins.mountOverlay(this, overlay) }
+  hasPlugin(pluginId: string): boolean { return this._plugins.has(pluginId) }
 
   _notifySpatialNodeDirty(node: unknown): void { this._spatialGrid?.markNodeDirty(node as Object2D) }
   _markSpatialStructureDirty(): void { this._spatialGrid?.markStructureDirty() }
@@ -165,6 +170,7 @@ class Scene extends Group {
         }
       }
       this._decorators?.runAfterFrame(this, ctx)
+      this._plugins?.syncOverlays(this)
     } finally {
       ctx.restore()
     }
@@ -316,6 +322,7 @@ class Scene extends Group {
     this.observer?.disconnect()
     if (this.frame != null) cancelAnimationFrame(this.frame)
     window.removeEventListener('resize', this.resize)
+    this._plugins?.clear(this)
     this._decorators?.clear(this)
     this.svgRasterService?.dispose()
     for (const obj of [...this.children]) obj.destroy()

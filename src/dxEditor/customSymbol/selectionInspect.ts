@@ -9,7 +9,7 @@ import {
   type BasicStyleType,
   type Object2D,
   type StandStyleType
-} from '@/dxCanvas'
+} from '@dx/canvas'
 import { checkImage } from '@/monitor/document'
 import { hasInk } from '@/monitor/ink'
 import { BUILTIN_SYMBOL_IDS_SET } from './schema'

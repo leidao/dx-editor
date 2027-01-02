@@ -1,4 +1,4 @@
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import {
   buildFormulaExecutionPlan,
   MAX_FORMULA_LENGTH,

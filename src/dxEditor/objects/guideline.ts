@@ -5,7 +5,7 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-05 16:14:49
  */
-import { Object2D, Object2DType, StandStyle, StandStyleType, Vector2 } from '@/dxCanvas'
+import { Object2D, Object2DType, StandStyle, StandStyleType, Vector2 } from '@dx/canvas'
 import globalConfig from '../config'
 
 export type GuidelineType = Object2DType & {

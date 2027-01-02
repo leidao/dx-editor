@@ -1,4 +1,4 @@
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import { createBinding, type Binding, type Drawing, type Point, type Project } from '../model'
 import { formatValue } from '../rules'
 import { SCADA_HEADER_CROWN } from '../heatStation/symbols'

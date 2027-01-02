@@ -91,7 +91,7 @@ async function measureW2EditLatency() {
         }
       }
     ],
-    resolve: { alias: { '@': path.join(REPO_ROOT, 'src') } },
+    resolve: { alias: { '@dx/canvas/schema': path.join(REPO_ROOT, 'src/dxCanvas/schema.ts'), '@dx/canvas': path.join(REPO_ROOT, 'src/dxCanvas/index.ts'), '@': path.join(REPO_ROOT, 'src') } },
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true }
   })

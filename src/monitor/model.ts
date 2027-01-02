@@ -1,4 +1,4 @@
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 
 export const SCHEMA_VERSION = 2
 export const DEFAULT_BACKGROUND = '#F6F9FD'

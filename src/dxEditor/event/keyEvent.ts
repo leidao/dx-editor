@@ -1,4 +1,4 @@
-import { IEvent, IKeyboardEvent } from "@/dxCanvas/event"
+import { IEvent, IKeyboardEvent } from '@dx/canvas'
 
 type Type = 'down' | 'up' | 'hold'
 export class KeyEvent extends IEvent {

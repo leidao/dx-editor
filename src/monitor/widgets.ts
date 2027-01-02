@@ -1,4 +1,4 @@
-import { Ellipse, Object2D, Rect, Text } from '@/dxCanvas'
+import { Ellipse, Object2D, Rect, Text } from '@dx/canvas'
 import { createBinding, type Point } from './model'
 import { formatValue } from './rules'
 

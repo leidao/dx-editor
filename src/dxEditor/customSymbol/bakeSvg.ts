@@ -31,8 +31,8 @@ import {
   type Object2D,
   type StandStyleType,
   type TextStyleType
-} from '@/dxCanvas'
-import type { DrawingTable } from '@/dxCanvas/objects/drawingTable'
+} from '@dx/canvas'
+import type { DrawingTable } from '@dx/canvas/schema'
 import { checkImage } from '@/monitor/document'
 import { hasInk } from '@/monitor/ink'
 import { MAX_BASE_SIZE, MAX_SYMBOL_SVG_BYTES } from './schema'

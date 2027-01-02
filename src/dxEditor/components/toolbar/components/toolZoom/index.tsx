@@ -3,7 +3,7 @@ import { DownOutlined, ExpandOutlined, MinusOutlined, PlusOutlined } from '@ant-
 import { useContext, useEffect, useRef, useState } from 'react'
 import EditorContext from '@/dxEditor/context'
 import { useShortcutHint } from '../../useShortcuts'
-import { OrbitEvent } from '@/dxCanvas'
+import { OrbitEvent } from '@dx/canvas'
 
 const ZOOM_STATE_SYNC_IDLE_MS = 120
 

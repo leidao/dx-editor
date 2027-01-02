@@ -1,4 +1,4 @@
-import { Group, type IObject, type Object2D } from '@/dxCanvas'
+import { Group, type IObject, type Object2D } from '@dx/canvas'
 import { assertFileSize, normalizeDocument } from '@/monitor/document'
 import { visitObjects } from '@/monitor/validation'
 import { poseFromMatrix } from './affine'

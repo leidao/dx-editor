@@ -1,4 +1,4 @@
-import type { Text } from '@/dxCanvas'
+import type { Text } from '@dx/canvas'
 import type { Point, Sample } from '../model'
 import { reading } from '../rules'
 

@@ -8,7 +8,7 @@
 import { EditorEvent } from '@/dxEditor/event';
 import { LeafList } from '../leafList';
 import EditTool from "../editTool/editTool";
-import { Img } from '@/dxCanvas';
+import { Img } from '@dx/canvas';
 
 export default class ImgEditOuter extends EditTool {
   public get tag() { return 'ImgEditOuter' }

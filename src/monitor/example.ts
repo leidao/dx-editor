@@ -1,4 +1,4 @@
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import { createBinding, createPoint, emptyProject, type Drawing } from './model'
 import { createDiagramTools, ink, left, muted, open, right } from './diagram'
 

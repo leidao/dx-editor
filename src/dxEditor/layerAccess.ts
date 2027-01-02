@@ -1,4 +1,4 @@
-import type { Object2D } from '@/dxCanvas'
+import type { Object2D } from '@dx/canvas'
 import type { Binding } from '@/monitor/model'
 
 export type BindingFocus = Partial<Pick<Binding, 'pointId' | 'effect'>>

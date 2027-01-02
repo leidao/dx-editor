@@ -1,5 +1,5 @@
 import cloneDeep from 'lodash/cloneDeep'
-import { OrbitEvent } from '@/dxCanvas'
+import { OrbitEvent } from '@dx/canvas'
 import { assertObjectCount } from '@/monitor/document'
 import { ImportDiagnosticError } from '@/monitor/importDiagnostics'
 import { MAX_PAGE_NAME_LENGTH, MAX_PAGES, type DrawingPage } from '@/monitor/model'

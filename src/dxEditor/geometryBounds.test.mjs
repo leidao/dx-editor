@@ -29,7 +29,7 @@ before(async () => {
   server = await createServer({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: { '@': path.resolve('src') } },
+    resolve: { alias: { '@dx/canvas/schema': path.resolve('src/dxCanvas/schema.ts'), '@dx/canvas': path.resolve('src/dxCanvas/index.ts'), '@': path.resolve('src') } },
     server: { middlewareMode: true, hmr: false },
     appType: 'custom'
   })

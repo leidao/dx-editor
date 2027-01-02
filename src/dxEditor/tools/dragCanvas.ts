@@ -9,7 +9,7 @@
 import type { EditorView } from '../editorTypes'
 import ToolBase from './toolBase'
 import { DragEvent, PointerEvent } from '@/dxEditor/event'
-import { IPointerEvent } from '@/dxCanvas/event'
+import { IPointerEvent } from '@dx/canvas'
 export default class ToolDragCanvas extends ToolBase {
   readonly type = 'dragCanvas'
   constructor(editor: EditorView) {

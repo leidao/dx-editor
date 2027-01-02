@@ -3,7 +3,7 @@ import { createDocStore, type Commit, type DocStore, type StopId, type Tx } from
 import { DEFAULT_MAIN_PAGE_ID } from '#core/doc/types'
 import { wireEndpointSyncHook } from '#core/topology/wireData'
 import type { Drawing, Project } from '#core/types'
-import { Group, type Object2D } from '@/dxCanvas'
+import { Group, type Object2D } from '@dx/canvas'
 import { emptyProject, SCHEMA_VERSION } from '@/monitor/model'
 import { snapshotChildren } from '../design'
 import type { EditorEvent } from '../event'

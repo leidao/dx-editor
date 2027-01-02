@@ -47,7 +47,7 @@ before(async () => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve('src'),
+        '@dx/canvas/schema': path.resolve('src/dxCanvas/schema.ts'), '@dx/canvas': path.resolve('src/dxCanvas/index.ts'), '@': path.resolve('src'),
         '#core': path.resolve('src/core')
       }
     },

@@ -1,4 +1,4 @@
-import { IEvent, IPointerEvent } from "@/dxCanvas/event"
+import { IEvent, IPointerEvent } from '@dx/canvas'
 
 type Type = 'start' | 'drag' | 'end'
 export class DragEvent extends IEvent {

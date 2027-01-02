@@ -5,7 +5,7 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-10-23 15:47:29
  */
-import { IEvent, IPointerEvent } from '@/dxCanvas/event'
+import { IEvent, IPointerEvent } from '@dx/canvas'
 type Type = 'down' | 'move' | 'up' | 'tap' | 'double_tap' | 'menu'
 export class PointerEvent extends IEvent {
 

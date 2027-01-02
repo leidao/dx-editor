@@ -1,9 +1,8 @@
 import {
-  Bounds, Box, Camera, Ellipse, Group, Img, Line, Rect, Text, Vector2, alignRatio, baselineRatio,
+  Bounds, Box, Camera, Creator, Ellipse, Group, Img, Line, Rect, Text, Vector2, alignRatio, baselineRatio,
   type IObject, type Object2D, type StandStyleType
-} from '@/dxCanvas'
+} from '@dx/canvas'
 import type { PartialRoutingConfig } from '#core/topology/parallelLanes'
-import { Creator } from '@/dxCanvas/utils'
 import { getLineRole, syncWireConnections } from '@/shared/wireConnections'
 import { syncWireJumpArcs } from '@/shared/wireRouting'
 import { normalizeDocument } from './document'

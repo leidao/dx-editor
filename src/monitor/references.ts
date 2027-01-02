@@ -1,7 +1,6 @@
 import { getEffectiveLineRole } from '#core/topology/lineRole'
-import type { IObject } from '@/dxCanvas'
+import { drawingNames, type IObject, type PathKind } from '@dx/canvas/schema'
 import type { Binding, DrawingPage, Point, Project } from './model'
-import { drawingNames, type PathKind } from '../dxCanvas/objects/drawingPath'
 
 export type CanvasRef = {
   uuid: string

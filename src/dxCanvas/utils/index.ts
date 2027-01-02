@@ -4,6 +4,7 @@ import type { IObject } from '../objects/types'
 export * from './Creator'
 
 export const getDprScale = () => {
+  if (typeof window === 'undefined') return 1
   let ratio = 1
   const screen = window.screen as any
   const ua = navigator.userAgent.toLowerCase()

@@ -1,4 +1,4 @@
-import { Img, setSymbolPorts } from '@/dxCanvas'
+import { Img, setSymbolPorts } from '@dx/canvas'
 import { checkImage } from '@/monitor/document'
 import { loadSVG, toURL } from './utils'
 

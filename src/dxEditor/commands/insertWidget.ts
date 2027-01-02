@@ -1,4 +1,4 @@
-import { Rect, Text } from '@/dxCanvas'
+import { Rect, Text } from '@dx/canvas'
 import type { EditorView } from '@/dxEditor'
 import type { WidgetKind } from '@/dxEditor/components/leftPanel'
 import globalConfig from '@/dxEditor/config'

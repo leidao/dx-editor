@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Img, Line, type Object2D } from '@/dxCanvas'
+import { Img, Line, type Object2D } from '@dx/canvas'
 import type { EditorView } from '@/dxEditor'
 import { blockedLayer } from '@/dxEditor/layerAccess'
 import { formatWireTerminalLabel, getLineRole, type WireConnections } from '@/dxEditor/wireConnections'

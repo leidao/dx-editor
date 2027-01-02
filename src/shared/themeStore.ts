@@ -22,7 +22,7 @@ import {
   toOpaqueColorHex,
   type RgbaColor
 } from '#core/theme/colorMath'
-import type { ThemeColorResolver, ThemeColorRole } from '@/dxCanvas'
+import type { ThemeColorResolver, ThemeColorRole } from '@dx/canvas'
 
 export {
   CANVAS_FOLLOW_THEME_KEY,

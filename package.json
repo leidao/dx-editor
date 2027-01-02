@@ -38,8 +38,8 @@
     "guard": "node scripts/check-deps.mjs",
     "dx": "node scripts/dx-cli.ts",
     "test:core": "node --test 'src/core/**/*.test.ts'",
-    "test": "node --test 'src/core/**/*.test.ts' src/dxEditor/*.test.mjs src/dxEditor/history/*.test.mjs src/monitor/*.test.mjs src/monitor/bays/*.test.mjs src/monitor/heatStation/*.test.mjs src/nodemap/*.test.mjs scripts/*.test.mjs",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.core.json --noEmit",
+    "test": "node --test 'src/core/**/*.test.ts' src/dxCanvas/plugin/*.test.mjs src/dxEditor/*.test.mjs src/dxEditor/history/*.test.mjs src/monitor/*.test.mjs src/monitor/bays/*.test.mjs src/monitor/heatStation/*.test.mjs src/nodemap/*.test.mjs scripts/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.canvas.json --noEmit && tsc -p tsconfig.core.json --noEmit && tsc --noEmit",
     "test:e2e": "playwright test",
     "test:soak": "node scripts/soak-preview.mjs",
     "demo:gateway": "node scripts/demo-gateway.mjs"

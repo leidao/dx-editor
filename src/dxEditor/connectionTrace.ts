@@ -1,4 +1,4 @@
-import { Group, Img, Line, type Object2D } from '@/dxCanvas'
+import { Group, Img, Line, type Object2D } from '@dx/canvas'
 import { getLineRole, isBusbar, isBusbarConnection, isPortConnection, type WireConnections } from './wireConnections'
 
 export type TracePort = { target: Img, portIndex: number }

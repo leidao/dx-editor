@@ -1,6 +1,7 @@
 import './registerBuiltins'
 
 export * from './types'
+export * from './ObjectUtils'
 export * from './Object2D'
 export * from './Group'
 export * from './Box'

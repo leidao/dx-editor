@@ -1,4 +1,4 @@
-import type { Line, ThemePaletteService } from '@/dxCanvas'
+import type { Line, ThemePaletteService } from '@dx/canvas'
 import type { Binding } from '../model'
 
 type Mark = (x: number, y: number, dx: number, dy: number) => void

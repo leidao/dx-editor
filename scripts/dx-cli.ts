@@ -20,6 +20,12 @@ const SRC_ROOT_URL = pathToFileURL(path.join(REPO_ROOT, 'src') + path.sep).href
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier === '@dx/canvas/schema') {
+      return nextResolve(new URL('dxCanvas/schema.ts', SRC_ROOT_URL).href, context)
+    }
+    if (specifier === '@dx/canvas') {
+      return nextResolve(new URL('dxCanvas/index.ts', SRC_ROOT_URL).href, context)
+    }
     if (specifier.startsWith('@/')) {
       const target = new URL(specifier.slice(2) + '.ts', SRC_ROOT_URL).href
       return nextResolve(target, context)

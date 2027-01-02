@@ -1,6 +1,6 @@
 import { Collapse, ColorPicker, Select } from 'antd'
 import { useContext } from 'react'
-import type { Line, StandStyleType } from '@/dxCanvas'
+import type { Line, StandStyleType } from '@dx/canvas'
 import { updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import EditorContext from '@/dxEditor/context'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'

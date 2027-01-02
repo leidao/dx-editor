@@ -1,4 +1,4 @@
-import type { Img, Line, Object2D } from '@/dxCanvas'
+import type { Img, Line, Object2D } from '@dx/canvas'
 import { getConnectionWorldPoint, type syncWireConnections, type WireConnection } from '@/shared/wireConnections'
 
 export type MovingEnd = {

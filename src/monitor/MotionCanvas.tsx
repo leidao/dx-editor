@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Group, Img, type Object2D } from '@/dxCanvas'
-import { ImgEvent } from '@/dxCanvas/event'
+import { Group, Img, ImgEvent, type Object2D } from '@dx/canvas'
 import { createBinding, type Binding, type Point, type Sample } from './model'
 import { Presentation, applyFrame } from './preview/presentation'
 import { visitObjects } from './validation'

@@ -1,4 +1,4 @@
-import { alignRatio, baselineRatio, OrbitEvent, Text } from '@/dxCanvas'
+import { alignRatio, baselineRatio, OrbitEvent, Text } from '@dx/canvas'
 import { EditorEvent } from '@/dxEditor/event'
 import EditTool from '../editTool/editTool'
 

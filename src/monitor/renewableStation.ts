@@ -1,6 +1,6 @@
 import { roundSvg3 } from '#core/svg/svgSafe'
 import { resolveCoreSymbolDef } from '#core/symbol/catalog'
-import { setSymbolPorts, type IObject } from '@/dxCanvas'
+import { setSymbolPorts, type IObject } from '@dx/canvas'
 import { createDiagramTools, ink, left, muted, right, stopped, type Terminal } from './diagram'
 import { createBinding, createPoint, emptyProject, type Drawing, type Point } from './model'
 

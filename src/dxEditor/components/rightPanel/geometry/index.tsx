@@ -1,6 +1,6 @@
 import { Checkbox, Collapse } from 'antd'
 import { useContext, useState } from 'react'
-import { degToRad, Ellipse, getSymbolPorts, Img, radToDeg, Rect } from '@/dxCanvas'
+import { degToRad, Ellipse, getSymbolPorts, Img, radToDeg, Rect } from '@dx/canvas'
 import { updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import EditorContext from '@/dxEditor/context'
 import { aspectScale } from '@/dxEditor/selector/resize'

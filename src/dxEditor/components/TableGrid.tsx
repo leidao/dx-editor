@@ -1,5 +1,5 @@
 import { useRef, type ClipboardEvent } from 'react'
-import { TABLE_LIMITS } from '@/dxCanvas/objects/drawingTable'
+import { TABLE_LIMITS } from '@dx/canvas/schema'
 import { pasteCells } from '../tableCells'
 import type { Cell, useTableDraft } from './useTableDraft'
 

@@ -1,6 +1,4 @@
-import type { IObject } from '@/dxCanvas'
-import { MAX_CURVE_KNOTS } from '../dxCanvas/objects/drawingPath'
-import { TABLE_LIMITS } from '../dxCanvas/objects/drawingTable'
+import { MAX_CURVE_KNOTS, TABLE_LIMITS, type IObject } from '@dx/canvas/schema'
 import { DiagnosticCollector, ImportDiagnosticError, joinPath } from './importDiagnostics'
 import {
   emptyProject,

@@ -10,7 +10,7 @@ import {
   type GridPresetMeta,
   type RegimeSummary
 } from '#core/plugins/gridNodeMapPlugin'
-import type { IObject } from '@/dxCanvas'
+import type { IObject } from '@dx/canvas'
 import { createBinding, createPoint, emptyProject, type Binding, type Drawing, type Entity, type Point } from '@/monitor/model'
 import type { LocalSampler } from '@/monitor/runtime'
 import { loadInitialGridDataset } from './dataLoader'

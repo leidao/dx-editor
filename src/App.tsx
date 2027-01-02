@@ -8,7 +8,7 @@ import {
   MenuUnfoldOutlined,
   SaveOutlined
 } from '@ant-design/icons'
-import { OrbitEvent, Rect, Text, Group, type Object2D } from '@/dxCanvas'
+import { OrbitEvent, Rect, Text, Group, type Object2D } from '@dx/canvas'
 import CanvasContextMenu from '@/dxEditor/components/CanvasContextMenu'
 import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
 import PageTabsBar from '@/dxEditor/components/pageTabs/PageTabsBar'

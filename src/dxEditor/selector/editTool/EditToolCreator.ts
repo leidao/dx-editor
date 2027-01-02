@@ -8,7 +8,7 @@
 
 import type { EditorView } from "../../editorTypes"
 import type EditTool from "./editTool"
-import { IObject } from "@/dxCanvas"
+import { IObject } from "@dx/canvas"
 
 export function registerEditTool() {
     return (target: IObject) => {

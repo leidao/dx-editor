@@ -1,5 +1,5 @@
 import type { EditorView } from './index'
-import type { Object2D } from '@/dxCanvas'
+import type { Object2D } from '@dx/canvas'
 import { assertObjectCount, migrateNumericStyles } from '@/monitor/document'
 import { visitObjects } from '@/monitor/validation'
 

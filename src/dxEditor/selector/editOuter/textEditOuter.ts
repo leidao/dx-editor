@@ -6,7 +6,7 @@
  * @LastEditTime: 2024-10-30 17:56:31
  */
 
-import { Text } from "@/dxCanvas"
+import { Text } from "@dx/canvas"
 import EditTool from "../editTool/editTool"
 import { EditorEvent } from "@/dxEditor/event"
 
