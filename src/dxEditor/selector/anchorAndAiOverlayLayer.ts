@@ -69,6 +69,9 @@ export class AnchorAndAiOverlayLayer extends Object2D {
   }
 
   getAiPreviewBoxes(): readonly AiPreviewOverlayBox[] {
+    if (this.editor.isSuspended?.()) return []
+    const activeTool = this.editor.tool?.getActiveToolName?.()
+    if (activeTool && activeTool !== 'operationGraph') return []
     return this.aiBoxes
   }
 
@@ -189,9 +192,10 @@ export class AnchorAndAiOverlayLayer extends Object2D {
       ctx.restore()
     }
 
-    if (this.aiBoxes.length > 0) {
+    const visibleAiBoxes = this.getAiPreviewBoxes()
+    if (visibleAiBoxes.length > 0) {
       ctx.save()
-      for (const box of this.aiBoxes) {
+      for (const box of visibleAiBoxes) {
         const tl = sky.getPageByWorld(box.minX, box.minY)
         const br = sky.getPageByWorld(box.maxX, box.maxY)
         const pad = 5

@@ -41,6 +41,7 @@ export class EditorEvent extends IEvent {
   static MAKE_SYMBOL = 'editor.makeSymbol'
   static OPEN_DSL = 'editor.openDsl'
   static OPEN_DELIVERY = 'editor.openDelivery'
+  static AI_PREVIEW_CLEAR = 'editor.ai_preview_clear'
   static SAVE = 'editor.save'
   static SAVED = 'editor.saved'
   static VIEW_CHANGE = 'editor.view_change'

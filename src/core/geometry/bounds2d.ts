@@ -5,6 +5,7 @@ import {
   getContentMatrixFromAnchor,
   getImgSize,
   getNodeLocalMatrix,
+  multiplyAffine,
   type Affine2D
 } from '#core/geometry/transform2d'
 import type { IObject } from '#core/types'
@@ -167,6 +168,27 @@ export function computeRecordWorldAabb(
       const rawLw = record.style?.lineWidth
       const pad = includeLineStroke && typeof rawLw === 'number' && rawLw > 0 ? rawLw / 2 : 0
       return aabbFromPoints(worldPts, pad)
+    }
+    case 'Group':
+    case 'Box': {
+      const children = Array.isArray(record.children) ? record.children : []
+      const childBoxes: (WorldAabb | null)[] = []
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i]
+        if (child && typeof child === 'object') {
+          childBoxes.push(
+            computeRecordWorldAabb(
+              child,
+              multiplyAffine(anchorMat, getNodeLocalMatrix(child)),
+              includeLineStroke
+            )
+          )
+        }
+       }
+      const merged = mergeAabbs(childBoxes)
+      if (merged) return merged
+      const [wx, wy] = applyAffineToPoint(anchorMat, 0, 0)
+      return makeAabb(wx, wy, wx, wy)
     }
     default:
       return null

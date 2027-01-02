@@ -499,6 +499,7 @@ export default function App() {
     dslSource?: string
   } | null>(null)
   const savedRightBeforeAiRef = useRef<boolean | null>(null)
+  const smartDrawerSeqRef = useRef(0)
   const [layerFocus, setLayerFocus] = useState<LayerFocus>()
   const [left, setLeft] = usePanel(880, 820)
   const [leftTab, setLeftTab] = useState<LeftTabKey>('element')
@@ -645,7 +646,7 @@ export default function App() {
         panelActionsRef.current.setLeft(false)
         panelActionsRef.current.setRight(false)
       }
-      setSmartDrawerReq({ seq: Date.now(), tab: event.initialTab ?? 'ai' })
+      setSmartDrawerReq({ seq: ++smartDrawerSeqRef.current, tab: event.initialTab ?? 'ai' })
       setMountedAi(true)
       setAiOpen(true)
     })
@@ -701,7 +702,7 @@ export default function App() {
         setRight(false)
       }
     }
-    setSmartDrawerReq({ seq: Date.now(), tab, dslSource })
+    setSmartDrawerReq({ seq: ++smartDrawerSeqRef.current, tab, dslSource })
     setMountedAi(true)
     setAiOpen(true)
   }

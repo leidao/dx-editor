@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
-import { parseEditOpsFromText, type EditOp } from '#core/ai/ops'
+import { MAX_EDIT_OP_GAP, MAX_RAW_OPS_TEXT_BYTES, parseEditOpsFromText, type EditOp } from '#core/ai/ops'
 import { applyEditOps, previewEditOps } from '#core/ai/preview'
 import { anchorSyncHook, getLabelAnchor } from '#core/doc/anchor'
 import { createDocStore } from '#core/doc/store'
+import { makeBaseProject } from '#core/doc/testFixtures'
+import { boxesOverlap, computeIndexedWorldAabb } from '#core/geometry/bounds2d'
 import { wireEndpointSyncHook } from '#core/topology/wireData'
 import { validateDrawingWireEndpoints } from '#core/topology/wireValidation'
 import type { Drawing } from '#core/types'
@@ -178,4 +180,98 @@ test('parseEditOpsFromText 容错提取与 rename/setState/move/bindPoint/discon
   assert.equal(store.index.byUuid.has('qf-new'), false)
   assert.equal(store.index.byUuid.has('w-new'), false)
   assert.equal(store.index.byUuid.has(lblId), false)
+})
+
+test('R1 防回归（Major-1/2/5 & Minor-1/2）：Group 子设备删线清理、旋转组内 move 逆矩阵换算、同批 move 后标签即时避让、破损/超长 JSON 拒绝与 gap 上限', () => {
+  // 1. Major-5 & Minor-1：拒绝超 256KB 文本（不截断）、拒绝破损外层/围栏 JSON（不向内抠数组）、拒绝 gap > 1_000_000
+  const validInner = '[{"op":"rename","id":"q101","name":"新名"}]'
+  const oversized = validInner + ' '.repeat(MAX_RAW_OPS_TEXT_BYTES + 16)
+  const resOversized = parseEditOpsFromText(oversized)
+  assert.equal(resOversized.ok, false)
+  assert.equal(resOversized.issues[0]?.code, 'OP_INVALID_PAYLOAD')
+
+  for (const broken of [
+    `{"ops": ${validInner}, "corrupted": `,
+    `{"ops": ${validInner}, "bad": ???}`,
+    `\`\`\`json\n{"ops": ${validInner}, "unclosed": \n\`\`\``,
+    `说明文字\n{"ops": ${validInner}, "unclosed": `
+  ]) {
+    const r = parseEditOpsFromText(broken)
+    assert.equal(r.ok, false, `破损 JSON 绝不能抠取内层数组: ${broken.slice(0, 32)}`)
+    assert.equal(r.issues[0]?.code, 'OP_PARSE_ERROR')
+  }
+
+  const rHugeGap = parseEditOpsFromText(
+    JSON.stringify([{ op: 'addDevice', symbol: '负荷', id: 'ld-far', name: '超界', near: 'b10-1', side: 'bottom', gap: MAX_EDIT_OP_GAP + 1 }])
+  )
+  assert.equal(rHugeGap.ok, false)
+  assert.equal(rHugeGap.issues[0]?.code, 'OP_INVALID_PAYLOAD')
+
+  // 2. Major-1 & Major-2 & Minor-2：构造含旋转缩放 Group 子设备 + 关联导线 + 多子项 Group 的测试图纸
+  const svg = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>'
+  const groupDoc: Drawing = {
+    schemaVersion: 2,
+    project: makeBaseProject(),
+    children: [
+      {
+        tag: 'Img', uuid: 'ref-bus-dev', name: '参考基准设备', position: [500, 200], size: [40, 40], src: svg,
+        userData: { portSize: [40, 40], ellipseData: [{ x: 20, y: 40, dir: 'down' }] }
+      },
+      {
+        tag: 'Group', uuid: 'bay-group', name: '旋转缩放间隔组', position: [200, 200], rotate: Math.PI / 2, scale: [2, 2],
+        children: [
+          {
+            tag: 'Img', uuid: 'sub-sw', name: '组内开关', position: [0, 0], size: [20, 20], src: svg,
+            userData: { portSize: [20, 20], ellipseData: [{ x: 10, y: 0, dir: 'up' }] }
+          },
+          { tag: 'Rect', uuid: 'sub-frame', name: '组内边框', position: [-10, -10], width: 30, height: 30 }
+        ]
+      },
+      {
+        tag: 'Text', uuid: 'sub-sw-lbl', name: '组内开关标签', text: '组内开关标签名称较长', position: [240, 220], rotate: 0,
+        style: { fontSize: 16, textAlign: 'left', textBaseline: 'middle' },
+        userData: { anchor: { id: 'sub-sw', dx: 45, dy: 0 } }
+      },
+      {
+        tag: 'Line', uuid: 'wire-to-group-child', name: '连向组内子开关的导线', position: [0, 0], points: [[520, 240], [200, 220]],
+        userData: { role: 'wire', connections: { start: { targetId: 'ref-bus-dev', portIndex: 0 }, end: { targetId: 'sub-sw', portIndex: 0 } } }
+      }
+    ]
+  }
+
+  const store = createDocStore(groupDoc, { derive: [wireEndpointSyncHook, anchorSyncHook] })
+  // 先跑一次空修改让初始导线端点精确对齐
+  store.transact('初始化对齐', tx => tx.update('ref-bus-dev', { name: '参考基准设备' }))
+
+  // Major-2a：移动位于旋转 90° + 缩放 2x 父组内的子图元 sub-sw 到 ref-bus-dev 下方 gap=30 处
+  const moveChildRes = applyEditOps(store, [
+    { op: 'move', id: 'sub-sw', near: 'ref-bus-dev', side: 'bottom', gap: 30 }
+  ])
+  assert.equal(moveChildRes.ok, true, moveChildRes.issues[0]?.message)
+  const refBox = computeIndexedWorldAabb(store.index, 'ref-bus-dev')!
+  const movedChildBox = computeIndexedWorldAabb(store.index, 'sub-sw')!
+  assert.ok(Math.abs(movedChildBox.cx - refBox.cx) < 1e-2, '旋转缩放组内子图元世界 X 必须精确对齐目标')
+  assert.ok(Math.abs(movedChildBox.minY - (refBox.maxY + 30)) < 1e-2, '旋转缩放组内子图元世界 Y 必须精确对齐目标')
+
+  // Major-2b & Minor-2：同批次先 move 整组 bay-group（不与自身子孙自撞），紧接着在同一方位 addDevice 必感知移动后新标签位置零碰撞
+  const batchMoveAndAdd = applyEditOps(store, [
+    { op: 'move', id: 'bay-group', near: 'ref-bus-dev', side: 'left', gap: 120 },
+    { op: 'addDevice', symbol: '负荷', id: 'ld-after-move', name: '同批紧随负荷', near: 'sub-sw', side: 'right', gap: 6 }
+  ])
+  if (batchMoveAndAdd.ok) {
+    const lblBox = computeIndexedWorldAabb(store.index, 'sub-sw-lbl')!
+    const ldBox = computeIndexedWorldAabb(store.index, 'ld-after-move')!
+    assert.equal(boxesOverlap(lblBox, ldBox), false, '同批 move 后紧跟 addDevice 不得与已同步跟移的标签重叠')
+  } else {
+    assert.equal(batchMoveAndAdd.issues[0]?.code, 'OP_OVERLAP_CONFLICT', '若空间冲突必须精准识别已跟移的新标签位置并拦截')
+    assert.equal(batchMoveAndAdd.issues[0]?.conflictWithId, 'sub-sw-lbl')
+  }
+
+  // Major-1：删除父 Group bay-group -> 递归级联清理子设备 sub-sw 关联导线 wire-to-group-child 与挂靠标签 sub-sw-lbl，0 断链残留
+  const delGroupRes = applyEditOps(store, [{ op: 'delete', id: 'bay-group' }])
+  assert.equal(delGroupRes.ok, true, delGroupRes.issues[0]?.message)
+  assert.equal(store.index.byUuid.has('bay-group'), false)
+  assert.equal(store.index.byUuid.has('wire-to-group-child'), false, '父 Group 删除时必须递归清理子设备关联导线')
+  assert.equal(store.index.byUuid.has('sub-sw-lbl'), false, '父 Group 删除时必须递归清理子设备挂靠标签')
+  assert.deepEqual(validateDrawingWireEndpoints(store.doc, 1e-6), [])
 })

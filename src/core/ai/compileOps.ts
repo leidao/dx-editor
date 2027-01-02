@@ -1,7 +1,10 @@
 import {
   buildAnchoredDeviceLabelRecord,
+  collectMoveExcludeUuids,
+  collectSubtreeAttachedWires,
   computeRelativeDevicePlacement,
-  isDarkProjectBackground
+  isDarkProjectBackground,
+  worldDeltaToParentLocalDelta
 } from '#core/ai/opPlacement'
 import { validateSingleEditOp, type EditOp, type EditOpIssue } from '#core/ai/ops'
 import {
@@ -11,7 +14,7 @@ import {
   resolveNodeInPage,
   resolveWireInPage
 } from '#core/ai/opWiring'
-import { removeNodesWithAnchoredLabelsInTx } from '#core/doc/anchor'
+import { removeNodesWithAnchoredLabelsInTx, syncAffectedAnchorsInTx } from '#core/doc/anchor'
 import { getActivePageIdOf, resolveDrawingPages } from '#core/doc/indexBuilder'
 import type { DocIndex, Tx } from '#core/doc/types'
 import { computeIndexedWorldAabb } from '#core/geometry/bounds2d'
@@ -174,10 +177,8 @@ export function executeEditOpsInTx(
         return { opIndex, code: 'OP_TARGET_NOT_FOUND', targetId: op.id, message: `第 ${opIndex} 条操作：未找到待删除图元 "${op.id}"` }
       }
       const rootId = targetEntry.record.uuid
-      const attachedWires = [
-        ...(tx.index.wiresByDevice.get(rootId) ?? []),
-        ...(tx.index.wiresByBusbar.get(rootId) ?? [])
-      ]
+      const attachedWires = new Set<string>()
+      collectSubtreeAttachedWires(tx.index, targetEntry.record, attachedWires)
       removeNodesWithAnchoredLabelsInTx(tx, [rootId, ...attachedWires])
     } else if (op.op === 'rename') {
       const targetEntry = resolveNodeInPage(tx.index, pageId, op.id)
@@ -216,10 +217,8 @@ export function executeEditOpsInTx(
       if (!curBox) {
         return { opIndex, code: 'OP_INVALID_PAYLOAD', targetId: op.id, message: `第 ${opIndex} 条操作：无法计算图元 "${op.id}" 外框` }
       }
-      const exclude = new Set<string>([
-        targetEntry.record.uuid,
-        ...(tx.index.labelsByHost.get(targetEntry.record.uuid) ?? [])
-      ])
+      const exclude = new Set<string>()
+      collectMoveExcludeUuids(tx.index, targetEntry.record, exclude)
       const placed = computeRelativeDevicePlacement(
         tx.index, pageId, nearEntry.record.uuid, op.side, op.gap, [curBox.width, curBox.height], exclude
       )
@@ -237,7 +236,26 @@ export function executeEditOpsInTx(
       const prevPos = Array.isArray(targetEntry.record.position) ? targetEntry.record.position : [0, 0]
       const dx = placed.box.cx - curBox.cx
       const dy = placed.box.cy - curBox.cy
-      tx.update(targetEntry.record.uuid, { position: [round3(Number(prevPos[0]) + dx), round3(Number(prevPos[1]) + dy)] })
+      const localDelta = worldDeltaToParentLocalDelta(tx.index, targetEntry.parentUuid, dx, dy)
+      if (!localDelta) {
+        return {
+          opIndex,
+          code: 'OP_INVALID_PAYLOAD',
+          targetId: targetEntry.record.uuid,
+          message: `第 ${opIndex} 条操作：父组合变换矩阵奇异，无法移动子图元 "${targetEntry.record.uuid}"`
+        }
+      }
+      tx.update(targetEntry.record.uuid, {
+        position: [round3(Number(prevPos[0]) + localDelta[0]), round3(Number(prevPos[1]) + localDelta[1])]
+      })
+      syncAffectedAnchorsInTx({
+        tx,
+        added: new Set(),
+        changed: new Set([targetEntry.record.uuid]),
+        removed: new Set(),
+        pagesChanged: false,
+        projectChanged: false
+      })
     } else if (op.op === 'bindPoint') {
       const targetEntry = resolveNodeInPage(tx.index, pageId, op.id)
       if (!targetEntry) {

@@ -43,6 +43,9 @@ class ToolManager {
     // The closing text tool still owns its new label. Let its cleanup
     // callback finish before removing its listeners or activating a new tool.
     if (this.editor.selector.editing) this.editor.selector.closeInnerEditor()
+    if (toolName !== 'operationGraph') {
+      this.editor.clearAiPreviewOverlay?.(true)
+    }
     this.activeTool?.inactive()
     this.activeTool = tool
     tool.active(data)

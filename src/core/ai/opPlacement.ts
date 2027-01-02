@@ -7,7 +7,11 @@ import {
   computeRecordWorldAabb,
   type WorldAabb
 } from '#core/geometry/bounds2d'
-import { computeBusbarWorldPoint, getAnchorWorldMatrix } from '#core/geometry/transform2d'
+import {
+  computeBusbarWorldPoint,
+  getAnchorWorldMatrix,
+  invertAffine
+} from '#core/geometry/transform2d'
 import { round3 } from '#core/symbol/imageSafety'
 import { isEffectiveBusbar } from '#core/topology/lineRole'
 import { isBusbarConnection } from '#core/topology/wireData'
@@ -235,7 +239,7 @@ export function buildAnchoredDeviceLabelRecord(
       },
       userData: {}
     }
-    const { dx, dy } = computeAnchorOffsetForSide(deviceRecord, draft, side, 8)
+    const { dx, dy } = computeAnchorOffsetForSide(deviceRecord, draft, side, 8, index)
     draft.position = [round3(hostBox.cx + dx), round3(hostBox.cy + dy)]
     draft.userData = { anchor: { id: String(deviceRecord.uuid), dx, dy } }
     chosen ??= draft
@@ -245,4 +249,46 @@ export function buildAnchoredDeviceLabelRecord(
     }
   }
   return chosen!
+}
+
+/** 递归收集待删除节点（含 Group 子树内设备与母线）关联的全部导线 UUID */
+export function collectSubtreeAttachedWires(index: DocIndex, node: IObject, out: Set<string>): void {
+  const id = typeof node.uuid === 'string' ? node.uuid : ''
+  if (id) {
+    for (const w of index.wiresByDevice.get(id) ?? []) out.add(w)
+    for (const w of index.wiresByBusbar.get(id) ?? []) out.add(w)
+  }
+  if (Array.isArray(node.children)) {
+    for (let i = 0; i < node.children.length; i++) {
+      collectSubtreeAttachedWires(index, node.children[i], out)
+    }
+  }
+}
+
+/** 递归收集移动节点（含 Group 全部子孙及各自挂靠标签）在碰撞检测中应排除的 UUID */
+export function collectMoveExcludeUuids(index: DocIndex, node: IObject, out: Set<string>): void {
+  const id = typeof node.uuid === 'string' ? node.uuid : ''
+  if (id) {
+    out.add(id)
+    for (const lblId of index.labelsByHost.get(id) ?? []) out.add(lblId)
+  }
+  if (Array.isArray(node.children)) {
+    for (let i = 0; i < node.children.length; i++) {
+      collectMoveExcludeUuids(index, node.children[i], out)
+    }
+  }
+}
+
+/** 将世界坐标位移向量 (dx, dy) 通过父容器逆矩阵线性部分换算为父组局部坐标增量 */
+export function worldDeltaToParentLocalDelta(
+  index: DocIndex,
+  parentUuid: string | null,
+  dx: number,
+  dy: number
+): [number, number] | null {
+  if (parentUuid === null) return [dx, dy]
+  const parentMat = getAnchorWorldMatrix(index, parentUuid)
+  const inv = parentMat ? invertAffine(parentMat) : null
+  if (!inv) return null
+  return [inv[0] * dx + inv[2] * dy, inv[1] * dx + inv[3] * dy]
 }

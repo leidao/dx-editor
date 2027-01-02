@@ -836,6 +836,13 @@ export class EditorView extends EventDispatcher {
     this.overlayLayer?.setAiPreviewBoxes(boxes)
   }
 
+  clearAiPreviewOverlay(notify = true): void {
+    this.overlayLayer?.clearAll()
+    if (notify) {
+      this.dispatchEvent(EditorEvent.AI_PREVIEW_CLEAR, new EditorEvent('update'))
+    }
+  }
+
   getAiPreviewOverlay(): readonly AiPreviewOverlayBox[] {
     return this.overlayLayer?.getAiPreviewBoxes() ?? []
   }
@@ -1092,11 +1099,15 @@ export class EditorView extends EventDispatcher {
   onKeyDown = (event: KeyboardEvent) => {
     if (!this.acceptsKey(event)) return
     if (this.resizing || this.downing) {
-      if (event.key === 'Escape') this.cancelPointer()
+      if (event.key === 'Escape') {
+        this.clearAiPreviewOverlay(true)
+        this.cancelPointer()
+      }
       event.preventDefault()
       return
     }
     if (event.key === 'Escape' && !this.selector.editing) {
+      this.clearAiPreviewOverlay(true)
       const tool = this.tool.activeTool
       const pending = tool && (('wire' in tool && tool.wire) || ('busbar' in tool && tool.busbar))
       if (!pending) {

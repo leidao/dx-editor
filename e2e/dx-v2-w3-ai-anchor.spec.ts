@@ -838,6 +838,133 @@ test.describe('DX-V2-W3 阶段 T2：标签显式挂靠交互 + 统一「智能�
     expect(dslTabMetrics.footerBottom).toBeLessThanOrEqual(844)
   })
 
+  test('验收 5（R1 红队防回归）：Blocking-1 [撤销] 提示条绑定版本防误撤用户新编辑 + Blocking-2 Escape/切工具立即清空 AI 预览框 + Minor-3 画布变更失效过期预演', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openEditor(page)
+    await expectDrawing(page, '#dx_container canvas:nth-of-type(2)')
+    await page.evaluate(() => localStorage.removeItem('dx-editor-ai-settings-v1'))
+
+    await page.getByRole('button', { name: '智能出图', exact: true }).click()
+    const drawer = page.getByTestId('ai-assistant-drawer')
+    await expect(drawer).toBeVisible()
+
+    const singleAddJson = JSON.stringify([
+      {
+        op: 'addDevice',
+        symbol: '断路器',
+        id: 'qf-r1-guard',
+        name: '红队防回归开关',
+        near: 'b10-1',
+        side: 'bottom'
+      }
+    ])
+
+    // 1) Blocking-2a：预演局部改图出现画布虚线框后，按 Escape 必须立即清空 getAiPreviewOverlay() 与确认卡
+    await drawer.getByTestId('ai-paste-reply-input').fill(singleAddJson)
+    await drawer.getByTestId('ai-parse-reply-btn').click()
+    await expect(drawer.getByTestId('ai-patch-confirm-card')).toBeVisible()
+    expect(
+      await page.evaluate(
+        () =>
+          (document.querySelector('#dx_container') as unknown as { __dxEditor: BrowserEditorHandle }).__dxEditor.getAiPreviewOverlay()
+            .length
+      )
+    ).toBeGreaterThan(0)
+
+    await page.keyboard.press('Escape')
+    await expect(drawer.getByTestId('ai-patch-confirm-card')).toHaveCount(0)
+    expect(
+      await page.evaluate(
+        () =>
+          (document.querySelector('#dx_container') as unknown as { __dxEditor: BrowserEditorHandle }).__dxEditor.getAiPreviewOverlay()
+            .length
+      )
+    ).toBe(0)
+
+    // 2) Blocking-2b：重新预演出现画布虚线框后，切到矩形绘制工具，getAiPreviewOverlay().length 必须立即归 0 且不回弹
+    await drawer.getByTestId('ai-parse-reply-btn').click()
+    await expect(drawer.getByTestId('ai-patch-confirm-card')).toBeVisible()
+    expect(
+      await page.evaluate(
+        () =>
+          (document.querySelector('#dx_container') as unknown as { __dxEditor: BrowserEditorHandle }).__dxEditor.getAiPreviewOverlay()
+            .length
+      )
+    ).toBeGreaterThan(0)
+
+    await page.locator('.dx-floating-dock').getByRole('button', { name: /矩形/ }).click()
+    await expect(drawer.getByTestId('ai-patch-confirm-card')).toHaveCount(0)
+    expect(
+      await page.evaluate(
+        () =>
+          (document.querySelector('#dx_container') as unknown as { __dxEditor: BrowserEditorHandle }).__dxEditor.getAiPreviewOverlay()
+            .length
+      )
+    ).toBe(0)
+    await page.keyboard.press('Escape')
+
+    // 3) Minor-3：预演后关闭抽屉并在画布产生新编辑（revision 推进），再次打开抽屉时旧 stagedLocalEdit 已失效、绝不重绘旧预览框
+    await drawer.getByTestId('ai-parse-reply-btn').click()
+    await expect(drawer.getByTestId('ai-patch-confirm-card')).toBeVisible()
+    await drawer.getByTestId('ai-drawer-close-btn').click()
+    expect(
+      await page.evaluate(
+        () =>
+          (document.querySelector('#dx_container') as unknown as { __dxEditor: BrowserEditorHandle }).__dxEditor.getAiPreviewOverlay()
+            .length
+      )
+    ).toBe(0)
+
+    await page.evaluate(() => {
+      const ed = (document.querySelector('#dx_container') as unknown as { __dxEditor: BrowserEditorHandle }).__dxEditor
+      ed.transact('用户手动重命名 q101', tx => {
+        tx.update('q101', { name: '江北线进线断路器-手动改1' })
+      })
+      ed.render()
+    })
+
+    await page.getByRole('button', { name: '智能出图', exact: true }).click()
+    await expect(drawer).toBeVisible()
+    await expect(drawer.getByTestId('ai-patch-confirm-card')).toHaveCount(0)
+    expect(
+      await page.evaluate(
+        () =>
+          (document.querySelector('#dx_container') as unknown as { __dxEditor: BrowserEditorHandle }).__dxEditor.getAiPreviewOverlay()
+            .length
+      )
+    ).toBe(0)
+
+    // 4) Blocking-1：应用局部改图弹出 3 秒 [撤销] 提示条后，用户手动修改另一图元 q102 名称 -> 提示条立即自动消失，AI 新增与用户手动修改均完好保留不被误撤
+    await drawer.getByTestId('ai-parse-reply-btn').click()
+    await expect(drawer.getByTestId('ai-patch-confirm-card')).toBeVisible()
+    await drawer.getByTestId('ai-patch-apply-btn').click()
+
+    const undoToast = page.getByTestId('ai-undo-toast')
+    await expect(undoToast).toBeVisible()
+
+    await page.evaluate(() => {
+      const ed = (document.querySelector('#dx_container') as unknown as { __dxEditor: BrowserEditorHandle }).__dxEditor
+      ed.transact('用户后续手动修改 q102 名称', tx => {
+        tx.update('q102', { name: '南岭线进线断路器-用户新编辑' })
+      })
+      ed.render()
+    })
+
+    await expect(undoToast).toHaveCount(0)
+
+    const finalCheck = await page.evaluate(() => {
+      const doc = (document.querySelector('#dx_container') as unknown as { __dxEditor: BrowserEditorHandle }).__dxEditor.getDocument()
+      return {
+        hasAiDevice: doc.children.some(c => c.uuid === 'qf-r1-guard'),
+        q102Name: doc.children.find(c => c.uuid === 'q102')?.name
+      }
+    })
+    expect(finalCheck.hasAiDevice).toBe(true)
+    expect(finalCheck.q102Name).toBe('南岭线进线断路器-用户新编辑')
+  })
+
   const shotsDir = process.env.DX_W3_SHOTS_DIR
   if (shotsDir) {
     test('采集阶段 T2 四张验收实拍截图', async ({ page }) => {

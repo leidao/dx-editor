@@ -1,6 +1,7 @@
 import { Button } from 'antd'
 import {
   computeAnchorOffsetForSide,
+  computeUprightLocalRotation,
   getLabelAnchor,
   withLabelAnchor,
   type AnchorSide
@@ -73,10 +74,13 @@ export default function AnchorPositionSection({
         for (const lblId of targetLabelUuids) {
           const lblRec = tx.get(lblId)
           if (!lblRec) continue
-          const { dx, dy } = computeAnchorOffsetForSide(latestHost, lblRec, resolvedSide, 8)
+          const { dx, dy } = computeAnchorOffsetForSide(latestHost, lblRec, resolvedSide, 8, tx.index)
+          const sx = Array.isArray(lblRec.scale) && typeof lblRec.scale[0] === 'number' ? lblRec.scale[0] : 1
+          const parentUuid = tx.getEntry(lblId)?.parentUuid ?? null
+          const uprightRot = computeUprightLocalRotation(tx.index, parentUuid, sx)
           tx.update(lblId, {
             userData: withLabelAnchor(lblRec.userData, { id: hostUuid, dx, dy }),
-            rotate: 0
+            rotate: uprightRot
           })
         }
       },

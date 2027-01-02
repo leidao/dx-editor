@@ -5,6 +5,7 @@ export { parseEditOpsFromText }
 
 export const MAX_EDIT_OPS_BATCH = 50
 export const MAX_RAW_OPS_TEXT_BYTES = 256 * 1024
+export const MAX_EDIT_OP_GAP = 1_000_000
 
 export type EditOpSide = 'top' | 'bottom' | 'left' | 'right'
 
@@ -103,8 +104,11 @@ export function validateSingleEditOp(
       if (typeof raw.side !== 'string' || !VALID_SIDES.has(raw.side)) {
         return fail('addDevice.side 必须为 top / bottom / left / right')
       }
-      if (raw.gap !== undefined && (typeof raw.gap !== 'number' || !Number.isFinite(raw.gap) || raw.gap < 0)) {
-        return fail('addDevice.gap 必须为非负有限数字')
+      if (
+        raw.gap !== undefined &&
+        (typeof raw.gap !== 'number' || !Number.isFinite(raw.gap) || raw.gap < 0 || raw.gap > MAX_EDIT_OP_GAP)
+      ) {
+        return fail(`addDevice.gap 必须为 0 ~ ${MAX_EDIT_OP_GAP} 之间的有限数字`)
       }
       return {
         ok: true,
@@ -167,8 +171,11 @@ export function validateSingleEditOp(
       if (typeof raw.side !== 'string' || !VALID_SIDES.has(raw.side)) {
         return fail('move.side 必须为 top / bottom / left / right')
       }
-      if (raw.gap !== undefined && (typeof raw.gap !== 'number' || !Number.isFinite(raw.gap) || raw.gap < 0)) {
-        return fail('move.gap 必须为非负有限数字')
+      if (
+        raw.gap !== undefined &&
+        (typeof raw.gap !== 'number' || !Number.isFinite(raw.gap) || raw.gap < 0 || raw.gap > MAX_EDIT_OP_GAP)
+      ) {
+        return fail(`move.gap 必须为 0 ~ ${MAX_EDIT_OP_GAP} 之间的有限数字`)
       }
       return {
         ok: true,

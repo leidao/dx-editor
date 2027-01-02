@@ -7,7 +7,10 @@ import {
 } from '#core/ai/ops'
 import { anchorSyncHook } from '#core/doc/anchor'
 import { createDocStore, type Commit, type DocStore } from '#core/doc/store'
-import { wireEndpointSyncHook } from '#core/topology/wireData'
+import {
+  wireEndpointSyncHook,
+  type WireEndpointDiagnostic
+} from '#core/topology/wireData'
 import {
   DEFAULT_WIRE_ENDPOINT_TOLERANCE,
   validateDrawingWireEndpoints
@@ -83,6 +86,11 @@ export function previewEditOps(
   for (const [uuid, entry] of sandbox.index.byUuid.entries()) {
     beforeRecords.set(uuid, entry.record)
   }
+  const makeWireDiagKey = (d: WireEndpointDiagnostic) =>
+    `${d.pageId}|${d.wireId}|${d.side ?? ''}|${d.code}|${d.targetId ?? ''}`
+  const beforeWireDiagKeys = new Set(
+    validateDrawingWireEndpoints(sandbox.doc, DEFAULT_WIRE_ENDPOINT_TOLERANCE).map(makeWireDiagKey)
+  )
 
   let compileIssue: EditOpIssue | null = null
   const commit = sandbox.transact('预演 AI 局部改图', tx => {
@@ -104,15 +112,21 @@ export function previewEditOps(
     ])
   }
 
-  // 一致性检查 2：仅核对本批新增或受影响导线的端点几何精度与连接完整性（绝不因旧图纸历史无关告警误杀）
+  // 一致性检查 2：拦截本批新产生的断链/端点偏离诊断，或涉及 added / changed / removed 的任何导线异常
   const touchedIds = new Set<string>([
     ...(commit?.added ?? []),
-    ...(commit?.changed ?? [])
+    ...(commit?.changed ?? []),
+    ...(commit?.removed ?? [])
   ])
   const wireDiagnostics = validateDrawingWireEndpoints(
     sandbox.doc,
     DEFAULT_WIRE_ENDPOINT_TOLERANCE
-  ).filter(d => touchedIds.has(d.wireId) || (d.targetId ? touchedIds.has(d.targetId) : false))
+  ).filter(
+    d =>
+      !beforeWireDiagKeys.has(makeWireDiagKey(d)) ||
+      touchedIds.has(d.wireId) ||
+      (d.targetId ? touchedIds.has(d.targetId) : false)
+  )
 
   if (wireDiagnostics.length > 0) {
     const first = wireDiagnostics[0]

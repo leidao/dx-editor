@@ -67,40 +67,59 @@ export default class Hotkeys {
     const graph = designChildren(this.editor)
     this.editor.selector.select(...graph)
   }
-  /** 复制（复制宿主设备时自动连带其同页未锁定的附属标签并重映射 anchor.id） */
+  /** 复制（复制宿主设备或含宿主设备的组合时，自动连带同页未锁定的顶层附属标签并重映射 anchor.id） */
   copy = () => {
     const rawList = this.selectedRoots()
     if (!rawList.length) return false
     const selectedSet = new Set<Object2D>(rawList)
+    const selectedSubtreeNodes = new Set<Object2D>()
+    const subtreeHostUuids = new Set<string>()
+    for (const root of rawList) {
+      selectedSubtreeNodes.add(root)
+      if (root.uuid) subtreeHostUuids.add(root.uuid)
+      if (root instanceof Group) {
+        root.traverse((node: Object2D) => {
+          selectedSubtreeNodes.add(node)
+          if (node.uuid) subtreeHostUuids.add(node.uuid)
+        })
+      }
+    }
     const list = [...rawList]
     const editingUuid = getEditingTextUuid(this.editor)
     const store = this.editor.getDocStoreIfInitialized?.()
-    for (const item of rawList) {
-      const linkedLabelIds = store?.index.labelsByHost.get(item.uuid)
-      if (linkedLabelIds && linkedLabelIds.size > 0) {
+    if (store) {
+      for (const hostUuid of subtreeHostUuids) {
+        const linkedLabelIds = store.index.labelsByHost.get(hostUuid)
+        if (!linkedLabelIds || linkedLabelIds.size === 0) continue
         for (const lblId of linkedLabelIds) {
           const liveLbl = this.editor.tree?.getObjectById?.(lblId)
           if (
             liveLbl &&
+            !selectedSubtreeNodes.has(liveLbl) &&
             !selectedSet.has(liveLbl) &&
             !liveLbl.locked &&
             isVisibleInTree(liveLbl, this.editor.tree, editingUuid)
           ) {
             selectedSet.add(liveLbl)
+            selectedSubtreeNodes.add(liveLbl)
             list.push(liveLbl)
           }
         }
-      } else if (Array.isArray(this.editor.tree?.children)) {
-        for (const sib of this.editor.tree.children) {
-          if (
-            !selectedSet.has(sib) &&
-            !sib.locked &&
-            getLabelAnchor(sib)?.id === item.uuid &&
-            isVisibleInTree(sib, this.editor.tree, editingUuid)
-          ) {
-            selectedSet.add(sib)
-            list.push(sib)
-          }
+      }
+    } else if (Array.isArray(this.editor.tree?.children)) {
+      for (const sib of this.editor.tree.children) {
+        const anchorId = getLabelAnchor(sib)?.id
+        if (
+          anchorId &&
+          subtreeHostUuids.has(anchorId) &&
+          !selectedSubtreeNodes.has(sib) &&
+          !selectedSet.has(sib) &&
+          !sib.locked &&
+          isVisibleInTree(sib, this.editor.tree, editingUuid)
+        ) {
+          selectedSet.add(sib)
+          selectedSubtreeNodes.add(sib)
+          list.push(sib)
         }
       }
     }

@@ -27,6 +27,7 @@ import {
   useState,
   useSyncExternalStore
 } from 'react'
+import type { Commit } from '#core/doc/types'
 import type { IObject } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
 import type { CustomSymbolDef } from '@/dxEditor/customSymbol/schema'
@@ -306,19 +307,110 @@ export default function AiAssistantDrawer({
   )
   const [fallbackRepairText, setFallbackRepairText] = useState<string | null>(null)
 
-  // 3 秒应用完成轻提示条 [撤销]
-  const [undoToast, setUndoToast] = useState<{ count: number; token: number } | null>(null)
+  // 3 秒应用完成轻提示条 [撤销]（严格绑定提交时的页面、历史指针与栈顶 Commit 引用，防止误撤用户后续新编辑）
+  const [undoToast, setUndoToast] = useState<{
+    count: number
+    token: number
+    expectedPageId: string
+    expectedHistoryCurrent: number
+    expectedTopCommit: Commit | null
+  } | null>(null)
   const undoTimerRef = useRef<number | null>(null)
+  const undoTokenSeqRef = useRef(0)
+  const injectedDslSeqRef = useRef(0)
+  const lastRevisionRef = useRef(revision)
 
-  const showUndoToast = useCallback((count: number) => {
-    if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current)
-    const token = Date.now()
-    setUndoToast({ count, token })
-    undoTimerRef.current = window.setTimeout(() => {
-      setUndoToast(prev => (prev?.token === token ? null : prev))
-      undoTimerRef.current = null
-    }, 3400)
-  }, [])
+  const isUndoToastStillTop = useCallback(
+    (
+      toast: {
+        expectedPageId: string
+        expectedHistoryCurrent: number
+        expectedTopCommit: Commit | null
+      } | null
+    ): boolean => {
+      if (!toast || !toast.expectedTopCommit) return false
+      const curPageId = editor.getActivePageId()
+      const curHistory = editor.history.current
+      const curTopCommit =
+        editor.getDocStoreIfInitialized?.()?.getHistory().undoStack.at(-1) ?? null
+      return (
+        curPageId === toast.expectedPageId &&
+        curHistory === toast.expectedHistoryCurrent &&
+        curTopCommit === toast.expectedTopCommit
+      )
+    },
+    [editor]
+  )
+
+  const showUndoToast = useCallback(
+    (count: number) => {
+      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current)
+      const token = ++undoTokenSeqRef.current
+      const expectedPageId = editor.getActivePageId()
+      const expectedHistoryCurrent = editor.history.current
+      const expectedTopCommit =
+        editor.getDocStoreIfInitialized?.()?.getHistory().undoStack.at(-1) ?? null
+      setUndoToast({
+        count,
+        token,
+        expectedPageId,
+        expectedHistoryCurrent,
+        expectedTopCommit
+      })
+      undoTimerRef.current = window.setTimeout(() => {
+        setUndoToast(prev => (prev?.token === token ? null : prev))
+        undoTimerRef.current = null
+      }, 3400)
+    },
+    [editor]
+  )
+
+  // 监听历史变化、切页与 AI 预览清理事件：用户产生新编辑/手动撤销/切页时立即收起旧 [撤销] 提示条；Escape/切工具时同步清空预演卡片
+  useEffect(() => {
+    const checkToastOnMutation = () => {
+      setUndoToast(prev => (prev && isUndoToastStillTop(prev) ? prev : null))
+    }
+    const onAiPreviewClear = () => {
+      setStagedLocalEdit(null)
+      setFallbackRepairText(null)
+    }
+    editor.addEventListener(EditorEvent.HISTORY_CHANGE, checkToastOnMutation)
+    editor.addEventListener(EditorEvent.PAGE_CHANGE, checkToastOnMutation)
+    editor.addEventListener(EditorEvent.AI_PREVIEW_CLEAR, onAiPreviewClear)
+    return () => {
+      editor.removeEventListener(EditorEvent.HISTORY_CHANGE, checkToastOnMutation)
+      editor.removeEventListener(EditorEvent.PAGE_CHANGE, checkToastOnMutation)
+      editor.removeEventListener(EditorEvent.AI_PREVIEW_CLEAR, onAiPreviewClear)
+    }
+  }, [editor, isUndoToastStillTop])
+
+  // 当焦点仍在抽屉内文本域时按 Escape，同样立即取消局部改图预演与画布虚线框
+  useEffect(() => {
+    if (!stagedLocalEdit) return
+    const onEscWhenStaged = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || editor.selector.editing) {
+        return
+      }
+      const blockingOverlay = document.querySelector(
+        '.ant-modal-wrap [role="dialog"], .ant-dropdown:not(.ant-dropdown-hidden), .ant-popover:not(.ant-popover-hidden), .ant-select-dropdown:not(.ant-select-dropdown-hidden)'
+      )
+      if (blockingOverlay && blockingOverlay.getClientRects().length > 0) return
+      editor.clearAiPreviewOverlay(true)
+    }
+    window.addEventListener('keydown', onEscWhenStaged)
+    return () => window.removeEventListener('keydown', onEscWhenStaged)
+  }, [stagedLocalEdit, editor])
+
+  // 画布内容发生任何新变更（revision 推进）时，自动失效旧 stagedLocalEdit 并校核 [撤销] 提示条版本
+  useEffect(() => {
+    if (lastRevisionRef.current !== revision) {
+      lastRevisionRef.current = revision
+      setStagedLocalEdit(null)
+      setFallbackRepairText(null)
+      editor.setAiPreviewOverlay(null)
+      setUndoToast(prev => (prev && isUndoToastStillTop(prev) ? prev : null))
+    }
+  }, [revision, editor, isUndoToastStillTop])
 
   // 页面切换或空/非空翻转时，自动同步安全默认模式并清除旧页局部预演框
   useEffect(() => {
@@ -334,9 +426,11 @@ export default function AiAssistantDrawer({
     }
   }, [activePageId, isCurrentPageEmpty, editor])
 
-  // 严密同步主画布 sky 虚线高亮：抽屉关闭、切到文本代码页、取消或无有效局部预演时立即清除
+  // 严密同步主画布 sky 虚线高亮：抽屉关闭、切到文本代码页、切离选择工具、取消或无有效局部预演时立即清除
   useEffect(() => {
-    if (open && activeTab === 'ai' && scopeMode === 'patch' && stagedLocalEdit?.ok) {
+    const activeTool = editor.tool?.getActiveToolName?.()
+    const inSelectTool = !activeTool || activeTool === 'operationGraph'
+    if (open && activeTab === 'ai' && scopeMode === 'patch' && stagedLocalEdit?.ok && inSelectTool) {
       editor.setAiPreviewOverlay(stagedLocalEdit.overlayBoxes)
     } else {
       editor.setAiPreviewOverlay(null)
@@ -811,7 +905,7 @@ export default function AiAssistantDrawer({
         saveSingleStagedSymbol(sym, true)
       }
     }
-    setInjectedDsl({ seq: Date.now(), text: stageResult.dslSource })
+    setInjectedDsl({ seq: ++injectedDslSeqRef.current, text: stageResult.dslSource })
     setActiveTab('dsl')
   }
 
@@ -849,6 +943,11 @@ export default function AiAssistantDrawer({
         className="dx-ai-undo-toast-btn"
         data-testid="ai-undo-toast-btn"
         onClick={() => {
+          if (!isUndoToastStillTop(undoToast)) {
+            setUndoToast(null)
+            message.info('画布已有后续修改，请使用 Ctrl/⌘+Z 按步撤销')
+            return
+          }
           editor.history.undo()
           setUndoToast(null)
         }}

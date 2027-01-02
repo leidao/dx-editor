@@ -71,12 +71,28 @@ export interface CloneAnchoredNodesOptions {
   readonly offset?: readonly [number, number]
 }
 
-/** 复制宿主时自动一并克隆其同页挂靠标签，并将克隆标签的 anchor.id 重映射到新克隆宿主 UUID */
+function collectSubtreeUuids(node: IObject, out: Set<string>): void {
+  if (typeof node.uuid === 'string' && node.uuid) out.add(node.uuid)
+  if (Array.isArray(node.children)) {
+    for (let i = 0; i < node.children.length; i++) {
+      collectSubtreeUuids(node.children[i], out)
+    }
+  }
+}
+
+/** 复制宿主（或含宿主的组合）时自动一并克隆其同页顶层挂靠标签，并将克隆标签的 anchor.id 重映射到新克隆宿主 UUID */
 export function cloneNodesWithAnchoredLabels(
   index: DocIndex,
   sourceUuids: Iterable<string>,
   options?: CloneAnchoredNodesOptions
 ): { records: IObject[]; uuidMap: Map<string, string> } {
+  const srcList = [...sourceUuids]
+  const selectedSubtreeIds = new Set<string>()
+  for (const id of srcList) {
+    const entry = index.byUuid.get(id)
+    if (entry) collectSubtreeUuids(entry.record, selectedSubtreeIds)
+  }
+
   const topIds: string[] = []
   const topSeen = new Set<string>()
   const pushTop = (id: string) => {
@@ -85,13 +101,17 @@ export function cloneNodesWithAnchoredLabels(
       topIds.push(id)
     }
   }
-  for (const id of sourceUuids) {
+  for (const id of srcList) {
     const entry = index.byUuid.get(id)
     if (!entry) continue
     pushTop(id)
-    const labels = index.labelsByHost.get(id)
-    if (labels) {
+    const subtreeHosts = new Set<string>()
+    collectSubtreeUuids(entry.record, subtreeHosts)
+    for (const hostId of subtreeHosts) {
+      const labels = index.labelsByHost.get(hostId)
+      if (!labels) continue
       for (const lblId of labels) {
+        if (selectedSubtreeIds.has(lblId)) continue
         const lblEntry = index.byUuid.get(lblId)
         if (lblEntry && lblEntry.pageId === entry.pageId && lblEntry.parentUuid === null) {
           pushTop(lblId)
