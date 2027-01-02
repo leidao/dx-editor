@@ -6,6 +6,7 @@ import {
   type InkToolKind,
   type Scene
 } from '@dx/canvas'
+import { occupiedKey } from '@/shared/focus'
 import { type MutableRefObject, useEffect, useRef, useState } from 'react'
 import './overlays.scss'
 
@@ -29,9 +30,68 @@ const COLOR_PRESETS: ReadonlyArray<{ color: InkPresetColor; label: string; testI
   { color: '#0E7C6B', label: '青绿', testId: 'ink-color-teal' }
 ]
 
+const FOREGROUND_OVERLAY_SELECTOR = [
+  '.ant-modal-wrap',
+  '.ant-drawer-open',
+  '[role="alertdialog"]',
+  '[role="dialog"]:not(.dx-run):not(.dx-nodemap-overlay)',
+  '.ant-popover:not(.ant-popover-hidden)',
+  '.ant-dropdown:not(.ant-dropdown-hidden)',
+  '.dx-run-page-popover'
+].join(', ')
+
+function isElementVisible(el: HTMLElement): boolean {
+  if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false
+  const style = typeof window !== 'undefined' ? window.getComputedStyle(el) : null
+  if (style && (style.display === 'none' || style.visibility === 'hidden')) return false
+  return el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0
+}
+
+export type InkKeyAction = 'passthrough' | 'exit' | 'undo' | 'block'
+
+/** 检测是否存在打开的前台弹窗/抽屉/菜单或输入框焦点（存在时放行键盘事件，绝不抢前台弹窗 Escape） */
+export function hasForegroundDialogOrInput(ev: KeyboardEvent): boolean {
+  if (occupiedKey(ev)) return true
+  const target =
+    typeof HTMLElement !== 'undefined' && ev.target instanceof HTMLElement ? ev.target : null
+  if (target) {
+    const host = target.closest(
+      '[role="dialog"], [role="alertdialog"], .ant-modal-wrap, .ant-drawer-open, .ant-popover, .ant-dropdown'
+    )
+    if (host && !host.classList.contains('dx-run') && !host.classList.contains('dx-nodemap-overlay')) {
+      return true
+    }
+  }
+  if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+    const nodes = document.querySelectorAll<HTMLElement>(FOREGROUND_OVERLAY_SELECTOR)
+    for (let i = 0; i < nodes.length; i++) {
+      if (isElementVisible(nodes[i])) return true
+    }
+  }
+  return false
+}
+
+/** 批注激活态捕获阶段键盘分流：有前台弹窗/输入框时透传；Ctrl/Cmd+Z 撤销批注；其余编辑键彻底拦截 */
+export function classifyInkMarkupKey(ev: KeyboardEvent): InkKeyAction {
+  if (ev.isComposing || hasForegroundDialogOrInput(ev)) return 'passthrough'
+  const key = ev.key
+  const lower = key.toLowerCase()
+  const mod = ev.ctrlKey || ev.metaKey
+  if (key === 'Escape') return 'exit'
+  if (mod && !ev.altKey && !ev.shiftKey && lower === 'z') return 'undo'
+  const isBlockedShortcut =
+    key === 'Delete' ||
+    key === 'Backspace' ||
+    key.startsWith('Arrow') ||
+    (mod && /^[a-z0-9=-]$/.test(lower)) ||
+    (!mod && !ev.altKey && key.length === 1)
+  return isBlockedShortcut ? 'block' : 'passthrough'
+}
+
 /**
  * 纯会话内存手写圈画批注层 + 极简单行 4 组控件浮条：
- * - 激活期透明覆盖层拦截全部指针事件，彻底屏蔽底图误拖设备与误点开关；
+ * - 激活期透明覆盖层拦截全部画布指针与底图快捷键，彻底屏蔽底图误拖、误删与撤销误触；
+ * - 退出批注时彻底清空会话笔迹并卸载画布、DOM 监听与同步装饰器（0 残留）；
  * - 浮条严格只放 4 组控件：① 画笔/箭头、② 3 色点、③ 撤销上笔与清空、④ 退出批注（兼支持 Esc 退出）。
  */
 export default function InkMarkupSession({
@@ -76,7 +136,6 @@ export default function InkMarkupSession({
         }
       })
       overlayRef.current = instance
-      // 挂载到独立兄弟舞台层 surfaceHostRef，不改动 #dx_container 内部既有 3 层 canvas 顺序
       const cleanup = instance.mount(scene, surfaceHostRef.current)
       const unsubDecor = scene.addDecorator({
         id: 'dx-ink-markup-sync-hook',
@@ -111,11 +170,13 @@ export default function InkMarkupSession({
   useEffect(() => {
     if (!active) return
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape' && !ev.isComposing) {
-        ev.preventDefault()
-        ev.stopPropagation()
-        exitCbRef.current()
-      }
+      const action = classifyInkMarkupKey(ev)
+      if (action === 'passthrough') return
+      ev.preventDefault()
+      ev.stopPropagation()
+      ev.stopImmediatePropagation()
+      if (action === 'exit') exitCbRef.current()
+      else if (action === 'undo') overlayRef.current?.undoStroke()
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)

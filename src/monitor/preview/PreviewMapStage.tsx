@@ -36,6 +36,7 @@ export interface PreviewMapStageProps {
   runtime: MonitorRuntime
   live: RuntimeSnapshot
   message: MessageInstance
+  activeBoard: MonitorBoard | null
   boardRef: MutableRefObject<MonitorBoard | undefined>
   canvasRef: RefObject<HTMLDivElement>
   zoomOutputRef: RefObject<HTMLOutputElement>
@@ -113,6 +114,7 @@ export default function PreviewMapStage({
   runtime,
   live,
   message,
+  activeBoard,
   boardRef,
   canvasRef,
   zoomOutputRef,
@@ -314,7 +316,7 @@ export default function PreviewMapStage({
         {isDesktopOverlay && (inkMounted || inkActive) && (
           <LazyChunkBoundary onError={onExitInkActive}>
             <InkMarkupSession
-              scene={boardRef.current}
+              scene={activeBoard}
               active={inkActive}
               handleRef={inkHandleRef}
               onStrokeCountChange={onInkStrokeCountChange}
@@ -325,13 +327,13 @@ export default function PreviewMapStage({
         {isDesktopOverlay && minimapOpen && (
           <LazyChunkBoundary onError={onCloseMinimap}>
             <MinimapFloatingCard
-              scene={boardRef.current}
-              viewportController={boardRef.current?.controls}
+              scene={activeBoard}
+              viewportController={activeBoard?.controls}
               isDarkSurface={isDarkMap}
               onNavigate={() => {
-                if (boardRef.current) {
-                  boardRef.current.fitToWindow = false
-                  boardRef.current.pinned = false
+                if (activeBoard) {
+                  activeBoard.fitToWindow = false
+                  activeBoard.pinned = false
                 }
               }}
               onClose={onCloseMinimap}

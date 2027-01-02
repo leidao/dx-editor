@@ -235,13 +235,20 @@ test('createRenderSurface：OffscreenCanvas 优先、无 fillText / typeof Offsc
   assert.equal(backingDomEl.width, 0)
   assert.equal(backingDomEl.height, 0)
 
-  // 2) OffscreenCanvas 存在但 getContext('2d') 缺少 fillText：自动降级到 DOM HTMLCanvasElement
+  // 2) OffscreenCanvas 存在但 getContext('2d') 缺少 fillText：释放临时 offscreen 缓冲后自动降级到 DOM HTMLCanvasElement
+  let rejectedOffscreen = null
   globalThis.OffscreenCanvas = class {
-    constructor(w, h) { this.width = w; this.height = h }
+    constructor(w, h) {
+      this.width = w
+      this.height = h
+      rejectedOffscreen = this
+    }
     getContext() { return { fillRect: noop } }
   }
   const degradedDom = createRenderSurface(160, 90)
   assert.equal(degradedDom.backend, 'dom')
+  assert.equal(rejectedOffscreen.width, 0, '回退前必须清零释放不兼容 OffscreenCanvas 的位图缓冲')
+  assert.equal(rejectedOffscreen.height, 0)
   degradedDom.dispose()
 
   // 3) OffscreenCanvas 完整支持 2D + fillText：优先选用 offscreen 后端
@@ -632,5 +639,50 @@ test('InkMarkupOverlay：压感与无压感回退、Douglas-Peucker 路径简化
   assert.equal(JSON.stringify(scene.toJSON()), beforeJson)
 
   ink.destroy()
+  scene.destroy()
+})
+
+test('E-W4 R1 回归 [Major-4]：预览静止期遥测 Text 连续跳字 0 重绘鹰眼底图，视口外远端图元改位置/尺寸经 SceneRenderPass 准确触发 200ms 防抖刷新', async () => {
+  const { Scene, Rect, Text, loadMinimapOverlay } = dx
+  const { MinimapOverlay } = await loadMinimapOverlay()
+
+  const container = makeMockElement('div', 800, 600)
+  const scene = new Scene({ container })
+  const inViewReadout = new Text({
+    position: [120, 100],
+    text: '14.5 MW',
+    style: { fontSize: 14, fillStyle: '#0e7c6b' }
+  })
+  const farEquipment = new Rect({
+    position: [6000, 5000],
+    width: 80,
+    height: 50,
+    style: { fillStyle: '#2563eb' }
+  })
+  scene.add(inViewReadout, farEquipment)
+  scene.flushRender()
+
+  const minimap = new MinimapOverlay({ debounceMs: 120 })
+  scene.usePlugin(minimap)
+  assert.equal(minimap.thumbRenderCount, 1)
+
+  // 1) 模拟运行预览静止态下每秒遥测读数连续跳字重绘：几何与结构未变，鹰眼缩略底图必须 0 重绘
+  for (const val of ['14.6 MW', '14.7 MW', '14.9 MW']) {
+    inViewReadout.setText(val)
+    scene.flushRender()
+    await delay(60)
+  }
+  await delay(180)
+  assert.equal(minimap.thumbRenderCount, 1, '遥测文字跳字绝不能引起鹰眼缩略底图反复重绘')
+
+  // 2) 修改远在 800×600 视口之外的图元位置：物理脏矩形被视口裁剪为空，仍须同步通知覆盖层并在防抖后重绘鹰眼
+  farEquipment.position.set(7200, 5400)
+  scene.flushRender()
+  assert.equal(scene.lastPassWasPartial, true)
+  assert.equal(minimap.thumbRenderCount, 1, '防抖期内尚未重绘')
+  await delay(160)
+  assert.equal(minimap.thumbRenderCount, 2, '视口外远端改图在静止满防抖期后必须重绘鹰眼底图')
+
+  minimap.destroy()
   scene.destroy()
 })

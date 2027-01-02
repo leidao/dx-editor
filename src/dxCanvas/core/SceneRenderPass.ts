@@ -163,6 +163,9 @@ export function executeSceneBaseAndOverlayPass(
         baseCtx.restore()
       }
       if (plan.fullRedraw) scene.dirtyTracker.endFullFrame()
+    } else {
+      // 视口外图元发生几何/样式修改时物理裁剪区为空，仍须通知覆盖层插件同步（如鹰眼 200ms 防抖刷新）
+      scene._plugins?.syncOverlays(scene)
     }
   } finally {
     setRecordingHook(false, undefined)

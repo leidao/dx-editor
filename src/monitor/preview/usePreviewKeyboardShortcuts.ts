@@ -130,9 +130,6 @@ export function usePreviewKeyboardShortcuts({
         return
       }
       if (event.key === 'Escape') {
-        if (inkActiveRef?.current && onExitInkActive) {
-          event.preventDefault(); event.stopPropagation(); onExitInkActive(); return
-        }
         if (recordSnapshotRef.current) {
           event.preventDefault(); event.stopPropagation(); closeRecordExportModal(); return
         }
@@ -149,6 +146,9 @@ export function usePreviewKeyboardShortcuts({
           event.preventDefault(); event.stopPropagation(); setSearchOpen(false); return
         }
         if (occupiedKey(event)) return
+        if (inkActiveRef?.current && onExitInkActive) {
+          event.preventDefault(); event.stopPropagation(); onExitInkActive(); return
+        }
         if (gridMap && hasGridFocus) {
           event.preventDefault(); onClearFocus(); return
         }

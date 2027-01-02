@@ -236,22 +236,24 @@ export function useFileController() {
               <p>可改用 <strong>{scale} 倍</strong>，导出 {width} × {height} 像素的{viewport ? '当前视图' : '完整图纸'}。细节清晰度会降低。</p>
             </>,
             centered: true, okText: '缩小并导出', cancelText: '取消',
-            onOk: async () => {
-              const retryAbort = new AbortController()
-              pngExportAbortRef.current = retryAbort
-              setPngProgress({ completed: 0, total: 0, ratio: 0 })
-              try {
-                await saveImage(scale, retryAbort.signal)
-              } catch (reason) {
-                if (reason instanceof Error && reason.name === 'AbortError') {
-                  message.info({ key: 'dx-png-cancelled', content: '已取消 PNG 导出' })
-                } else {
-                  message.error(reason instanceof Error ? reason.message : 'PNG 导出失败')
+            onOk: () => {
+              void runExclusive(async () => {
+                const retryAbort = new AbortController()
+                pngExportAbortRef.current = retryAbort
+                setPngProgress({ completed: 0, total: 0, ratio: 0 })
+                try {
+                  await saveImage(scale, retryAbort.signal)
+                } catch (reason) {
+                  if (reason instanceof Error && reason.name === 'AbortError') {
+                    message.info({ key: 'dx-png-cancelled', content: '已取消 PNG 导出' })
+                  } else {
+                    message.error(reason instanceof Error ? reason.message : 'PNG 导出失败')
+                  }
+                } finally {
+                  if (pngExportAbortRef.current === retryAbort) pngExportAbortRef.current = null
+                  setPngProgress(null)
                 }
-              } finally {
-                if (pngExportAbortRef.current === retryAbort) pngExportAbortRef.current = null
-                setPngProgress(null)
-              }
+              })
             }
           })
         }

@@ -72,9 +72,11 @@ export function usePreviewOverlayPlugins({
   const handleToggleInkMarkup = useCallback(() => {
     if (!isDesktopOverlayViewport()) return
     if (inkActiveRef.current) {
+      inkHandleRef.current?.clear()
+      inkStrokeCountRef.current = 0
       inkActiveRef.current = false
       setInkActive(false)
-      if (inkStrokeCountRef.current === 0) setInkMounted(false)
+      setInkMounted(false)
     } else {
       setInkMounted(true)
       inkActiveRef.current = true
@@ -83,9 +85,11 @@ export function usePreviewOverlayPlugins({
   }, [])
 
   const handleExitInkActive = useCallback(() => {
+    inkHandleRef.current?.clear()
+    inkStrokeCountRef.current = 0
     inkActiveRef.current = false
     setInkActive(false)
-    if (inkStrokeCountRef.current === 0) setInkMounted(false)
+    setInkMounted(false)
   }, [])
 
   const handleExitPreview = useCallback(() => {

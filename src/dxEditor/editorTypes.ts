@@ -88,6 +88,7 @@ export type EditorResizeState = {
   pointer: number
   gesture: ResizeGesture
   stop?: StopId
+  lastClient?: { clientX: number; clientY: number; shiftKey: boolean }
 }
 
 export type DraggedSymbolPayload =

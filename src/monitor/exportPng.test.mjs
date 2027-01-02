@@ -330,3 +330,17 @@ test('large mitered text uses a bounded estimate when a sampling canvas cannot b
   assert.equal(canvases.length, count)
   assert.equal(images.length, 0)
 })
+
+test('E-W4 R1 [Minor-2]: AbortSignal aborts immediately while waiting on fonts without hanging until timeout', async () => {
+  // 挂起 document.fonts.ready 永不 resolve，触发 abort 后必须立即以 AbortError 拒绝且 0 编码调用
+  document.fonts.ready = new Promise(() => {})
+  const controller = new AbortController()
+  const task = exportPng(
+    drawing(rect, { uuid: 'label', tag: 'Text', text: '110kV', style: { fillStyle: '#111' } }),
+    { scale: 1, signal: controller.signal }
+  )
+  await Promise.resolve()
+  controller.abort()
+  await assert.rejects(task, err => err?.name === 'AbortError')
+  assert.equal(trace.some(([kind]) => kind === 'encode'), false)
+})

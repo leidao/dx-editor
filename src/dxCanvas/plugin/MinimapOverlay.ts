@@ -55,7 +55,6 @@ export class MinimapOverlay implements CanvasPlugin, CanvasOverlayPlugin {
   private syncZoom = NaN
   private syncVpW = NaN
   private syncVpH = NaN
-  private lastBaseCount = -1
   private dragging = false
   private activePointerId: number | null = null
   private grabOffsetWorldX = 0
@@ -130,7 +129,7 @@ export class MinimapOverlay implements CanvasPlugin, CanvasOverlayPlugin {
 
     this.redrawThumbnail()
     this.redrawDisplay()
-    this.snapshotCameraAndBase(scene)
+    this.snapshotCamera(scene)
     this.lastSignature = computeContentSignature(scene)
     this.lastThemeKey = this.resolveTheme(scene)
     return () => this.cleanupMount()
@@ -165,7 +164,7 @@ export class MinimapOverlay implements CanvasPlugin, CanvasOverlayPlugin {
       this.lastThemeKey = themeKey
       this.redrawThumbnail()
       this.redrawDisplay()
-      this.snapshotCameraAndBase(scene)
+      this.snapshotCamera(scene)
       this.lastSignature = computeContentSignature(scene)
       return
     }
@@ -174,13 +173,15 @@ export class MinimapOverlay implements CanvasPlugin, CanvasOverlayPlugin {
       cam.position.x !== this.syncCamX || cam.position.y !== this.syncCamY ||
       cam.zoom !== this.syncZoom || vp.viewportWidth !== this.syncVpW || vp.viewportHeight !== this.syncVpH
 
-    const sig = computeContentSignature(scene)
-    const baseChangedAtRest = !camMoved && scene.baseRenderCount !== this.lastBaseCount && this.lastBaseCount >= 0
-    if (sig !== this.lastSignature || baseChangedAtRest) {
-      this.lastSignature = sig
-      this.scheduleDebouncedThumb()
+    // 仅在几何/结构/主色签名真正变化时启动 200ms 防抖重绘；纯相机平移或预览遥测文本跳字绝不重画底图
+    if (!camMoved) {
+      const sig = computeContentSignature(scene)
+      if (sig !== this.lastSignature) {
+        this.lastSignature = sig
+        this.scheduleDebouncedThumb()
+      }
     }
-    this.snapshotCameraAndBase(scene)
+    this.snapshotCamera(scene)
     if (camMoved) this.redrawDisplay()
   }
 
@@ -202,13 +203,12 @@ export class MinimapOverlay implements CanvasPlugin, CanvasOverlayPlugin {
     return this.explicitTheme ?? (scene.themePalette?.theme === 'dark' ? 'dark' : 'light')
   }
 
-  private snapshotCameraAndBase(scene: Scene): void {
+  private snapshotCamera(scene: Scene): void {
     this.syncCamX = scene.camera.position.x
     this.syncCamY = scene.camera.position.y
     this.syncZoom = scene.camera.zoom
     this.syncVpW = scene.viewPort.viewportWidth
     this.syncVpH = scene.viewPort.viewportHeight
-    this.lastBaseCount = scene.baseRenderCount
   }
 
   redrawThumbnail(): void {

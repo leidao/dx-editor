@@ -11,14 +11,21 @@ import {
 import { EditorEvent, KeyEvent, MyDragEvent, MyPointerEvent } from './event'
 import { ResizeGesture } from './selector/resize'
 
-export function resizeEditorAt(host: EditorRuntimeHost, event: PointerEvent): void {
-  if (!host.resizing || host.resizing.pointer !== event.pointerId) return
+function applyEditorResizeSample(
+  host: EditorRuntimeHost,
+  clientX: number,
+  clientY: number,
+  shiftKey: boolean,
+  altKey: boolean
+): void {
+  if (!host.resizing) return
   const { gesture } = host.resizing
-  const rawPoint = host.tree.getWorldByClient(event.clientX, event.clientY)
+  host.resizing.lastClient = { clientX, clientY, shiftKey }
+  const rawPoint = host.tree.getWorldByClient(clientX, clientY)
   const { point, step } = host.smartSnap
-    ? host.smartSnap.adjustResizeInput(rawPoint, gesture, Boolean(event.altKey || host.altKey), globalConfig.moveSize)
+    ? host.smartSnap.adjustResizeInput(rawPoint, gesture, altKey, globalConfig.moveSize)
     : { point: rawPoint, step: globalConfig.moveSize }
-  const patch = gesture.computePatch(point, event.shiftKey, step)
+  const patch = gesture.computePatch(point, shiftKey, step)
   if (patch) {
     host.transact('调整尺寸', tx => tx.update(gesture.shape.uuid, patch), {
       interactive: true,
@@ -28,6 +35,29 @@ export function resizeEditorAt(host: EditorRuntimeHost, event: PointerEvent): vo
     host.sky?.render?.()
   }
   host.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: gesture.shape }))
+}
+
+export function resizeEditorAt(host: EditorRuntimeHost, event: PointerEvent): void {
+  if (!host.resizing || host.resizing.pointer !== event.pointerId) return
+  applyEditorResizeSample(
+    host,
+    event.clientX,
+    event.clientY,
+    event.shiftKey,
+    Boolean(event.altKey || host.altKey)
+  )
+}
+
+export function refreshEditorResizeAlt(host: EditorRuntimeHost, altKey: boolean, shiftKey?: boolean): void {
+  if (!host.resizing) return
+  const last = host.resizing.lastClient
+  if (!last) {
+    if (altKey) host.smartSnap?.endSession()
+    host.sky?.render?.()
+    return
+  }
+  applyEditorResizeSample(host, last.clientX, last.clientY, shiftKey ?? last.shiftKey, altKey)
+  host.sky?.render?.()
 }
 
 export function cancelEditorResize(host: EditorRuntimeHost): void {
@@ -112,7 +142,8 @@ export function classifyEditorPointerDown(
     host.resizing = {
       pointer: event.pointerId,
       gesture: new ResizeGesture(corner.shape, corner.index, point),
-      stop: host.beginStop()
+      stop: host.beginStop(),
+      lastClient: { clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey }
     }
     host.cursor.setCursor(corner.cursor)
     return 'passthrough'
@@ -233,8 +264,10 @@ export function handleEditorKeyDown(host: EditorRuntimeHost, event: KeyboardEven
   if (!acceptsEditorKey(host, event)) return
   if (host.resizing || host.downing) {
     host.altKey = event.altKey
+    host.shiftKey = event.shiftKey
     if (event.key === 'Alt') {
-      host.selector?.refreshAltSnap?.(true)
+      if (host.resizing) refreshEditorResizeAlt(host, true, event.shiftKey)
+      else host.selector?.refreshAltSnap?.(true)
     } else if (event.key === 'Escape') {
       host.clearAiPreviewOverlay(true)
       host.cancelPointer()
@@ -269,8 +302,9 @@ export function handleEditorKeyUp(host: EditorRuntimeHost, event: KeyboardEvent)
   host.ctrlKey = ctrlKey || metaKey
   host.shiftKey = shiftKey
   host.altKey = altKey
-  if (event.key === 'Alt' && host.downing) {
-    host.selector?.refreshAltSnap?.(false)
+  if (event.key === 'Alt') {
+    if (host.resizing) refreshEditorResizeAlt(host, false, shiftKey)
+    else if (host.downing) host.selector?.refreshAltSnap?.(false)
   }
   host.dispatchEvent(KeyEvent.UP, new KeyEvent('up', event))
 }

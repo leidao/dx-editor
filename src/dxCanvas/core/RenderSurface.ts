@@ -245,6 +245,9 @@ export function createRenderSurface(
           }
         }
       }
+      offscreen.width = 0
+      offscreen.height = 0
+      offscreen = null
     } catch {
       // 透明回退至 DOM HTMLCanvasElement 或无头测量表面
     }

@@ -608,13 +608,17 @@ export default function App() {
     view.addEventListener(EditorEvent.TOGGLE_INK_MARKUP, () => {
       if (!isDesktopOverlayViewport()) return
       if (inkActiveRef.current) {
+        inkHandleRef.current?.clear()
+        inkStrokeCountRef.current = 0
         inkActiveRef.current = false
+        inkMountedRef.current = false
         setInkActive(false)
-        if (inkStrokeCountRef.current === 0) setInkMounted(false)
+        setInkMounted(false)
       } else {
         if (view.selector.editing) view.selector.closeInnerEditor()
         view.finishTool()
         view.selector.cancel()
+        inkMountedRef.current = true
         setInkMounted(true)
         inkActiveRef.current = true
         setInkActive(true)
@@ -751,7 +755,17 @@ export default function App() {
   // The editor mutates in place. Reinspect on history revisions, not on every selection or pan.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const inspection = useMemo(() => editor && inspectDrawing(editor.docStore.doc), [editor, revision])
-  const blocked = !!(manager || preview || nodemapOpen || checking || bayOpen || table || symbolMaker || deliveryOpen)
+  const blocked = !!(
+    manager ||
+    preview ||
+    nodemapOpen ||
+    checking ||
+    bayOpen ||
+    table ||
+    symbolMaker ||
+    deliveryOpen ||
+    (isDesktopOverlay && inkActive)
+  )
   useLayoutEffect(() => {
     editor?.setSuspended(blocked)
     if (workspace.current) workspace.current.inert = !!(preview || nodemapOpen)
@@ -838,7 +852,10 @@ export default function App() {
     if (editor) document.title = editor.project.name + ' · DX 电力组态'
   }, [editor, revision])
 
-  const manage = (tab: ManagerTab, entityId?: string, pointId?: string) => setManager({ tab, entityId, pointId })
+  const manage = (tab: ManagerTab, entityId?: string, pointId?: string) => {
+    clearEditorInkSilently(true)
+    setManager({ tab, entityId, pointId })
+  }
 
   const locate: Locate = (uuid, destination) => {
     if (!editor) return
@@ -1163,9 +1180,12 @@ export default function App() {
                     inkStrokeCountRef.current = c
                   }}
                   onExitActive={() => {
+                    inkHandleRef.current?.clear()
+                    inkStrokeCountRef.current = 0
                     inkActiveRef.current = false
+                    inkMountedRef.current = false
                     setInkActive(false)
-                    if (inkStrokeCountRef.current === 0) setInkMounted(false)
+                    setInkMounted(false)
                     editor.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
                   }}
                 />

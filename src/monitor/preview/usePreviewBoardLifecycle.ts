@@ -115,6 +115,7 @@ export function usePreviewBoardLifecycle({
   setMobileSheetExpanded
 }: UsePreviewBoardLifecycleParams) {
   const { project } = activeDrawing
+  const [activeBoard, setActiveBoard] = useState<MonitorBoard | null>(null)
   const [zoom, setZoom] = useState(1)
   const zoomSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [boundsLimited, setBoundsLimited] = useState(() => getPreviewBoundsLimit())
@@ -226,6 +227,7 @@ export function usePreviewBoardLifecycle({
     )
     viewport.setCanvasThemeProfile(boardThemeProfileRef.current)
     boardRef.current = viewport
+    setActiveBoard(viewport)
     viewport.update(runtime.getSnapshot(), motionRef.current, rateRef.current)
     viewport.setTopologySimulation(topologyGraphRef.current, topologyResultRef.current)
     const pending = pendingPostMountRef.current
@@ -251,7 +253,11 @@ export function usePreviewBoardLifecycle({
         if (window.innerWidth < 850 && !gridMap) setSide(false)
       }
     }
-    return () => { viewport.destroy(); boardRef.current = undefined }
+    return () => {
+      viewport.destroy()
+      if (boardRef.current === viewport) boardRef.current = undefined
+      setActiveBoard(prev => (prev === viewport ? null : prev))
+    }
   }, [
     activeDrawing,
     runtime,
@@ -344,6 +350,7 @@ export function usePreviewBoardLifecycle({
   }, [mapBackground])
 
   return {
+    activeBoard,
     zoom,
     boundsLimited,
     handleToggleBoundsLimit,

@@ -298,13 +298,34 @@ export function buildExportNodes(
   return nodes.sort((a, b) => a.index - b.index)
 }
 
-async function withDeadline<T>(work: Promise<T>, message: string) {
+function createPngAbortError(): Error {
+  return typeof DOMException === 'function'
+    ? new DOMException('The export operation was aborted.', 'AbortError')
+    : Object.assign(new Error('The export operation was aborted.'), { name: 'AbortError' })
+}
+
+async function withDeadline<T>(work: Promise<T>, message: string, signal?: AbortSignal) {
+  if (signal?.aborted) throw createPngAbortError()
   let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new PngError(message)), 15000)
-  })
-  try { return await Promise.race([work, timeout]) }
-  finally { clearTimeout(timer) }
+  let onAbort: (() => void) | undefined
+  const guards: Promise<never>[] = [
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new PngError(message)), 15000)
+    })
+  ]
+  if (signal) {
+    guards.push(
+      new Promise<never>((_, reject) => {
+        onAbort = () => reject(createPngAbortError())
+        signal.addEventListener('abort', onAbort, { once: true })
+      })
+    )
+  }
+  try { return await Promise.race([work, ...guards]) }
+  finally {
+    clearTimeout(timer)
+    if (onAbort) signal?.removeEventListener('abort', onAbort)
+  }
 }
 
 function loadImage(src: string, image: HTMLImageElement) {
@@ -317,13 +338,8 @@ function loadImage(src: string, image: HTMLImageElement) {
 }
 
 export async function exportPng(drawing: Drawing, options: Options = {}): Promise<Blob> {
-  if (options.signal?.aborted) {
-    const abortErr = typeof DOMException === 'function'
-      ? new DOMException('The export operation was aborted.', 'AbortError')
-      : Object.assign(new Error('The export operation was aborted.'), { name: 'AbortError' })
-    throw abortErr
-  }
-  const { viewport, scale = viewport ? 1 : 2, background = viewport ? 'white' : 'project' } = options
+  if (options.signal?.aborted) throw createPngAbortError()
+  const { viewport, scale = viewport ? 1 : 2, background = viewport ? 'white' : 'project', signal } = options
   const { project, children } = normalizeDocument(drawing)
   const images = new Map<string, HTMLImageElement>()
   const probeSurface = createRenderSurface(1, 1)
@@ -332,8 +348,9 @@ export async function exportPng(drawing: Drawing, options: Options = {}): Promis
     const ctx = probeSurface.ctx
     if (!ctx) throw new PngError('无法创建 PNG 导出画布')
     if (typeof document !== 'undefined' && document.fonts) {
-      await withDeadline(document.fonts.ready, '字体加载超时，请稍后重试')
+      await withDeadline(document.fonts.ready, '字体加载超时，请稍后重试', signal)
     }
+    if (signal?.aborted) throw createPngAbortError()
     const srcByImg = new Map<Img, string>()
     nodes = buildExportNodes(children, images, false, true, true, srcByImg)
     // 导出 PNG 前同步显式连线、平行通道分离与非同网跨线跳弧，并隐藏 0 度孤立连接点
@@ -355,7 +372,9 @@ export async function exportPng(drawing: Drawing, options: Options = {}): Promis
     }
     staging.clear()
     const frame = viewport ? viewportFrame(viewport, scale) : pngFrame(nodes, ctx, scale)
-    await withDeadline(Promise.all(Array.from(images, ([src, image]) => loadImage(src, image))), '内嵌图片加载超时')
+    if (signal?.aborted) throw createPngAbortError()
+    await withDeadline(Promise.all(Array.from(images, ([src, image]) => loadImage(src, image))), '内嵌图片加载超时', signal)
+    if (signal?.aborted) throw createPngAbortError()
 
     const resolvedBg =
       background === 'transparent'
@@ -373,10 +392,11 @@ export async function exportPng(drawing: Drawing, options: Options = {}): Promis
         frame,
         viewport,
         onProgress: options.onProgress,
-        signal: options.signal,
+        signal,
         overlayPainter: options.overlayPainter
       }),
-      'PNG 编码超时，请降低导出倍率后重试'
+      'PNG 编码超时，请降低导出倍率后重试',
+      signal
     )
     if (!result.blob?.size) throw new PngError('PNG 编码失败，请降低导出倍率后重试')
     return result.blob

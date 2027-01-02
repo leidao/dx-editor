@@ -263,7 +263,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   })
 
   const {
-    zoom, boundsLimited, handleToggleBoundsLimit, activeFocusInfo, mapBackground, isDarkMap
+    activeBoard, zoom, boundsLimited, handleToggleBoundsLimit, activeFocusInfo, mapBackground, isDarkMap
   } = usePreviewBoardLifecycle({
     activeDrawing, runtime, live, heatStation, gridMap, gridMeta, gridDimension, gridTheme,
     show220Lines, full220Flow, showLabels, activeGridLabelEntries, grid25DBundle, is25DPreview,
@@ -470,6 +470,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           runtime={runtime}
           live={live}
           message={message}
+          activeBoard={activeBoard}
           boardRef={board}
           canvasRef={canvas}
           zoomOutputRef={zoomOutputRef}

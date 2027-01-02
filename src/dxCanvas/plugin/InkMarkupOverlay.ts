@@ -85,7 +85,7 @@ export class InkMarkupOverlay implements CanvasPlugin, CanvasOverlayPlugin {
       cvs.style.position = 'absolute'
       cvs.style.left = '0px'
       cvs.style.top = '0px'
-      cvs.style.zIndex = '22'
+      cvs.style.zIndex = '15'
       cvs.style.touchAction = 'none'
       container.appendChild(cvs)
       this.canvasEl = cvs
