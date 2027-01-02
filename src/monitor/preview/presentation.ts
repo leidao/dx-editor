@@ -17,8 +17,8 @@ import {
   unbindDetachedNodePainter,
   Vector2
 } from '@/dxCanvas'
-import { syncWireConnections } from '@/dxEditor/wireConnections'
-import { syncWireJumpArcs, type ParallelLaneOptions } from '@/dxEditor/wireTopology'
+import { syncWireConnections } from '@/shared/wireConnections'
+import { syncWireJumpArcs, type ParallelLaneOptions } from '@/shared/wireRouting'
 import { alignMovingEnds, attachMovingEnds, type MovingEnd } from './wires'
 import { flowDirection } from '../motion'
 import { paintFlow } from './flow'

@@ -6,9 +6,9 @@ import {
   CloseOutlined,
   DatabaseOutlined,
 } from '@ant-design/icons'
+import { EDITOR_EVENTS } from '#core/doc/events'
 import type { IObject } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
-import { EditorEvent } from '@/dxEditor/event'
 import type { Drawing, DrawingPage, Project } from '../model'
 import { assertDrawingBindings, getAllDrawingPages, isMultiPageDrawing } from '../pages'
 import { buildMultiPageReferenceIndex, buildReferenceIndex } from '../references'
@@ -141,11 +141,11 @@ const DataManager: React.FC<DataManagerProps> = ({
       syncFromEditor()
     }
     const handleSync = () => syncFromEditor()
-    editor.addEventListener(EditorEvent.HISTORY_CHANGE, handleSync)
-    editor.addEventListener(EditorEvent.PAGE_CHANGE, handleSync)
+    editor.addEventListener(EDITOR_EVENTS.HISTORY_CHANGE, handleSync)
+    editor.addEventListener(EDITOR_EVENTS.PAGE_CHANGE, handleSync)
     return () => {
-      editor.removeEventListener(EditorEvent.HISTORY_CHANGE, handleSync)
-      editor.removeEventListener(EditorEvent.PAGE_CHANGE, handleSync)
+      editor.removeEventListener(EDITOR_EVENTS.HISTORY_CHANGE, handleSync)
+      editor.removeEventListener(EDITOR_EVENTS.PAGE_CHANGE, handleSync)
     }
   }, [editor, syncFromEditor])
 

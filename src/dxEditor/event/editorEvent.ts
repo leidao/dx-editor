@@ -1,55 +1,74 @@
-/*
- * @Description: 
- * @Author: ldx
- * @Date: 2024-10-22 15:18:03
- * @LastEditors: ldx
- * @LastEditTime: 2024-10-29 12:05:06
- */
+import { EDITOR_EVENTS } from '#core/doc/events'
+import type { Object2D } from '@/dxCanvas'
 import { IEvent } from '@/dxCanvas/event'
-import { PointerEvent, DragEvent } from './index'
-import { Object2D } from '@/dxCanvas'
 import type { CustomSymbolDef } from '../customSymbol/schema'
+import type { DragEvent } from './dragEvent'
+import type { PointerEvent } from './pointerEvent'
+
 type Type =
-  'hover' | 'hoverLeave' | 'hoverEnter' | 'select' | 'unselect' |
-  'add' | 'update' | 'remove' | 'before_paste' | 'paste' | 'shear' | 'copy' |
-  'openInnerEdit' | 'closeInnerEdit' | 'drag' | 'end' | 'start' |
-  'redo' | 'undo' | 'reset' | 'find' | 'save' | 'editTable' | 'makeSymbol' | 'openDsl' | 'openDelivery' | 'page' | 'pinch'
+  | 'hover'
+  | 'hoverLeave'
+  | 'hoverEnter'
+  | 'select'
+  | 'unselect'
+  | 'add'
+  | 'update'
+  | 'remove'
+  | 'before_paste'
+  | 'paste'
+  | 'shear'
+  | 'copy'
+  | 'openInnerEdit'
+  | 'closeInnerEdit'
+  | 'drag'
+  | 'end'
+  | 'start'
+  | 'redo'
+  | 'undo'
+  | 'reset'
+  | 'find'
+  | 'save'
+  | 'editTable'
+  | 'makeSymbol'
+  | 'openDsl'
+  | 'openDelivery'
+  | 'page'
+  | 'pinch'
 
 export class EditorEvent extends IEvent {
+  static SELECT = EDITOR_EVENTS.SELECT
+  static SELECTION_CHANGE = EDITOR_EVENTS.SELECTION_CHANGE
+  static HOVER = EDITOR_EVENTS.HOVER
 
-  static SELECT = 'editor.select'
-  static SELECTION_CHANGE = 'editor.selection_change'
-  static HOVER = 'editor.hover'
+  static ADD = EDITOR_EVENTS.ADD
+  static UPDATE = EDITOR_EVENTS.UPDATE
+  static REMOVE = EDITOR_EVENTS.REMOVE
 
-  static ADD = 'editor.add'
-  static UPDATE = 'editor.update'
-  static REMOVE = 'editor.remove'
+  static START = EDITOR_EVENTS.START
+  static DRAG = EDITOR_EVENTS.DRAG
+  static END = EDITOR_EVENTS.END
 
-  static START = 'editor.start'
-  static DRAG = 'editor.drag'
-  static END = 'editor.end'
+  static BEFORE_PASTE = EDITOR_EVENTS.BEFORE_PASTE
+  static PASTE_CHANGE = EDITOR_EVENTS.PASTE_CHANGE
 
-  static BEFORE_PASTE = 'editor.before_paste'
-  static PASTE_CHANGE = 'editor.paste_change'
+  static OPENINNEREDIT = EDITOR_EVENTS.OPENINNEREDIT
+  static CLOSEINNEREDIT = EDITOR_EVENTS.CLOSEINNEREDIT
 
-  static OPENINNEREDIT = 'editor.openInnerEdit'
-  static CLOSEINNEREDIT = 'editor.closeInnerEdit'
-
-  static HISTORY_CHANGE = 'editor.history_change'
-  static FIND = 'editor.find'
-  static EDIT_TABLE = 'editor.editTable'
-  static MAKE_SYMBOL = 'editor.makeSymbol'
-  static OPEN_DSL = 'editor.openDsl'
-  static OPEN_DELIVERY = 'editor.openDelivery'
-  static AI_PREVIEW_CLEAR = 'editor.ai_preview_clear'
-  static SAVE = 'editor.save'
-  static SAVED = 'editor.saved'
-  static VIEW_CHANGE = 'editor.view_change'
-  static PAGE_CHANGE = 'editor.page_change'
-  static PINCH_START = 'editor.pinch_start'
+  static HISTORY_CHANGE = EDITOR_EVENTS.HISTORY_CHANGE
+  static FIND = EDITOR_EVENTS.FIND
+  static EDIT_TABLE = EDITOR_EVENTS.EDIT_TABLE
+  static MAKE_SYMBOL = EDITOR_EVENTS.MAKE_SYMBOL
+  static OPEN_DSL = EDITOR_EVENTS.OPEN_DSL
+  static OPEN_DELIVERY = EDITOR_EVENTS.OPEN_DELIVERY
+  static AI_PREVIEW_CLEAR = EDITOR_EVENTS.AI_PREVIEW_CLEAR
+  static SAVE = EDITOR_EVENTS.SAVE
+  static SAVED = EDITOR_EVENTS.SAVED
+  static VIEW_CHANGE = EDITOR_EVENTS.VIEW_CHANGE
+  static PAGE_CHANGE = EDITOR_EVENTS.PAGE_CHANGE
+  static PINCH_START = EDITOR_EVENTS.PINCH_START
 
   cancel?: boolean
-  cell?: { row: number, col: number }
+  cell?: { row: number; col: number }
   symbolId?: string
   forkSymbol?: CustomSymbolDef
   makerSource?: 'template' | 'selection' | 'shortcut'
@@ -57,12 +76,21 @@ export class EditorEvent extends IEvent {
   snapshot?: string
   historyGroup?: symbol
   historyLabel?: string
-  constructor(type: Type, data: {
-    target?: Object2D | Object2D[], origin?: PointerEvent | DragEvent | null, cancel?: boolean,
-    cell?: EditorEvent['cell'], symbolId?: string, forkSymbol?: CustomSymbolDef,
-    makerSource?: EditorEvent['makerSource'],
-    historyGroup?: symbol, historyLabel?: string
-  } = {}) {
+
+  constructor(
+    type: Type,
+    data: {
+      target?: Object2D | Object2D[]
+      origin?: PointerEvent | DragEvent | null
+      cancel?: boolean
+      cell?: EditorEvent['cell']
+      symbolId?: string
+      forkSymbol?: CustomSymbolDef
+      makerSource?: EditorEvent['makerSource']
+      historyGroup?: symbol
+      historyLabel?: string
+    } = {}
+  ) {
     super(type)
     Object.assign(this, data)
   }

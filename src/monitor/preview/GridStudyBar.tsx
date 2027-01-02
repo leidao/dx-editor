@@ -1,7 +1,13 @@
 import { AimOutlined, BulbOutlined, EyeOutlined, ThunderboltOutlined } from '@ant-design/icons'
 import { Select } from 'antd'
-import { GRID_PRESETS, gridNodeMapSampler, type GridNodeMapMeta, type GridPresetKey } from '@/nodemap/dxDrawingCase'
-import { TIDE_REGIMES, type TideRegimeKey } from '@/nodemap/types'
+import {
+  createGridNodeMapSampler,
+  GRID_PRESETS,
+  TIDE_REGIMES,
+  type GridNodeMapMeta,
+  type GridPresetKey,
+  type TideRegimeKey
+} from '#core/plugins/gridNodeMapPlugin'
 import type { RuntimeSnapshot } from '../model'
 import type { MonitorRuntime } from '../runtime'
 
@@ -158,7 +164,7 @@ export default function GridStudyBar({
           {manual ? `已叠加 ${manual} 项手动模拟调试值。` : summary.tip}
         </span>
         {manual > 0 && (
-          <button type="button" onClick={() => runtime.setSimulation(gridNodeMapSampler(regime, meta), true)}>
+          <button type="button" onClick={() => runtime.setSimulation(createGridNodeMapSampler(regime, meta), true)}>
             清除 {manual} 项手动值
           </button>
         )}

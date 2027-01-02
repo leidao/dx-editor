@@ -1,5 +1,12 @@
+import {
+  encodeSvgDataUri,
+  formatSvgNumber,
+  roundSvg3,
+  roundSvg6,
+  utf8ByteLength
+} from '#core/svg/svgSafe'
 import { Group, Img, setSymbolPorts, type IObject } from '@/dxCanvas'
-import { isPortDir, type PortDir } from '@/dxEditor/wireConnections'
+import { isPortDir, type PortDir } from '@/shared/wireConnections'
 import { checkImage } from '@/monitor/document'
 import {
   DiagnosticCollector,
@@ -96,8 +103,6 @@ export type CustomSymbolPack = {
   symbols: CustomSymbolDef[]
 }
 
-const textEncoder = new TextEncoder()
-
 const UNSAFE_KEYS = new Set([
   '__proto__',
   'prototype',
@@ -121,30 +126,9 @@ const ALLOWED_PORT_KEYS = ['rx', 'ry', 'name', 'dir']
 const ALLOWED_TEMPLATE_KEYS = ['kind', 'label', 'strokeColor', 'fillColor']
 const ALLOWED_PACK_KEYS = ['format', 'version', 'symbols']
 
-export function utf8ByteLength(text: string): number {
-  return textEncoder.encode(text).byteLength
-}
-
-export function round3(value: number): number {
-  const rounded = Math.round(value * 1000) / 1000
-  return Object.is(rounded, -0) ? 0 : rounded
-}
-
-export function round6(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  const rounded = Math.round(value * 1_000_000) / 1_000_000
-  return Object.is(rounded, -0) ? 0 : rounded
-}
-
-export function formatSvgNumber(value: number): string {
-  if (!Number.isFinite(value)) return '0'
-  const rounded = Math.abs(value) < 1e-6 ? 0 : Math.round(value * 1000) / 1000
-  return Object.is(rounded, -0) ? '0' : String(rounded)
-}
-
-export function encodeSvgDataUri(svg: string): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
-}
+export const round3 = roundSvg3
+export const round6 = roundSvg6
+export { encodeSvgDataUri, formatSvgNumber, utf8ByteLength }
 
 export function hasControlChars(text: string): boolean {
   for (let i = 0; i < text.length; i++) {

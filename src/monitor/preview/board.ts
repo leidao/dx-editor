@@ -13,14 +13,13 @@ import {
   ViewportController,
   type FitPadding
 } from '@/dxCanvas'
+import type { Grid25DVfxMeta, GridLabelLodEntry } from '#core/plugins/gridNodeMapPlugin'
+import type { PartialRoutingConfig } from '#core/topology/parallelLanes'
 import { Creator } from '@/dxCanvas/utils'
 import {
   createThemeColorResolver,
   type CanvasThemeProfile
-} from '@/dxEditor/canvasThemeAdapter'
-import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
-import type { GridLabelLodEntry } from '@/nodemap/dxDrawingCase'
-import type { Grid25DVfxMeta } from '@/nodemap/iso25d'
+} from '@/shared/themeStore'
 import type { Binding, Drawing, PageLink, RuntimeSnapshot } from '../model'
 import { getActiveDrawingPage, getAllDrawingPages, isMultiPageDrawing, readObjectPageLink } from '../pages'
 import type { EnergizationResult, TopologyGraph } from '../topologyEnergize'

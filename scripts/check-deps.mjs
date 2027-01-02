@@ -6,19 +6,27 @@ import ts from 'typescript'
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DEFAULT_BASELINE = path.join(DEFAULT_ROOT, 'scripts', 'dep-baseline.json')
 const SCAN_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs'])
+const RESOLVE_EXT_ORDER = ['.ts', '.tsx', '.js', '.mjs']
+const ASSET_EXT_RE = /\.(?:svg|png|jpe?g|gif|webp|s?css|less|json)$/i
+const TEST_FILE_RE = /\.test\.(?:tsx?|m?js)$/
 const STRIP_TARGET_EXT_RE = /\.(?:tsx?|m?js)$/
 const STRIP_INDEX_RE = /\/index\.(?:tsx?|m?js)$/
 const FORBIDDEN_CORE_GLOBALS = new Set(['window', 'document'])
 const FORBIDDEN_CORE_PACKAGES = new Set(['react', 'react-dom', 'antd'])
 const CORE_LINE_WARN_LIMIT = 300
+const DEFAULT_CYCLE_CHECK_PREFIXES = ['src/core/', 'src/dxCanvas/', 'src/monitor/', 'src/shared/']
 
 const FIX_GUIDES = {
   'DX-DEP-001':
     '修复指引：src/core/ 必须保持纯数据与纯算法（零 DOM、零 UI、零 dxCanvas 运行时导入，禁止访问全局 window/document）。若仅引用类型请改用 import type；若涉及画布或界面操作请移至外层模块（见 AGENTS.md）。',
   'DX-DEP-002':
-    '修复指引：src/monitor/ 禁止新增对 src/dxEditor/ 的运行时导入。若目标为纯数据或纯算法，请按 AGENTS.md 先迁入 src/core/ 并改为从 #core/... 导入；若仅引用类型请改用 import type。',
+    '修复指引：src/monitor/ 禁止对 src/dxEditor/ 产生运行时导入。若目标为纯数据或纯算法，请先迁入 src/core/ 并从 #core/... 导入；若属浏览器轻量共享设施请迁入 src/shared/；若仅引用类型请改用 import type。',
   'DX-DEP-003':
-    '修复指引：src/monitor/preview/ 禁止新增对 src/nodemap/ 的运行时导入。请按 AGENTS.md 将共享纯数据结构或配置下沉至 src/core/ 并从 #core/... 导入，或改用 import type。'
+    '修复指引：src/monitor/preview/ 禁止对 src/nodemap/ 产生运行时导入。请经 #core/plugins/ 注册表或纯数据契约解耦，或改用 import type。',
+  'DX-DEP-004':
+    '修复指引：src/shared/ 作为跨模块共享底层，严禁反向运行时依赖 src/dxEditor/、src/monitor/ 或 src/nodemap/。',
+  'DX-CYCLE-001':
+    '修复指引：检测到运行时循环依赖（Tarjan SCC）。请将双向共享契约抽离至独立类型/纯数据模块，或将仅类型引用改为 import type，保持严格单向 DAG。'
 }
 
 function toPosix(filePath) {
@@ -72,6 +80,31 @@ export function resolveImportTarget(fromRelPosix, rawSpecifier) {
     kind: 'external',
     target: cleanSpec
   }
+}
+
+function resolveActualSourceFile(fromRelPosix, rawSpecifier, knownRelFiles) {
+  const cleanSpec = String(rawSpecifier).split('?', 1)[0].trim()
+  if (ASSET_EXT_RE.test(cleanSpec)) return null
+
+  let candidate = null
+  if (cleanSpec.startsWith('@/')) {
+    candidate = 'src/' + cleanSpec.slice(2)
+  } else if (cleanSpec.startsWith('#core/')) {
+    candidate = 'src/core/' + cleanSpec.slice(6)
+  } else if (cleanSpec.startsWith('./') || cleanSpec.startsWith('../')) {
+    candidate = path.posix.normalize(path.posix.join(path.posix.dirname(fromRelPosix), cleanSpec))
+  }
+  if (!candidate) return null
+
+  if (knownRelFiles.has(candidate)) return candidate
+  const stripped = candidate.replace(STRIP_TARGET_EXT_RE, '')
+  for (const ext of RESOLVE_EXT_ORDER) {
+    if (knownRelFiles.has(stripped + ext)) return stripped + ext
+  }
+  for (const ext of RESOLVE_EXT_ORDER) {
+    if (knownRelFiles.has(stripped + '/index' + ext)) return stripped + '/index' + ext
+  }
+  return null
 }
 
 function scriptKindForFile(filePath) {
@@ -233,7 +266,7 @@ function collectRuntimeImportsAndGlobals(sourceFile, checkCoreGlobals) {
 }
 
 function isForbiddenCoreImport(fromRel, rawSpecifier, resolved) {
-  const isCoreTest = /\.test\.(?:tsx?|m?js)$/.test(fromRel)
+  const isCoreTest = TEST_FILE_RE.test(fromRel)
   const cleanSpec = String(rawSpecifier).split('?', 1)[0].trim()
 
   if (/\.(?:s?css|less)$/i.test(cleanSpec)) {
@@ -276,13 +309,109 @@ function entryKey(rule, from, target) {
   return `${rule}|${from}|${target}`
 }
 
+/**
+ * 使用 Tarjan 强连通分量（SCC）算法检测运行时模块循环依赖（自动忽略 import type / export type 及单测文件）。
+ */
+export function findRuntimeCycles(adjMap) {
+  let nextIndex = 0
+  const indices = new Map()
+  const lowlink = new Map()
+  const onStack = new Set()
+  const stack = []
+  const cycles = []
+
+  function strongConnect(v) {
+    indices.set(v, nextIndex)
+    lowlink.set(v, nextIndex)
+    nextIndex += 1
+    stack.push(v)
+    onStack.add(v)
+
+    const edges = adjMap.get(v) || []
+    for (const edge of edges) {
+      const w = edge.target
+      if (!adjMap.has(w)) continue
+      if (!indices.has(w)) {
+        strongConnect(w)
+        lowlink.set(v, Math.min(lowlink.get(v), lowlink.get(w)))
+      } else if (onStack.has(w)) {
+        lowlink.set(v, Math.min(lowlink.get(v), indices.get(w)))
+      }
+    }
+
+    if (lowlink.get(v) === indices.get(v)) {
+      const scc = []
+      while (stack.length > 0) {
+        const w = stack.pop()
+        onStack.delete(w)
+        scc.push(w)
+        if (w === v) break
+      }
+      const hasSelfLoop =
+        scc.length === 1 && (adjMap.get(v) || []).some(edge => edge.target === v)
+      if (scc.length > 1 || hasSelfLoop) {
+        scc.sort()
+        cycles.push(scc)
+      }
+    }
+  }
+
+  const sortedNodes = [...adjMap.keys()].sort()
+  for (const node of sortedNodes) {
+    if (!indices.has(node)) {
+      strongConnect(node)
+    }
+  }
+  return cycles
+}
+
+function findRepresentativeCyclePath(scc, adjMap) {
+  if (scc.length === 1) return [scc[0], scc[0]]
+  const memberSet = new Set(scc)
+  const start = scc[0]
+  const visited = new Set([start])
+  const parent = new Map()
+
+  const queue = [start]
+  let backNode = null
+  while (queue.length > 0 && !backNode) {
+    const u = queue.shift()
+    for (const edge of adjMap.get(u) || []) {
+      const v = edge.target
+      if (!memberSet.has(v)) continue
+      if (v === start) {
+        backNode = u
+        break
+      }
+      if (!visited.has(v)) {
+        visited.add(v)
+        parent.set(v, u)
+        queue.push(v)
+      }
+    }
+  }
+  if (!backNode) return [...scc, scc[0]]
+  const pathNodes = [start]
+  let cur = backNode
+  const rev = []
+  while (cur && cur !== start) {
+    rev.push(cur)
+    cur = parent.get(cur)
+  }
+  rev.reverse()
+  pathNodes.push(...rev, start)
+  return pathNodes
+}
+
 export function checkDeps({
   rootDir = DEFAULT_ROOT,
   baselinePath = DEFAULT_BASELINE,
-  ignoreBaseline = false
+  ignoreBaseline = false,
+  cycleCheckPrefixes = DEFAULT_CYCLE_CHECK_PREFIXES
 } = {}) {
   const srcDir = path.join(rootDir, 'src')
   const files = collectSourceFiles(srcDir)
+  const knownRelFiles = new Set(files.map(abs => toPosix(path.relative(rootDir, abs))))
 
   let baselineEntries = []
   const errors = []
@@ -315,6 +444,7 @@ export function checkDeps({
   }
 
   const observedBaselineCandidates = new Map()
+  const runtimeAdjMap = new Map()
 
   for (const absFile of files) {
     const fromRel = toPosix(path.relative(rootDir, absFile))
@@ -322,6 +452,12 @@ export function checkDeps({
     const inCore = fromRel.startsWith('src/core/')
     const inMonitor = fromRel.startsWith('src/monitor/')
     const inPreview = fromRel.startsWith('src/monitor/preview/')
+    const inShared = fromRel.startsWith('src/shared/')
+    const isTestFile = TEST_FILE_RE.test(fromRel)
+    const checkCycleForFile =
+      !isTestFile &&
+      Array.isArray(cycleCheckPrefixes) &&
+      cycleCheckPrefixes.some(prefix => fromRel.startsWith(prefix))
 
     if (inCore) {
       const lineCount = content.split(/\r?\n/).length
@@ -332,7 +468,7 @@ export function checkDeps({
       }
     }
 
-    if (!inCore && !inMonitor) continue
+    if (!inCore && !inMonitor && !inShared && !checkCycleForFile) continue
 
     const sourceFile = ts.createSourceFile(
       absFile,
@@ -343,6 +479,22 @@ export function checkDeps({
     )
 
     const { runtimeImports, coreGlobalHits } = collectRuntimeImportsAndGlobals(sourceFile, inCore)
+
+    if (checkCycleForFile) {
+      const edges = []
+      const seenTargets = new Set()
+      for (const imp of runtimeImports) {
+        // 动态按需 import() 不构成模块初始化期静态求值死锁环，仅对静态 import / re-export 构建运行时 SCC
+        if (imp.via === 'dynamic-import') continue
+        const targetRel = resolveActualSourceFile(fromRel, imp.specifier, knownRelFiles)
+        if (!targetRel || TEST_FILE_RE.test(targetRel)) continue
+        if (!seenTargets.has(targetRel)) {
+          seenTargets.add(targetRel)
+          edges.push({ target: targetRel, line: imp.line, specifier: imp.specifier })
+        }
+      }
+      runtimeAdjMap.set(fromRel, edges)
+    }
 
     if (inCore) {
       for (const hit of coreGlobalHits) {
@@ -365,6 +517,30 @@ export function checkDeps({
             line: imp.line,
             detail: reason,
             guide: FIX_GUIDES['DX-DEP-001']
+          })
+        }
+      }
+    }
+
+    if (inShared) {
+      for (const imp of runtimeImports) {
+        const resolved = resolveImportTarget(fromRel, imp.specifier)
+        if (resolved.kind !== 'internal') continue
+        if (
+          resolved.target === 'src/dxEditor' ||
+          resolved.target.startsWith('src/dxEditor/') ||
+          resolved.target === 'src/monitor' ||
+          resolved.target.startsWith('src/monitor/') ||
+          resolved.target === 'src/nodemap' ||
+          resolved.target.startsWith('src/nodemap/')
+        ) {
+          errors.push({
+            rule: 'DX-DEP-004',
+            from: fromRel,
+            line: imp.line,
+            target: resolved.target,
+            detail: `发现反向跨层运行时依赖：${fromRel} -> ${resolved.target}（原导入 "${imp.specifier}"）`,
+            guide: FIX_GUIDES['DX-DEP-004']
           })
         }
       }
@@ -427,6 +603,21 @@ export function checkDeps({
     }
   }
 
+  const runtimeCycles = findRuntimeCycles(runtimeAdjMap)
+  for (const scc of runtimeCycles) {
+    const cyclePath = findRepresentativeCyclePath(scc, runtimeAdjMap)
+    const entryFile = cyclePath[0]
+    const nextFile = cyclePath[1]
+    const hitEdge = (runtimeAdjMap.get(entryFile) || []).find(e => e.target === nextFile)
+    errors.push({
+      rule: 'DX-CYCLE-001',
+      from: entryFile,
+      line: hitEdge ? hitEdge.line : 1,
+      detail: `发现运行时循环依赖（${scc.length} 个模块）：${cyclePath.join(' -> ')}`,
+      guide: FIX_GUIDES['DX-CYCLE-001']
+    })
+  }
+
   for (const [key, item] of baselineMap.entries()) {
     if (!observedBaselineCandidates.has(key)) {
       staleBaselineEntries.push(item)
@@ -447,6 +638,7 @@ export function checkDeps({
     ok: errors.length === 0,
     errors,
     warnings,
+    runtimeCycles,
     staleBaselineEntries,
     baselineCount: baselineMap.size,
     currentBaselineCandidates
@@ -507,6 +699,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   }
 
   console.log(
-    `[DX-DEP-GUARD] 检查通过：0 新增违规（历史基线 ${result.currentBaselineCandidates.length}/${result.baselineCount} 条）。`
+    `[DX-DEP-GUARD] 检查通过：0 新增违规（历史基线 ${result.currentBaselineCandidates.length}/${result.baselineCount} 条，运行时循环依赖 ${result.runtimeCycles.length} 处）。`
   )
 }

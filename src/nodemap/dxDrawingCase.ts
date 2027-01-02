@@ -1,54 +1,30 @@
+import {
+  createGridNodeMapSampler,
+  GRID_NODEMAP_SOURCE_ID,
+  GRID_PRESETS,
+  isGridNodeMap,
+  registerGridNodeMapPlugin,
+  type GridLabelLodEntry,
+  type GridNodeMapPlugin,
+  type GridPresetKey,
+  type GridPresetMeta,
+  type RegimeSummary
+} from '#core/plugins/gridNodeMapPlugin'
 import type { IObject } from '@/dxCanvas'
-import { createBinding, createPoint, emptyProject, type Binding, type Drawing, type Entity, type Point, type Project, type RuntimeSnapshot, type Scalar } from '@/monitor/model'
+import { createBinding, createPoint, emptyProject, type Binding, type Drawing, type Entity, type Point } from '@/monitor/model'
 import type { LocalSampler } from '@/monitor/runtime'
 import { loadInitialGridDataset } from './dataLoader'
 import { EDGE_CATEGORY_LABELS, NODE_CATEGORY_LABELS, RAW_BIZ_TYPE_LABELS } from './parser'
 import { TIDE_REGIMES, type EdgeCategory, type GridDataset, type GridEdgeRecord, type GridNodeRecord, type TideRegimeKey } from './types'
 
-export const GRID_NODEMAP_SOURCE_ID = 'nodemap-local-v1'
-
-export type GridPresetKey = 'all' | 'north' | 'south' | 'gasTurbine' | 'converter' | 'river' | 'offshore'
-
-export type GridPresetMeta = {
-  key: GridPresetKey
-  label: string
-  description: string
-}
-
-export const GRID_PRESETS: readonly GridPresetMeta[] = [
-  { key: 'all', label: '全网全景', description: '长洲省江北—长江断面—江南全网拓扑全景' },
-  { key: 'north', label: '江北电网', description: '沿海风电基地、特高压直流送受端与主力电源区' },
-  { key: 'south', label: '江南电网', description: '高密度负荷中心、燃机调峰集群与受端枢纽网架' },
-  { key: 'gasTurbine', label: '全部燃机 (29)', description: '一键高亮全网 29 座燃机电厂与燃机接入站' },
-  { key: 'converter', label: '换流站与特高压', description: '换流站、1000kV 特高压交流与直流重点外送通道' },
-  { key: 'river', label: '跨江输电大通道', description: '跨越长江断面的 500kV / 1000kV 过江大动脉与对岸落点' },
-  { key: 'offshore', label: '沿海海上风电', description: '东部沿海海上风电并网群与送出汇集断面' }
-] as const
-
-export type RegimeSummary = {
-  key: TideRegimeKey
-  label: string
-  shortLabel: string
-  crossRiverMw: number
-  gasOutputMw: number
-  uhvDcMw: number
-  activeLines: number
-  reversibleCount: number
-  peakEdgeId: string
-  peakEdgeName: string
-  peakMw: number
-  tip: string
-}
-
-export type GridLabelLodEntry = {
-  uuid: string
-  entityId: string
-  text: string
-  x: number
-  y: number
-  fontSize: number
-  priority: number
-  minZoom: number
+export {
+  GRID_NODEMAP_SOURCE_ID,
+  GRID_PRESETS,
+  isGridNodeMap,
+  type GridLabelLodEntry,
+  type GridPresetKey,
+  type GridPresetMeta,
+  type RegimeSummary
 }
 
 export type GridEntityInsight = {
@@ -83,12 +59,6 @@ export type GridNodeMapMeta = {
   labelLodEntries: GridLabelLodEntry[]
   stationBaseMwByRegime: Record<TideRegimeKey, Map<string, number>>
   summaryByRegime: Record<TideRegimeKey, RegimeSummary>
-}
-
-export function isGridNodeMap(project?: Partial<Project> | null): boolean {
-  if (!project || !Array.isArray(project.sources) || project.sources.length !== 1) return false
-  const [source] = project.sources
-  return Boolean(source && source.kind === 'sim' && source.id === GRID_NODEMAP_SOURCE_ID)
 }
 
 function encodeSvg(body: string, size = 40): string {
@@ -1244,37 +1214,13 @@ export async function ensureGridNodeMapMeta(): Promise<GridNodeMapMeta> {
  * - 完整保留用户在右侧面板施加的「手动模拟值 / 坏值 / 断线」覆盖
  */
 export function gridNodeMapSampler(regime: TideRegimeKey, meta?: GridNodeMapMeta): LocalSampler {
-  return (elapsed: number, overrides: RuntimeSnapshot['overrides'] = {}) => {
-    const activeMeta = meta ?? cachedResult?.meta
-    if (!activeMeta) return {}
-    const out: Record<string, Scalar | null> = {}
-    const wave = Math.sin((elapsed * 2 * Math.PI) / 24000) * 0.012
-    const stationMap = activeMeta.stationBaseMwByRegime[regime]
-
-    for (const node of activeMeta.dataset.renderableNodes) {
-      const pid = `${node.id}-power`
-      const base = stationMap.get(node.id) ?? 0
-      out[pid] = tenth(base * (1 + wave))
-    }
-
-    for (const edge of activeMeta.dataset.edges) {
-      const pid = `${edge.id}-flow`
-      if (!edge.hasTide) {
-        out[pid] = '在运 · 无历史工况潮流'
-        continue
-      }
-      const raw = edge.tide[regime]
-      if (raw === null) {
-        out[pid] = 0
-      } else {
-        // 乘以 (1 + wave) 且 wave ∈ [-0.012, 0.012] > -1，严格保持正负号与零值不翻转
-        out[pid] = tenth(raw * (1 + wave))
-      }
-    }
-
-    for (const [id, override] of Object.entries(overrides)) {
-      out[id] = override.value
-    }
-    return out
-  }
+  return createGridNodeMapSampler(regime, meta ?? cachedResult?.meta)
 }
+
+export const gridNodeMapPlugin: GridNodeMapPlugin = {
+  getCachedMeta: () => cachedResult?.meta,
+  ensureMeta: async () => await ensureGridNodeMapMeta(),
+  load25DBuilder: async () => (await import('./iso25d')).buildGridNodeMap25DDrawing
+}
+
+registerGridNodeMapPlugin(gridNodeMapPlugin)

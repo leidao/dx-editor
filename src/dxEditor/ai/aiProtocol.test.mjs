@@ -43,6 +43,7 @@ let AI_PROVIDER_PRESETS,
 let checkImage, normalizeDocument
 let decodeSvgDataUri
 let emptyProject
+let commitLocalEditOpsToEditor, createDocStore
 
 before(async () => {
   const mem = createMemoryStorage()
@@ -115,6 +116,8 @@ before(async () => {
   ;({ checkImage, normalizeDocument } = await server.ssrLoadModule('/src/monitor/document.ts'))
   ;({ decodeSvgDataUri } = await server.ssrLoadModule('/src/dxEditor/customSymbol/bakeSvg.ts'))
   ;({ emptyProject } = await server.ssrLoadModule('/src/monitor/model.ts'))
+  ;({ commitLocalEditOpsToEditor } = await server.ssrLoadModule('/src/dxEditor/ai/localEditProtocol.ts'))
+  ;({ createDocStore } = await server.ssrLoadModule('/src/core/doc/store.ts'))
 })
 
 after(async () => {
@@ -438,4 +441,62 @@ S1 -> 未声明节点_${callCountB}
   const blocks = extractAiBlocks(oversized)
   assert.equal(blocks.truncated, true)
   assert.ok(blocks.dslBlock?.includes('S1 -> L1'))
+})
+
+test('W4-MINOR: commitLocalEditOpsToEditor 在 0 净改动（无提交产生）时返回 committed: false 且 appliedCount: 0，不污染上一笔旧历史', () => {
+  const initialDoc = {
+    schemaVersion: 2,
+    project: emptyProject('零净改动防误撤测试'),
+    children: [
+      {
+        tag: 'Line',
+        uuid: 'bus-1',
+        name: '10kV主母线',
+        position: [100, 100],
+        points: [[0, 0], [300, 0]],
+        style: { strokeStyle: '#254F82', lineWidth: 4 },
+        userData: { role: 'busbar' }
+      }
+    ]
+  }
+  const docStore = createDocStore(initialDoc)
+  // 先产生一笔真实用户历史提交
+  const prevCommit = docStore.transact('用户手动改名', tx => {
+    tx.update('bus-1', { name: '10kVⅠ段母线' })
+  })
+  assert.ok(prevCommit)
+  assert.equal(docStore.getHistory().undoStack.length, 1)
+
+  let transactCalled = 0
+  const mockEditor = {
+    docStore,
+    getActivePageId: () => 'page-main',
+    finishTool() {},
+    setAiPreviewOverlay() {},
+    render() {},
+    transact(label, fn) {
+      transactCalled += 1
+      return docStore.transact(label, fn)
+    }
+  }
+
+  // 执行与当前名称完全一致的幂等 rename（0 净改动）
+  const noopRes = commitLocalEditOpsToEditor(
+    mockEditor,
+    [{ op: 'rename', id: 'bus-1', name: '10kVⅠ段母线' }],
+    []
+  )
+  assert.deepEqual(noopRes, { ok: true, appliedCount: 0, committed: false })
+  assert.equal(transactCalled, 0)
+  assert.equal(docStore.getHistory().undoStack.length, 1)
+  assert.equal(docStore.getHistory().undoStack.at(-1), prevCommit)
+
+  // 执行真实产生净改动的 rename，确认正常提交并返回 committed: true
+  const realRes = commitLocalEditOpsToEditor(
+    mockEditor,
+    [{ op: 'rename', id: 'bus-1', name: '10kVⅡ段母线' }],
+    []
+  )
+  assert.deepEqual(realRes, { ok: true, appliedCount: 1, committed: true })
+  assert.equal(docStore.getHistory().undoStack.length, 2)
 })

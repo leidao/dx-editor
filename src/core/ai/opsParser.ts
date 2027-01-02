@@ -1,31 +1,15 @@
 import {
+  hasUnsafeObjectKeys,
   MAX_EDIT_OPS_BATCH,
   MAX_RAW_OPS_TEXT_BYTES,
   validateSingleEditOp,
   type EditOp,
   type EditOpIssue,
   type ParseEditOpsResult
-} from '#core/ai/ops'
+} from '#core/ai/opsSchema'
 import { isPlainObject } from '#core/types'
 
-const FORBIDDEN_KEYS = new Set<string>(['__proto__', 'constructor', 'prototype'])
-
-export function hasUnsafeObjectKeys(value: unknown): string | null {
-  if (!value || typeof value !== 'object') return null
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      const hit = hasUnsafeObjectKeys(value[i])
-      if (hit) return hit
-    }
-    return null
-  }
-  for (const k of Object.getOwnPropertyNames(value)) {
-    if (FORBIDDEN_KEYS.has(k)) return k
-    const nested = hasUnsafeObjectKeys((value as Record<string, unknown>)[k])
-    if (nested) return nested
-  }
-  return null
-}
+export { hasUnsafeObjectKeys }
 
 function failParse(code: EditOpIssue['code'], message: string, opIndex = 0): ParseEditOpsResult {
   return { ok: false, ops: [], issues: [{ opIndex, code, message }] }

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
+import LazyChunkBoundary, { lazyRecoverable } from '@/shared/components/LazyChunkBoundary'
 import type { CanvasRef } from './references'
 
 const ReferencePickerModal = lazyRecoverable(() => import('./ReferencePickerModal'))

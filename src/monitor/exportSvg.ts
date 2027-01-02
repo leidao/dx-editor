@@ -1,11 +1,20 @@
 import {
+  escapeXmlText,
+  formatSvgNumber,
+  formatXmlAttr,
+  mapSvgDominantBaseline,
+  mapSvgTextAnchor,
+  parseEmbeddedSvgNaturalSize
+} from '#core/svg/svgSafe'
+import { adaptSvgForWhitePaperPrint } from '#core/theme/printInk'
+import type { PartialRoutingConfig } from '#core/topology/parallelLanes'
+import {
   Box, Ellipse, Group, Img, Line, Matrix3, Rect, Text, Vector2,
   type BasicStyleType, type Object2D, type StandStyleType, type TextStyleType
 } from '@/dxCanvas'
 import type { DrawingTable } from '@/dxCanvas/objects/drawingTable'
-import type { PartialRoutingConfig } from '../dxEditor/parallelLanes'
-import { getLineRole, syncWireConnections } from '../dxEditor/wireConnections'
-import { syncWireJumpArcs } from '../dxEditor/wireTopology'
+import { getLineRole, syncWireConnections } from '@/shared/wireConnections'
+import { syncWireJumpArcs } from '@/shared/wireRouting'
 import { normalizeDocument } from './document'
 import {
   buildExportNodes,
@@ -16,7 +25,6 @@ import {
 import { hasInk } from './ink'
 import type { Drawing } from './model'
 import { getAllDrawingPages } from './pages'
-import { adaptSvgForWhitePaperPrint } from '../dxEditor/delivery/printInk'
 
 export type SvgViewport = {
   width: number
@@ -63,29 +71,12 @@ const TABLE_FONT_FAMILY = '"PingFang SC", "Microsoft YaHei", sans-serif'
 
 class SvgError extends Error {}
 
-/** 格式化有限数值为紧凑十进制串，避免浮点尾部噪音和科学计数法。 */
-function fmt(value: number): string {
-  if (!Number.isFinite(value)) return '0'
-  const rounded = Math.abs(value) < 1e-6 ? 0 : Math.round(value * 1000) / 1000
-  return Object.is(rounded, -0) ? '0' : String(rounded)
-}
+const fmt = formatSvgNumber
 
 /** 剥离 XML 1.0 非法控制字符并转义 5 个标准 XML 实体。 */
-export function escapeXml(value: string): string {
-  // eslint-disable-next-line no-control-regex
-  const cleaned = value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
-  return cleaned
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
-}
+export const escapeXml = escapeXmlText
 
-function attr(name: string, value: string | number | undefined): string {
-  if (value === undefined || value === '') return ''
-  return ` ${name}="${escapeXml(String(value))}"`
-}
+const attr = formatXmlAttr
 
 function nodeTranslateTransform(node: Object2D): string | undefined {
   const { x, y } = node.position
@@ -144,34 +135,8 @@ function semanticAttrs(node: Object2D): string {
   return attr('data-uuid', uuid) + attr('data-role', role) + attr('data-entity-id', entityId)
 }
 
-function mapTextAnchor(align?: CanvasTextAlign): string {
-  switch (align) {
-    case 'center':
-      return 'middle'
-    case 'right':
-    case 'end':
-      return 'end'
-    default:
-      return 'start'
-  }
-}
-
-function mapDominantBaseline(baseline?: CanvasTextBaseline): string {
-  switch (baseline) {
-    case 'top':
-      return 'text-before-edge'
-    case 'hanging':
-      return 'hanging'
-    case 'middle':
-      return 'central'
-    case 'bottom':
-      return 'text-after-edge'
-    case 'ideographic':
-      return 'ideographic'
-    default:
-      return 'alphabetic'
-  }
-}
+const mapTextAnchor = (align?: CanvasTextAlign): string => mapSvgTextAnchor(align)
+const mapDominantBaseline = (baseline?: CanvasTextBaseline): string => mapSvgDominantBaseline(baseline)
 
 function fitTableText(ctx: CanvasRenderingContext2D | null, value: string, width: number, font: string): string {
   if (!value) return ''
@@ -196,33 +161,7 @@ function fitTableText(ctx: CanvasRenderingContext2D | null, value: string, width
 }
 
 /** 尝试从内嵌 SVG data URL 解析源宽高，供 Img.view 裁剪窗计算缩放平移。 */
-function parseEmbeddedSvgSize(src: string): { width: number, height: number } | undefined {
-  const header = /^data:image\/svg\+xml(?:;charset=utf-8)?(;base64)?,/i.exec(src)
-  if (!header) return undefined
-  let text: string
-  try {
-    const body = src.slice(header[0].length)
-    text = header[1] ? atob(body) : decodeURIComponent(body)
-  } catch {
-    return undefined
-  }
-  const openTag = text.match(/<svg\b[^>]*>/i)?.[0]
-  if (!openTag) return undefined
-  const wMatch = openTag.match(/\bwidth\s*=\s*["']\s*([0-9.]+)(?:px)?\s*["']/i)
-  const hMatch = openTag.match(/\bheight\s*=\s*["']\s*([0-9.]+)(?:px)?\s*["']/i)
-  if (wMatch && hMatch) {
-    const w = Number(wMatch[1])
-    const h = Number(hMatch[1])
-    if (w > 0 && h > 0) return { width: w, height: h }
-  }
-  const vbMatch = openTag.match(/\bviewBox\s*=\s*["']\s*[-0-9.]+\s+[-0-9.]+\s+([0-9.]+)\s+([0-9.]+)\s*["']/i)
-  if (vbMatch) {
-    const w = Number(vbMatch[1])
-    const h = Number(vbMatch[2])
-    if (w > 0 && h > 0) return { width: w, height: h }
-  }
-  return undefined
-}
+const parseEmbeddedSvgSize = parseEmbeddedSvgNaturalSize
 
 type RenderContext = {
   scope: string

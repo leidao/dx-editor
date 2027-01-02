@@ -286,12 +286,16 @@ export function stageLocalEditOps(
   }
 }
 
-/** 经 EditorView.transact 一次性提交局部改图为 1 条历史记录（1 次撤销完整还原） */
+export type CommitLocalEditResult =
+  | { ok: true; appliedCount: number; committed: boolean }
+  | { ok: false; message: string }
+
+/** 经 EditorView.transact 一次性提交局部改图为 1 条历史记录（1 次撤销完整还原；0 净改动时不污染撤销栈） */
 export function commitLocalEditOpsToEditor(
   editor: EditorView,
   ops: readonly EditOp[],
   customSymbols: readonly CustomSymbolDef[]
-): { ok: true; appliedCount: number } | { ok: false; message: string } {
+): CommitLocalEditResult {
   const coreSymbols = toCoreSymbolDefs(customSymbols)
   const pageId = editor.getActivePageId()
   const precheck = previewEditOps(editor.docStore.doc, ops, {
@@ -310,10 +314,17 @@ export function commitLocalEditOpsToEditor(
   const totalChangedCount =
     precheck.added.length + precheck.modified.length + precheck.removed.length
 
+  if (totalChangedCount === 0) {
+    editor.finishTool()
+    editor.setAiPreviewOverlay(null)
+    editor.render()
+    return { ok: true, appliedCount: 0, committed: false }
+  }
+
   try {
     editor.finishTool()
     editor.setAiPreviewOverlay(null)
-    editor.transact(
+    const commit = editor.transact(
       `AI 局部改图（${ops.length} 步）`,
       tx => {
         const issue = executeEditOpsInTx(tx, ops, { pageId, customSymbols: coreSymbols })
@@ -322,7 +333,10 @@ export function commitLocalEditOpsToEditor(
       { rethrow: true, focusUuids: precheck.highlightIds }
     )
     editor.render()
-    return { ok: true, appliedCount: Math.max(ops.length, totalChangedCount) }
+    if (!commit || commit.patches.length === 0) {
+      return { ok: true, appliedCount: 0, committed: false }
+    }
+    return { ok: true, appliedCount: Math.max(ops.length, totalChangedCount), committed: true }
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : '应用局部改图失败' }
   }

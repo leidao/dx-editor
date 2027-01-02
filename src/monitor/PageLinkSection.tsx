@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { App as AntApp, Button, Select } from 'antd'
 import { ArrowRightOutlined, ExclamationCircleFilled, PlusOutlined } from '@ant-design/icons'
+import { EDITOR_EVENTS } from '#core/doc/events'
 import type { IObject, Object2D } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
-import { EditorEvent } from '@/dxEditor/event'
 import { MAX_PAGE_NAME_LENGTH, type Binding, type DrawingPage, type Entity, type PageLink, type Project } from './model'
 import { readObjectPageLink } from './pages'
 import { bindingPoints } from './references'
@@ -76,7 +76,7 @@ export const PageLinkSection: React.FC<PageLinkSectionProps> = ({ editor, target
 
   useEffect(() => {
     sync()
-    const events = [EditorEvent.PAGE_CHANGE, EditorEvent.HISTORY_CHANGE, EditorEvent.UPDATE]
+    const events = [EDITOR_EVENTS.PAGE_CHANGE, EDITOR_EVENTS.HISTORY_CHANGE, EDITOR_EVENTS.UPDATE]
     for (const ev of events) editor.addEventListener(ev, sync)
     return () => {
       for (const ev of events) editor.removeEventListener(ev, sync)

@@ -1,4 +1,19 @@
 import {
+  decodeSvgDataUri,
+  encodeSvgDataUri,
+  formatSvgNumber,
+  formatSymbolSvgAttr,
+  mapSvgDominantBaseline,
+  mapSvgTextAnchor,
+  roundSvg3 as round3,
+  sanitizeSvgPaintColor,
+  sanitizeSymbolSvgAttrValue,
+  sanitizeSymbolSvgText,
+  stripXmlIllegalControlChars,
+  utf8ByteLength
+} from '#core/svg/svgSafe'
+import { parseCssColor, relativeLuminance } from '#core/theme/colorMath'
+import {
   Bounds,
   Box,
   Ellipse,
@@ -18,19 +33,10 @@ import {
   type TextStyleType
 } from '@/dxCanvas'
 import type { DrawingTable } from '@/dxCanvas/objects/drawingTable'
-import { parseCssColor, relativeLuminance } from '@/dxEditor/canvasThemeAdapter'
 import { checkImage } from '@/monitor/document'
 import { hasInk } from '@/monitor/ink'
+import { MAX_BASE_SIZE, MAX_SYMBOL_SVG_BYTES } from './schema'
 import {
-  MAX_BASE_SIZE,
-  MAX_SYMBOL_SVG_BYTES,
-  encodeSvgDataUri,
-  formatSvgNumber,
-  round3,
-  utf8ByteLength
-} from './schema'
-import {
-  SVG_DATA_URI_HEADER_RE,
   inspectSelectionForSymbol,
   isHiddenByOpacity,
   isJunctionNode,
@@ -86,46 +92,10 @@ function effectiveAlpha(style: BasicStyleType | undefined, inherited: number): n
   return inherited * local
 }
 
-/**
- * 清洗 SVG 属性与文本，严格满足 document.ts 中 validateImage() 的零实体/零危险模式铁律：
- * - 不允许出现 &（故不可使用 &quot; / &lt; / &amp; 等 XML 实体）；
- * - 剥离控制字符与双引号，安全替换 & < > \ @ 及注释/协议/事件模式。
- */
-export function stripIllegalControlChars(raw: string): string {
-  let out = ''
-  for (let i = 0; i < raw.length; i++) {
-    const code = raw.charCodeAt(i)
-    if (
-      code === 0x09 ||
-      code === 0x0a ||
-      code === 0x0d ||
-      (code >= 0x20 && code !== 0x7f && code !== 0xfffe && code !== 0xffff)
-    ) {
-      out += raw[i]
-    }
-  }
-  return out
-}
-
-export function sanitizeSvgText(raw: string): string {
-  return stripIllegalControlChars(raw)
-    .replace(/&/g, '＆')
-    .replace(/</g, '＜')
-    .replace(/>/g, '＞')
-    .replace(/\\/g, '＼')
-    .replace(/@/g, '＠')
-    .replace(/\/([*/])/g, '／$1')
-    .replace(/\b(on[\w-]+|href|src|xml:base|formaction)(\s*)=/gi, '$1$2＝')
-    .replace(/\b(url|image|image-set|expression)(\s*)\(/gi, '$1$2（')
-    .replace(/\b(javascript|vbscript|data|https?|file|blob)(\s*):/gi, '$1$2：')
-}
-
-export function sanitizeSvgAttrValue(raw: string): string {
-  return sanitizeSvgText(raw)
-    .replace(/["']/g, '')
-    .replace(/[\r\n\t]+/g, ' ')
-    .trim()
-}
+export const stripIllegalControlChars = stripXmlIllegalControlChars
+export const sanitizeSvgText = sanitizeSymbolSvgText
+export const sanitizeSvgAttrValue = sanitizeSymbolSvgAttrValue
+export { decodeSvgDataUri }
 
 const sanitizeAttrValue = sanitizeSvgAttrValue
 
@@ -135,12 +105,7 @@ function sanitizeFontFamily(raw: string | undefined): string | undefined {
   return cleaned || undefined
 }
 
-function attr(name: string, value: string | number | undefined): string {
-  if (value === undefined || value === '') return ''
-  const str = typeof value === 'number' ? fmt(value) : sanitizeAttrValue(value)
-  if (str === '') return ''
-  return ` ${name}="${str}"`
-}
+const attr = formatSymbolSvgAttr
 
 /**
  * 获取不含 Text.offset / Img.offset 的纯净节点世界模型矩阵，避免 Text 重写的 worldMatrix 双倍叠加 offset。
@@ -370,8 +335,14 @@ function buildPaintAttrs(
   alpha: number,
   options: { defaultLineWidth?: number; surfaceRole?: boolean } = {}
 ): string {
-  const fill = typeof style.fillStyle === 'string' && hasInk(style.fillStyle) ? style.fillStyle : 'none'
-  const stroke = typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle) ? style.strokeStyle : 'none'
+  const fill =
+    typeof style.fillStyle === 'string' && hasInk(style.fillStyle)
+      ? sanitizeSvgPaintColor(style.fillStyle, 'none')
+      : 'none'
+  const stroke =
+    typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle)
+      ? sanitizeSvgPaintColor(style.strokeStyle, 'none')
+      : 'none'
   let out = ''
   if (options.surfaceRole && fill !== 'none') {
     out += ' data-fill-role="surface"'
@@ -405,23 +376,6 @@ type BakeContext = {
   seq: number
   embedSeq: number
   measureCtx: CanvasRenderingContext2D | null
-}
-
-export function decodeSvgDataUri(src: string): string | null {
-  const header = SVG_DATA_URI_HEADER_RE.exec(src)
-  if (!header) return null
-  const payload = src.slice(header[0].length)
-  try {
-    if (header[1]) {
-      const binary = atob(payload)
-      const bytes = new Uint8Array(binary.length)
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-      return new TextDecoder().decode(bytes)
-    }
-    return decodeURIComponent(payload)
-  } catch {
-    return null
-  }
 }
 
 const decodeSvgSource = decodeSvgDataUri
@@ -522,34 +476,8 @@ function bakeTable(
   return `<g clip-path="url(#${clipId})">${parts.join('')}</g>`
 }
 
-function mapTextAnchor(align?: CanvasTextAlign): string {
-  switch (align) {
-    case 'center':
-      return 'middle'
-    case 'right':
-    case 'end':
-      return 'end'
-    default:
-      return 'start'
-  }
-}
-
-function mapDominantBaseline(baseline?: CanvasTextBaseline): string {
-  switch (baseline) {
-    case 'top':
-      return 'text-before-edge'
-    case 'hanging':
-      return 'hanging'
-    case 'middle':
-      return 'central'
-    case 'bottom':
-      return 'text-after-edge'
-    case 'ideographic':
-      return 'ideographic'
-    default:
-      return 'alphabetic'
-  }
-}
+const mapTextAnchor = (align?: CanvasTextAlign): string => mapSvgTextAnchor(align)
+const mapDominantBaseline = (baseline?: CanvasTextBaseline): string => mapSvgDominantBaseline(baseline)
 
 function isolateEmbeddedSvgIds(innerSvg: string, prefix: string): string {
   const declaredIds = new Set<string>()

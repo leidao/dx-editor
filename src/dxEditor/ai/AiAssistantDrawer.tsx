@@ -344,6 +344,7 @@ export default function AiAssistantDrawer({
 
   const showUndoToast = useCallback(
     (count: number) => {
+      if (count <= 0) return
       if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current)
       const token = ++undoTokenSeqRef.current
       const expectedPageId = editor.getActivePageId()
@@ -767,6 +768,10 @@ export default function AiAssistantDrawer({
       return
     }
     setStagedLocalEdit(null)
+    if (!res.committed || res.appliedCount <= 0) {
+      message.info('未产生实际改动')
+      return
+    }
     showUndoToast(res.appliedCount)
   }
 
@@ -782,6 +787,10 @@ export default function AiAssistantDrawer({
       return
     }
     setStagedLocalEdit(null)
+    if (!res.committed || res.appliedCount <= 0) {
+      message.info('未产生实际改动')
+      return
+    }
     showUndoToast(res.appliedCount)
   }
 

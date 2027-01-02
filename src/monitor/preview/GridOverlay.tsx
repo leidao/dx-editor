@@ -1,7 +1,6 @@
 import { CloseOutlined, CompassOutlined, FireOutlined, HighlightOutlined, SearchOutlined, SwapOutlined } from '@ant-design/icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { GridNodeMapMeta } from '@/nodemap/dxDrawingCase'
-import type { TideRegimeKey } from '@/nodemap/types'
+import type { GridNodeMapMeta, TideRegimeKey } from '#core/plugins/gridNodeMapPlugin'
 import type { Project, RuntimeSnapshot } from '../model'
 import { readingLabel } from './readout'
 import { filterDeviceTagEntries, type DeviceTagEntry } from '../tagSearch'

@@ -5,7 +5,7 @@ import { applyAffineToPoint, getAnchorWorldMatrix } from '#core/geometry/transfo
 import {
   resolveConnectionWorldPoint,
   type WireEndpointDiagnostic
-} from '#core/topology/wireData'
+} from '#core/topology/wireConnectCore'
 
 export const DEFAULT_WIRE_ENDPOINT_TOLERANCE = 1e-6
 

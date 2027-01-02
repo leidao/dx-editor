@@ -1,6 +1,5 @@
 import { AimOutlined, BranchesOutlined, FireOutlined, SwapRightOutlined } from '@ant-design/icons'
-import type { GridNodeMapMeta } from '@/nodemap/dxDrawingCase'
-import { TIDE_REGIMES, type TideRegimeKey } from '@/nodemap/types'
+import { TIDE_REGIMES, type GridNodeMapMeta, type TideRegimeKey } from '#core/plugins/gridNodeMapPlugin'
 import type { RuntimeSnapshot } from '../model'
 
 type Props = {

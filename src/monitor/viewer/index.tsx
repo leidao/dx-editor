@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AlertOutlined, ArrowRightOutlined, FileAddOutlined, GithubOutlined, SafetyOutlined, StarFilled } from '@ant-design/icons'
-import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
+import { registerGridNodeMapPluginLoader } from '#core/plugins/gridNodeMapPlugin'
+import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/shared/themeStore'
 import { extractImportDiagnostics, readDrawingFile, type ImportProblemDetail } from '../openFile'
 import { ImportDiagnosticsList } from '../ImportErrorPanel'
 import { stationExample } from '../example'
@@ -12,6 +13,8 @@ import ChengjiangDiagram from './chengjiang.svg?react'
 import NodemapDiagram from './nodemap.svg?react'
 import HeatstationDiagram from './heatstation.svg?react'
 import './viewer.scss'
+
+registerGridNodeMapPluginLoader(async () => (await import('../../nodemap/dxDrawingCase')).gridNodeMapPlugin)
 
 export default function Viewer() {
   const input = useRef<HTMLInputElement>(null)

@@ -1,10 +1,23 @@
-import { occupiedKey } from '@/dxEditor/keybord/focus'
+import {
+  createGridNodeMapSampler,
+  getRegisteredGridNodeMapPlugin,
+  isGridNodeMap,
+  loadGridNodeMapPlugin,
+  type Grid25DBundle,
+  type GridNodeMapMeta,
+  type GridPresetKey,
+  type TideRegimeKey
+} from '#core/plugins/gridNodeMapPlugin'
+import type { PartialRoutingConfig } from '#core/topology/parallelLanes'
+import { occupiedKey } from '@/shared/focus'
 import {
   getCanvasFollowTheme,
+  getWorkbenchTheme,
   resolveCanvasThemeProfile,
-  subscribeCanvasFollowTheme
-} from '@/dxEditor/canvasThemeAdapter'
-import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
+  subscribeCanvasFollowTheme,
+  subscribeWorkbenchTheme,
+  toggleWorkbenchTheme
+} from '@/shared/themeStore'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   ArrowLeftOutlined, BellOutlined, BorderOutlined, CaretRightOutlined, CloseOutlined, DeploymentUnitOutlined, DownOutlined, DownloadOutlined, EllipsisOutlined, ExclamationCircleFilled, ExpandOutlined, FileDoneOutlined, FullscreenExitOutlined, FullscreenOutlined, GithubOutlined, HistoryOutlined, LockOutlined,
@@ -12,17 +25,6 @@ import {
 } from '@ant-design/icons'
 import { App as AntApp, Button, ConfigProvider, Dropdown, Modal, Select, Switch, type MenuProps } from 'antd'
 import { usePanel } from '@/usePanel'
-import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
-import {
-  ensureGridNodeMapMeta,
-  getCachedGridNodeMapMeta,
-  gridNodeMapSampler,
-  isGridNodeMap,
-  type GridNodeMapMeta,
-  type GridPresetKey
-} from '@/nodemap/dxDrawingCase'
-import { buildGridNodeMap25DDrawing } from '@/nodemap/iso25d'
-import type { TideRegimeKey } from '@/nodemap/types'
 import { GITHUB_REPO_URL, type Drawing, type PageLink, type RuntimeSnapshot } from '../model'
 import { getActiveDrawingPage, getAllDrawingPages, isMultiPageDrawing } from '../pages'
 import { buildMultiPageReferenceIndex } from '../references'
@@ -186,8 +188,11 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   const [heatDimension, setHeatDimension] = useState<HeatViewDimension>('2d')
   const [gridMap] = useState(() => isGridNodeMap(project))
   const [gridMeta, setGridMeta] = useState<GridNodeMapMeta | undefined>(() =>
-    isGridNodeMap(project) ? getCachedGridNodeMapMeta() : undefined
+    isGridNodeMap(project) ? getRegisteredGridNodeMapPlugin()?.getCachedMeta() : undefined
   )
+  const [grid25DBuilder, setGrid25DBuilder] = useState<
+    ((dataset: GridNodeMapMeta['dataset'], proj: Drawing['project']) => Grid25DBundle) | null
+  >(null)
   const [gridRegime, setGridRegime] = useState<TideRegimeKey>('sp')
   const [gridPreset, setGridPreset] = useState<GridPresetKey>('all')
   const [gridDimension, setGridDimension] = useState<'2d' | '25d'>('2d')
@@ -308,18 +313,22 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   // 预览会话启动时固化路由配置快照，防止父组件跨断点重渲染导致 MonitorBoard/runtime 意外重建与停机
   const [sessionRouting] = useState(() => routing)
   const [runtime] = useState(() => {
+    const cachedGridMeta = getRegisteredGridNodeMapPlugin()?.getCachedMeta()
     const initialSampler = study
       ? sampler('split')
       : heatStation
         ? heatStationSampler('normal')
-        : isGridNodeMap(project) && getCachedGridNodeMapMeta()
-          ? gridNodeMapSampler('sp', getCachedGridNodeMapMeta())
+        : isGridNodeMap(project) && cachedGridMeta
+          ? createGridNodeMapSampler('sp', cachedGridMeta)
           : undefined
     return new MonitorRuntime(project, {}, initialSampler)
   })
   const grid25DBundle = useMemo(
-    () => (gridMap && gridDimension === '25d' && gridMeta ? buildGridNodeMap25DDrawing(gridMeta.dataset, project) : undefined),
-    [gridMap, gridDimension, gridMeta, project]
+    () =>
+      gridMap && gridDimension === '25d' && gridMeta && grid25DBuilder
+        ? grid25DBuilder(gridMeta.dataset, project)
+        : undefined,
+    [gridMap, gridDimension, gridMeta, grid25DBuilder, project]
   )
   const activeDrawing = useMemo(() => {
     if (gridMap && gridDimension === '25d' && grid25DBundle) return grid25DBundle.drawing
@@ -1254,13 +1263,26 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   useEffect(() => {
     if (!gridMap || gridMeta) return
     let active = true
-    void ensureGridNodeMapMeta().then(loaded => {
-      if (!active) return
-      setGridMeta(loaded)
-      runtime.setSimulation(gridNodeMapSampler('sp', loaded))
-    })
+    void loadGridNodeMapPlugin()
+      .then(plugin => plugin?.ensureMeta())
+      .then(loaded => {
+        if (!active || !loaded) return
+        setGridMeta(loaded)
+        runtime.setSimulation(createGridNodeMapSampler('sp', loaded))
+      })
     return () => { active = false }
   }, [gridMap, gridMeta, runtime])
+
+  useEffect(() => {
+    if (!gridMap || gridDimension !== '25d' || grid25DBuilder) return
+    let active = true
+    void loadGridNodeMapPlugin()
+      .then(plugin => plugin?.load25DBuilder())
+      .then(builder => {
+        if (active && builder) setGrid25DBuilder(() => builder)
+      })
+    return () => { active = false }
+  }, [gridMap, gridDimension, grid25DBuilder])
 
   const alarms = live.alarms.filter(alarm => alarmState(alarm) === 'active')
   const good = Object.values(live.samples).filter(sample => sample.quality === 'good').length
@@ -1497,15 +1519,26 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   }, [navStack.length, handleNavigateToCrumb])
 
   const handleGridDimensionChange = useCallback((next: '2d' | '25d') => {
-    setGridDimension(next)
-    // 切入 2.5D 立体沙盘自动启用深色赛博全息主题以呈现最佳光柱与飞线辉光对比；切回 2D 恢复清透白昼制图
-    setGridTheme(next === '25d' ? 'dark' : 'light')
-  }, [])
+    if (next === '2d' || grid25DBuilder) {
+      setGridDimension(next)
+      // 切入 2.5D 立体沙盘自动启用深色赛博全息主题以呈现最佳光柱与飞线辉光对比；切回 2D 恢复清透白昼制图
+      setGridTheme(next === '25d' ? 'dark' : 'light')
+      return
+    }
+    void loadGridNodeMapPlugin()
+      .then(plugin => plugin?.load25DBuilder())
+      .then(builder => {
+        if (!builder) return
+        setGrid25DBuilder(() => builder)
+        setGridDimension('25d')
+        setGridTheme('dark')
+      })
+  }, [grid25DBuilder])
 
   const handleRegimeChange = useCallback((next: TideRegimeKey) => {
     setGridRegime(next)
     if (gridMeta) {
-      runtime.setSimulation(gridNodeMapSampler(next, gridMeta))
+      runtime.setSimulation(createGridNodeMapSampler(next, gridMeta))
     }
   }, [gridMeta, runtime])
 

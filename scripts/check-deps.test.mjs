@@ -116,3 +116,27 @@ test('DX-DEP-002 & DX-DEP-003：拦截新增跨层运行时导入与动态 impor
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('DX-DEP-004 & DX-CYCLE-001：拦截 src/shared 反向依赖与 Tarjan SCC 运行时循环依赖，放行纯 import type 双向引用', () => {
+  const { dir, baselinePath } = makeTempFixture({
+    'src/dxEditor/a.ts': "import { bVal } from './b'\nexport const aVal = bVal + 1\n",
+    'src/dxEditor/b.ts': "import { aVal } from './a'\nexport const bVal = aVal + 1\n",
+    'src/core/typeA.ts': "import type { TypeB } from '#core/typeB'\nexport type TypeA = { b?: TypeB }\nexport const x = 1\n",
+    'src/core/typeB.ts': "import type { TypeA } from '#core/typeA'\nimport { x } from '#core/typeA'\nexport type TypeB = { a?: TypeA }\nexport const y = x + 1\n",
+    'src/shared/badShared.ts': "import { aVal } from '@/dxEditor/a'\nexport const s = aVal\n"
+  })
+
+  try {
+    const res = checkDeps({
+      rootDir: dir,
+      baselinePath,
+      cycleCheckPrefixes: ['src/core/', 'src/dxCanvas/', 'src/dxEditor/', 'src/monitor/', 'src/shared/']
+    })
+    assert.equal(res.ok, false)
+    assert.equal(res.errors.some(e => e.rule === 'DX-DEP-004' && e.from === 'src/shared/badShared.ts'), true)
+    assert.equal(res.errors.some(e => e.rule === 'DX-CYCLE-001' && e.detail.includes('src/dxEditor/a.ts')), true)
+    assert.equal(res.errors.some(e => e.detail.includes('src/core/typeA.ts')), false)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

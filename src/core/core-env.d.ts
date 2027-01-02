@@ -20,6 +20,12 @@ declare class TextEncoder {
   encodeInto(source: string, destination: Uint8Array): { read: number; written: number }
 }
 
+declare class TextDecoder {
+  readonly encoding: string
+  constructor(label?: string)
+  decode(input?: Uint8Array | ArrayBuffer): string
+}
+
 declare module 'node:fs' {
   export function readFileSync(path: string | URL, encoding: 'utf8' | 'utf-8'): string
   const fs: {

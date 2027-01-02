@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Select } from 'antd'
+import { EDITOR_EVENTS } from '#core/doc/events'
+import { getEffectiveLineRole } from '#core/topology/lineRole'
 import { Group, Line, type IObject, type Object2D } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
-import { EditorEvent } from '@/dxEditor/event'
-import { getLineRole } from '@/dxEditor/wireConnections'
 import type { Project, TopologyRoleConfig, TopologyRoleKind } from './model'
 import { buildTopologyGraph, inferTopologyRole } from './topologyEnergize'
 
@@ -84,11 +84,11 @@ export const TopologyRoleSection: React.FC<TopologyRoleSectionProps> = ({
 
   useEffect(() => {
     const events = [
-      EditorEvent.PAGE_CHANGE,
-      EditorEvent.HISTORY_CHANGE,
-      EditorEvent.UPDATE,
-      EditorEvent.ADD,
-      EditorEvent.REMOVE
+      EDITOR_EVENTS.PAGE_CHANGE,
+      EDITOR_EVENTS.HISTORY_CHANGE,
+      EDITOR_EVENTS.UPDATE,
+      EDITOR_EVENTS.ADD,
+      EDITOR_EVENTS.REMOVE
     ]
     for (const ev of events) editor.addEventListener(ev, sync)
     return () => {
@@ -99,7 +99,7 @@ export const TopologyRoleSection: React.FC<TopologyRoleSectionProps> = ({
   const explicitConfig = readExplicitTopologyRole(target)
 
   // 仅面向单个非导线、非连接点导电图元（含内置/自定义 Img 图元、母线、开关微件，或已显式带 topologyRole 的对象）
-  const isBusbar = target instanceof Line && getLineRole(target) === 'busbar'
+  const isBusbar = target instanceof Line && getEffectiveLineRole(target) === 'busbar'
   const isSwitchWidget =
     target.userData?.widget === 'breaker' || target.userData?.widget === 'tie'
   const eligible =

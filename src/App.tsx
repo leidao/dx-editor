@@ -36,10 +36,13 @@ import { inspectDrawing, type Inspection } from '@/monitor/inspection'
 import { normalizeDocument } from '@/monitor/document'
 import { GITHUB_REPO_URL, type Binding, type Drawing } from '@/monitor/model'
 import { findObjectPage } from '@/monitor/pages'
-import { insertWidget } from '@/monitor/widgets'
+import { registerGridNodeMapPluginLoader } from '#core/plugins/gridNodeMapPlugin'
+import { insertWidget } from '@/dxEditor/commands/insertWidget'
 import type { ManagerTab } from '@/monitor/manager'
 import { usePanel } from './usePanel'
 import './App.scss'
+
+registerGridNodeMapPluginLoader(async () => (await import('@/nodemap/dxDrawingCase')).gridNodeMapPlugin)
 
 const DataManager = lazyRecoverable(() => import('@/monitor/manager'))
 const Preview = lazyRecoverable(() => import('@/monitor/preview'))

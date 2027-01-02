@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Input, Select, Switch } from 'antd'
-import NumberInput from '@/dxEditor/components/rightPanel/components/numberInput'
+import { EDITOR_EVENTS } from '#core/doc/events'
+import NumberInput from '@/shared/components/numberInput'
 import { DeleteOutlined, DownOutlined, ExclamationCircleFilled, PlusOutlined, RightOutlined } from '@ant-design/icons'
 import type { Object2D } from '@/dxCanvas'
 import type { EditorView } from '@/dxEditor'
-import { EditorEvent } from '@/dxEditor/event'
 import { CONDITIONS, EFFECTS, createBinding, getAllowedConditions, type Binding, type Entity, type Point, type Project } from './model'
 import { sourceLabels } from './rules'
 import { presetFor } from './motion'
@@ -234,9 +234,9 @@ function ColorInput({
     const onHistoryChange = () => {
       if (!selfCommitRef.current) swatchGroupRef.current = undefined
     }
-    editor.addEventListener(EditorEvent.HISTORY_CHANGE, onHistoryChange)
+    editor.addEventListener(EDITOR_EVENTS.HISTORY_CHANGE, onHistoryChange)
     return () => {
-      editor.removeEventListener(EditorEvent.HISTORY_CHANGE, onHistoryChange)
+      editor.removeEventListener(EDITOR_EVENTS.HISTORY_CHANGE, onHistoryChange)
     }
   }, [editor])
 
@@ -345,11 +345,11 @@ const BindingEditor: React.FC<BindingEditorProps> = ({ editor, target, initialEf
 
   useEffect(() => {
     const refresh = () => setVersion((v) => v + 1)
-    editor.addEventListener(EditorEvent.UPDATE, refresh)
-    editor.addEventListener(EditorEvent.HISTORY_CHANGE, refresh)
+    editor.addEventListener(EDITOR_EVENTS.UPDATE, refresh)
+    editor.addEventListener(EDITOR_EVENTS.HISTORY_CHANGE, refresh)
     return () => {
-      editor.removeEventListener(EditorEvent.UPDATE, refresh)
-      editor.removeEventListener(EditorEvent.HISTORY_CHANGE, refresh)
+      editor.removeEventListener(EDITOR_EVENTS.UPDATE, refresh)
+      editor.removeEventListener(EDITOR_EVENTS.HISTORY_CHANGE, refresh)
     }
   }, [editor])
 

@@ -1,5 +1,5 @@
 import type { Img, Line, Object2D } from '@/dxCanvas'
-import { getConnectionWorldPoint, type syncWireConnections, type WireConnection } from '@/dxEditor/wireConnections'
+import { getConnectionWorldPoint, type syncWireConnections, type WireConnection } from '@/shared/wireConnections'
 
 export type MovingEnd = {
   target: Img | Line, connection: WireConnection, wire: Line, root: Object2D, end: 'start' | 'end'
