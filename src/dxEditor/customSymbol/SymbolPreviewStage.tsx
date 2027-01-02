@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { resolveCanvasThemeProfile, rewriteSvgDataUri } from '@/dxEditor/canvasThemeAdapter'
-import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/dxEditor/theme'
+import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/shared/themeStore'
 import { computeGuidedFirstWirePoints } from '@/dxEditor/tools/drawWire'
 import {
   MAX_SYMBOL_PORTS,

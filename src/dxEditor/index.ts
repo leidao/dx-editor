@@ -78,7 +78,7 @@ import {
   handleEditorPassthroughUp,
   handleEditorTap
 } from './interactionController'
-import KeybordManger from './keybord/keybordManger'
+import KeyboardManager from './keyboard/KeyboardManager'
 import LineVertexEditor from './lineVertexEditor'
 import { Grid, Guideline, Ruler } from './objects'
 import {
@@ -95,7 +95,7 @@ import {
   switchEditorPage
 } from './pageController'
 import { prepareEditorChildren } from './pageSlotUtils'
-import type { PartialRoutingConfig } from './parallelLanes'
+import type { PartialRoutingConfig } from '#core/topology/parallelLanes'
 import type { SceneSync } from './sceneSync'
 import Selector from './selector'
 import {
@@ -124,7 +124,7 @@ import {
   type ParallelLaneOptions,
   type ParallelLaneResult,
   type RoutingConfig
-} from './wireTopology'
+} from '@/shared/wireRouting'
 
 export type { EditorPageSlot, EditorPageSummary, PageCameraState }
 
@@ -188,7 +188,7 @@ export class EditorView extends EventDispatcher implements EditorRuntimeHost {
   lastTap?: { x: number; y: number; at: number }
   draggedSymbol?: DraggedSymbolPayload
   tool = new ToolManager(this)
-  keybord = new KeybordManger(this)
+  keyboard = new KeyboardManager(this)
   project: Project = emptyProject()
   history = new HistoryManager(this)
   documentSession!: DocumentSession
@@ -508,7 +508,7 @@ export class EditorView extends EventDispatcher implements EditorRuntimeHost {
     this.vertexEditor?.destroy()
     this.tool.activeTool?.inactive()
     this.tool.destroy()
-    this.keybord.destroy()
+    this.keyboard.destroy()
     this.history.destroy()
     if (typeof this.orbitControler?.destroy === 'function') this.orbitControler.destroy()
     else this.orbitControler?.removeAllListeners?.()

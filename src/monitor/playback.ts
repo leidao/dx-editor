@@ -10,7 +10,7 @@ import {
   buildTopologyGraph,
   type TopologyGraph,
   type TopologySwitchMeta
-} from './topologyEnergize'
+} from '#core/topology/topologyEnergize'
 
 export const PLAYBACK_SCRIPT_FORMAT = 'dx-playback-script' as const
 export const PLAYBACK_SCRIPT_VERSION = 1 as const

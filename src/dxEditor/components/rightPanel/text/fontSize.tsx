@@ -7,7 +7,7 @@
  */
 import { Dropdown } from "antd";
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'
-import NumberInput from "../components/numberInput"
+import NumberInput from "@/shared/components/numberInput"
 import { CheckOutlined, DownOutlined } from '@ant-design/icons';
 const fontSizeList = [12, 13, 14, 16, 18, 20, 28, 36, 48, 72]
 

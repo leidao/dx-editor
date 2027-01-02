@@ -1,7 +1,7 @@
 import { Button, Input, App as AntApp, Modal } from 'antd'
 import { useContext, useMemo, useState } from 'react'
 import EditorContext from '@/dxEditor/context'
-import type { ShortcutEntry } from '@/dxEditor/keybord/keybordManger'
+import type { ShortcutEntry } from '@/dxEditor/keyboard/KeyboardManager'
 import './preferences.scss'
 
 type ShortcutsModalProps = {
@@ -23,7 +23,7 @@ export default function ShortcutsModal({ open, entries, onClose }: ShortcutsModa
     const next = { ...draft, [name]: value }
     setDraft(next)
     if (editor && Object.keys(errors).length > 0) {
-      setErrors(editor.keybord.validateShortcuts(next))
+      setErrors(editor.keyboard.validateShortcuts(next))
     }
   }
 
@@ -50,7 +50,7 @@ export default function ShortcutsModal({ open, entries, onClose }: ShortcutsModa
 
   const handleSave = () => {
     if (!editor) return
-    const nextErrors = editor.keybord.validateShortcuts(draft)
+    const nextErrors = editor.keyboard.validateShortcuts(draft)
     const errorNames = Object.keys(nextErrors)
     if (errorNames.length > 0) {
       setErrors(nextErrors)
@@ -61,7 +61,7 @@ export default function ShortcutsModal({ open, entries, onClose }: ShortcutsModa
       return
     }
     try {
-      editor.keybord.saveShortcuts(draft)
+      editor.keyboard.saveShortcuts(draft)
       setErrors({})
       onClose()
       message.success('快捷键设置已保存')

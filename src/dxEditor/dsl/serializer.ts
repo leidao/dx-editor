@@ -5,7 +5,7 @@ import {
   extractProjectCustomSymbols,
   type CustomSymbolDef
 } from '@/dxEditor/customSymbol/schema'
-import { DisjointSet } from '@/dxEditor/topologyCore'
+import { DisjointSet } from '#core/topology/topologyCore'
 import {
   MAX_PAGE_NAME_LENGTH,
   type Drawing,
@@ -13,7 +13,7 @@ import {
   type TopologyRoleConfig,
   type TopologyRoleKind
 } from '@/monitor/model'
-import { inferTopologyRole } from '@/monitor/topologyEnergize'
+import { inferTopologyRole } from '#core/topology/topologyEnergize'
 import { sanitizeDslLabel, type DslDirection } from './parser'
 
 export type SerializeDslOptions = {

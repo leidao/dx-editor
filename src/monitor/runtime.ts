@@ -2,7 +2,7 @@ import {
   buildFormulaExecutionPlan,
   evaluateCompiledFormula,
   type CompiledFormula
-} from './formulaEngine'
+} from '#core/formula/formulaEngine'
 import type { Alarm, Point, Project, Quality, RuntimeSnapshot, Sample, Scalar, SourceConfig, SourceStatus } from './model'
 import { ALARM_HISTORY_LIMIT, alarmState } from './rules'
 import { assertSource } from './validation'

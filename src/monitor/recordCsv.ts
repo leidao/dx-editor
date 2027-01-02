@@ -1,4 +1,4 @@
-import { encodeCsvCell } from './csv'
+import { encodeCsvCell } from '#core/delivery/csvSafe'
 import type { Point, Project, Quality, RuntimeSnapshot, Scalar } from './model'
 import { ALARM_HISTORY_LIMIT, ALARM_TEXT, alarmState, formatValue, QUALITY_TEXT, sampleQuality, SOURCE_METHOD } from './rules'
 

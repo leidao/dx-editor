@@ -69,7 +69,7 @@ export function attachEditorListeners(host: EditorRuntimeHost): void {
     if (!next.viewportWidth || !next.viewportHeight || (!dx && !dy)) return
     previous = next
     if (host.fitToWindow && host.tree.children.length) {
-      host.keybord.hotkeys.showAll()
+      host.keyboard.hotkeys.showAll()
     } else {
       if (host.tree.children.length) {
         host.camera.position.x += dx / 2
@@ -80,7 +80,7 @@ export function attachEditorListeners(host: EditorRuntimeHost): void {
   })
   host.resizeWorkspace.observe(host.domElement)
   host.tree.watchFonts(() => {
-    if (host.fitToWindow) host.keybord.hotkeys.showAll()
+    if (host.fitToWindow) host.keyboard.hotkeys.showAll()
     host.sky.render()
   })
 

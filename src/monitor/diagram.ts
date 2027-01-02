@@ -1,7 +1,7 @@
 import type { IObject } from '@dx/canvas'
 import { createBinding, type Binding, type Point } from './model'
 import { formatValue } from './rules'
-import type { WireConnection } from '@/dxEditor/wireConnections'
+import type { WireConnection } from '@/shared/wireConnections'
 
 export type Position = [number, number]
 export type Terminal = { at: Position, ref: WireConnection }

@@ -1,7 +1,7 @@
 import { copyProject } from './document'
-import { MAX_FORMULA_LENGTH, parseFormula } from './formulaEngine'
+import { MAX_FORMULA_LENGTH, parseFormula } from '#core/formula/formulaEngine'
 import { createPoint, type Point, type Project } from './model'
-import { decodeCsvText, encodeCsvCell } from './csv'
+import { decodeCsvText, encodeCsvCell } from '#core/delivery/csvSafe'
 import { assertProject } from './validation'
 
 const MAX_BYTES = 4 * 1024 * 1024

@@ -12,9 +12,9 @@ let server
 let Selector
 let Hotkeys
 let PasteGraph
-let OrbitControler
+let ViewportController
 let AddPic
-let KeybordManager
+let KeyboardManager
 let EditorView
 let Rect
 let Group
@@ -53,9 +53,9 @@ before(async () => {
     { default: Selector },
     { default: Hotkeys },
     { default: PasteGraph },
-    { OrbitControler },
+    { ViewportController },
     { default: AddPic },
-    { default: KeybordManager },
+    { default: KeyboardManager },
     { EditorView },
     { Rect, Group, Vector2, Text, Scene, Img, Line, Ellipse },
     { loadSVG },
@@ -70,17 +70,17 @@ before(async () => {
     { EditorEvent }
   ] = await Promise.all([
     server.ssrLoadModule('/src/dxEditor/selector/index.ts'),
-    server.ssrLoadModule('/src/dxEditor/keybord/hotkeys.ts'),
+    server.ssrLoadModule('/src/dxEditor/keyboard/hotkeys.ts'),
     server.ssrLoadModule('/src/dxEditor/tools/pasteGraph.ts'),
-    server.ssrLoadModule('/src/dxCanvas/controls/OrbitControls.ts'),
+    server.ssrLoadModule('/src/dxCanvas/controls/ViewportController.ts'),
     server.ssrLoadModule('/src/dxEditor/tools/addPic.ts'),
-    server.ssrLoadModule('/src/dxEditor/keybord/keybordManger.ts'),
+    server.ssrLoadModule('/src/dxEditor/keyboard/KeyboardManager.ts'),
     server.ssrLoadModule('/src/dxEditor/index.ts'),
     server.ssrLoadModule('/src/dxCanvas/index.ts'),
     server.ssrLoadModule('/src/dxEditor/utils/index.ts'),
     server.ssrLoadModule('/src/dxEditor/history/historyManager.ts'),
     server.ssrLoadModule('/src/dxEditor/tools/drawWire.ts'),
-    server.ssrLoadModule('/src/dxEditor/wireConnections.ts'),
+    server.ssrLoadModule('/src/shared/wireConnections.ts'),
     server.ssrLoadModule('/src/dxEditor/tools/drawRect.ts'),
     server.ssrLoadModule('/src/dxEditor/tools/drawText.ts'),
     server.ssrLoadModule('/src/dxEditor/tools/drawEllipse.ts'),
@@ -134,7 +134,7 @@ test('destroying the editor removes its global keydown listener', t => {
   editor.domElement = { removeEventListener() {} }
   editor.selector = { destroy() {} }
   editor.tool = { activeTool: null, destroy() {} }
-  editor.keybord = { destroy() {} }
+  editor.keyboard = { destroy() {} }
   editor.history = { destroy() {} }
   editor.ground = { destroy() {} }
   editor.tree = { destroy() {} }
@@ -262,7 +262,7 @@ test('arrow keys inside an input do not move the selected graphic', () => {
 
 test('shortcuts do not interrupt another contenteditable field', () => {
   const editor = { selector: { editing: false }, addEventListener() {} }
-  const keyboard = new KeybordManager(editor)
+  const keyboard = new KeyboardManager(editor)
   let calls = 0
   keyboard.register({ name: 'copy-test', keyboard: 'ctrl+c', action: () => { calls++ } })
 
@@ -514,7 +514,7 @@ test('moving a grouped placement preview updates nested bounds', () => {
 test('zoom stays within limits and keeps the pointer anchor fixed', () => {
   const camera = { zoom: 1, position: new Vector2() }
   const scene = { camera, viewPort: { viewportWidth: 500, viewportHeight: 400 } }
-  const orbit = new OrbitControler(scene)
+  const orbit = new ViewportController(scene)
   orbit.minZoom = 0.5
   orbit.maxZoom = 4
 
@@ -527,7 +527,7 @@ test('zoom stays within limits and keeps the pointer anchor fixed', () => {
 test('fitting a zero-size object leaves a finite camera zoom', () => {
   const camera = { zoom: 1, position: new Vector2() }
   const scene = { camera, viewPort: { viewportWidth: 500, viewportHeight: 400 } }
-  const orbit = new OrbitControler(scene)
+  const orbit = new ViewportController(scene)
   orbit.minZoom = 0.5
   orbit.maxZoom = 4
 
@@ -1237,7 +1237,7 @@ test('an empty container does not poison fit-to-window or multi-selection bounds
   selector.select(rect, empty)
   assert.equal(selector.element.bounds.x, 120)
   const camera = { zoom: 1, position: new Vector2() }
-  const orbit = new OrbitControler({ camera, viewPort: { viewportWidth: 300, viewportHeight: 260 } })
+  const orbit = new ViewportController({ camera, viewPort: { viewportWidth: 300, viewportHeight: 260 } })
   orbit.zoomGraph([empty, rect], 0, 2)
   assert.equal(camera.zoom, 2)
   assert.deepEqual(camera.position.toArray(), [90, 290])

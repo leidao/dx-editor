@@ -22,7 +22,7 @@ import {
 } from '@/shared/themeStore'
 import type { Binding, Drawing, PageLink, RuntimeSnapshot } from '../model'
 import { getActiveDrawingPage, getAllDrawingPages, isMultiPageDrawing, readObjectPageLink } from '../pages'
-import type { EnergizationResult, TopologyGraph } from '../topologyEnergize'
+import type { EnergizationResult, TopologyGraph } from '#core/topology/topologyEnergize'
 import { paintFlow } from './flow'
 import {
   applyFrame,

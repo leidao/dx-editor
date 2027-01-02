@@ -152,7 +152,7 @@ export function commitCompiledDrawingToEditor(
         },
         { rethrow: true, focusUuids: freshPage.children.map(c => c.uuid) }
       )
-      editor.keybord.hotkeys.showAll()
+      editor.keyboard.hotkeys.showAll()
       editor.render()
 
       return {
@@ -226,7 +226,7 @@ export function commitCompiledDrawingToEditor(
       },
       { rethrow: true, focusUuids: freshPage.children.map(c => c.uuid) }
     )
-    editor.keybord.hotkeys.showAll()
+    editor.keyboard.hotkeys.showAll()
     editor.render()
 
     return {

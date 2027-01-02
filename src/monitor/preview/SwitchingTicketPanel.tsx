@@ -10,7 +10,7 @@ import {
 } from '@ant-design/icons'
 import { Select } from 'antd'
 import { useMemo } from 'react'
-import type { SwitchingTicket, SwitchingTicketState } from '../switchingTicket'
+import type { SwitchingTicket, SwitchingTicketState } from '#core/interlock/switchingTicket'
 import './switchingTicketPanel.scss'
 
 export type SwitchingTicketPanelProps = {

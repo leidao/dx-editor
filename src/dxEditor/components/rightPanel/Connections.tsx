@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Img, Line, type Object2D } from '@dx/canvas'
 import type { EditorView } from '@/dxEditor'
 import { blockedLayer } from '@/dxEditor/layerAccess'
-import { formatWireTerminalLabel, getLineRole, type WireConnections } from '@/dxEditor/wireConnections'
+import { formatWireTerminalLabel, getLineRole, type WireConnections } from '@/shared/wireConnections'
 import { kindOf } from '@/monitor/references'
 import CircuitTracePanel from './CircuitTrace'
 

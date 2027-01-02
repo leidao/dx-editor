@@ -29,7 +29,7 @@ before(async () => {
     optimizeDeps: { noDiscovery: true }
   })
 
-  themeMod = await vite.ssrLoadModule('/src/dxEditor/theme.ts')
+  themeMod = await vite.ssrLoadModule('/src/shared/themeStore.ts')
   adapter = await vite.ssrLoadModule('/src/dxEditor/canvasThemeAdapter.ts')
 })
 

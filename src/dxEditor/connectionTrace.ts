@@ -1,5 +1,5 @@
 import { Group, Img, Line, type Object2D } from '@dx/canvas'
-import { getLineRole, isBusbar, isBusbarConnection, isPortConnection, type WireConnections } from './wireConnections'
+import { getLineRole, isBusbar, isBusbarConnection, isPortConnection, type WireConnections } from '@/shared/wireConnections'
 
 export type TracePort = { target: Img, portIndex: number }
 export type OpenEnd = { wire: Line, side: 'start' | 'end' }

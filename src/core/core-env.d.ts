@@ -34,6 +34,18 @@ declare module 'node:fs' {
   export default fs
 }
 
+declare module 'node:crypto' {
+  export interface Hash {
+    update(data: string | Uint8Array): Hash
+    digest(encoding: 'hex' | 'base64'): string
+  }
+  export function createHash(algorithm: string): Hash
+  const crypto: {
+    createHash: typeof createHash
+  }
+  export default crypto
+}
+
 declare module 'node:test' {
   export interface TestContext {
     name: string

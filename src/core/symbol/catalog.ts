@@ -16,6 +16,13 @@ import { getSymbolPorts, isPlainObject, type Drawing, type IObject } from '#core
 export type { CoreSymbolDef, CoreSymbolPort }
 export { isSafeEmbeddedImageSrc }
 
+export interface CoreBuiltinSymbolGroup {
+  readonly key: string
+  readonly name: string
+  readonly defaultCollapsed: boolean
+  readonly symbols: readonly CoreSymbolDef[]
+}
+
 export const RAW_ALL_CORE_GROUPS: readonly RawCoreGroupSpec[] = [
   ...RAW_POWER_GROUPS,
   RAW_EXT_POWER_GROUP,
@@ -58,20 +65,29 @@ export const CORE_SYMBOL_ALIASES: Readonly<Record<string, string>> = Object.free
   plc: 'PLC 控制器', plc控制器: 'PLC 控制器', vfd: '变频器'
 })
 
-let cachedById: Map<string, CoreSymbolDef> | null = null
-let cachedLookup: Map<string, CoreSymbolDef> | null = null
+interface CoreCatalogCache {
+  readonly groups: readonly CoreBuiltinSymbolGroup[]
+  readonly all: readonly CoreSymbolDef[]
+  readonly byId: Map<string, CoreSymbolDef>
+  readonly lookup: Map<string, CoreSymbolDef>
+  readonly legacyIds: ReadonlySet<string>
+}
+
+let cachedCatalog: CoreCatalogCache | null = null
 
 function normKey(raw: string): string {
   return raw.replace(/[\s\t]+/g, '').toLowerCase()
 }
 
-function ensureCoreCatalog(): { byId: Map<string, CoreSymbolDef>; lookup: Map<string, CoreSymbolDef> } {
-  if (cachedById && cachedLookup) return { byId: cachedById, lookup: cachedLookup }
+function ensureCoreCatalog(): CoreCatalogCache {
+  if (cachedCatalog) return cachedCatalog
+  const all: CoreSymbolDef[] = []
   const byId = new Map<string, CoreSymbolDef>()
   const lookup = new Map<string, CoreSymbolDef>()
+  const legacyIds = new Set<string>()
 
-  for (const g of RAW_ALL_CORE_GROUPS) {
-    for (const item of g.items) {
+  const groups: CoreBuiltinSymbolGroup[] = RAW_ALL_CORE_GROUPS.map(g => {
+    const symbols: CoreSymbolDef[] = g.items.map(item => {
       const def: CoreSymbolDef = Object.freeze({
         id: item.id,
         name: item.name,
@@ -82,13 +98,23 @@ function ensureCoreCatalog(): { byId: Map<string, CoreSymbolDef>; lookup: Map<st
         ports: Object.freeze(item.ports.map(p => Object.freeze({ ...p }))),
         legacyCore: !g.defaultCollapsed
       })
+      all.push(def)
       byId.set(def.id, def)
+      if (!g.defaultCollapsed) legacyIds.add(def.id)
       lookup.set(def.id, def)
       lookup.set(def.id.toLowerCase(), def)
       lookup.set(normKey(def.id), def)
       lookup.set(normKey(def.name), def)
-    }
-  }
+      return def
+    })
+    return Object.freeze({
+      key: g.key,
+      name: g.name,
+      defaultCollapsed: g.defaultCollapsed,
+      symbols: Object.freeze(symbols)
+    })
+  })
+
   for (const [alias, targetId] of Object.entries(CORE_SYMBOL_ALIASES)) {
     const def = byId.get(targetId)
     if (def) {
@@ -97,9 +123,48 @@ function ensureCoreCatalog(): { byId: Map<string, CoreSymbolDef>; lookup: Map<st
       lookup.set(normKey(alias), def)
     }
   }
-  cachedById = byId
-  cachedLookup = lookup
-  return { byId, lookup }
+
+  cachedCatalog = {
+    groups: Object.freeze(groups),
+    all: Object.freeze(all),
+    byId,
+    lookup,
+    legacyIds
+  }
+  return cachedCatalog
+}
+
+/** 获取全部 9 个内置图元分组（前 6 组默认展开共 33 个，后 3 组默认折叠共 29 个） */
+export function getBuiltinSymbolGroups(): readonly CoreBuiltinSymbolGroup[] {
+  return ensureCoreCatalog().groups
+}
+
+/** 获取按分组顺序拍平的全部 62 个内置矢量图元定义 */
+export function listBuiltinSymbols(): readonly CoreSymbolDef[] {
+  return ensureCoreCatalog().all
+}
+
+/** 按图元 ID O(1) 查询内置矢量图元定义 */
+export function getBuiltinSymbolById(id: string): CoreSymbolDef | undefined {
+  return ensureCoreCatalog().byId.get(id)
+}
+
+export function isBuiltinSymbolId(id: string): boolean {
+  return ensureCoreCatalog().byId.has(id)
+}
+
+export function isLegacyCoreBuiltinSymbolId(id: string): boolean {
+  return ensureCoreCatalog().legacyIds.has(id)
+}
+
+/** 按名称与关键词大小写不敏感子串检索内置图元库 */
+export function searchBuiltinSymbols(query: string): CoreSymbolDef[] {
+  const all = listBuiltinSymbols()
+  const term = typeof query === 'string' ? query.trim().toLocaleLowerCase() : ''
+  if (!term) return [...all]
+  return all.filter(sym =>
+    [sym.name, ...sym.keywords].some(val => val.toLocaleLowerCase().includes(term))
+  )
 }
 
 /** 从当前工程已有页面提取内嵌自定义图元定义（供无头 CLI 与 AI addDevice 直接复用） */

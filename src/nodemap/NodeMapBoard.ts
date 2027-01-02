@@ -163,7 +163,7 @@ export type NodeMapBoardCallbacks = {
 }
 
 /**
- * 基于 dxCanvas (Scene + Camera + OrbitControler) 构建的高帧率双层电网节点地图画布控制器：
+ * 基于 dxCanvas (Scene + Camera + ViewportController) 构建的高帧率双层电网节点地图画布控制器：
  * 1. 底图 Canvas（Scene._canvas）：缓存世界坐标 Path2D 合批绘制 1,611 条线路 + 矢量厂站符号 + O(N) 防重叠标签，仅在相机/交互状态变更时重绘；
  * 2. 动效叠加 Canvas（motionCanvas）：独立承载六工况真实 tide 潮流粒子/方向箭头与选中脉冲光环，相机静止时底图零开销。
  */

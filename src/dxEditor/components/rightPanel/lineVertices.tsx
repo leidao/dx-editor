@@ -5,8 +5,8 @@ import type { Line } from '@dx/canvas'
 import { MAX_CURVE_KNOTS } from '@dx/canvas/schema'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
-import { getLineRole } from '@/dxEditor/wireConnections'
-import NumberInput from './components/numberInput'
+import { getLineRole } from '@/shared/wireConnections'
+import NumberInput from '@/shared/components/numberInput'
 import './lineVertices.scss'
 
 const PAGE_SIZE = 12

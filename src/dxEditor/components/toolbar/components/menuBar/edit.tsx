@@ -55,8 +55,8 @@ export function EditMenuPanel({ onDone }: { onDone: () => void }) {
     { name: '撤销', icon: 撤销, disabled: !editor.history.undoName, action: editor.history.undo },
     { name: '重做', icon: 重做, disabled: !editor.history.redoName, action: editor.history.redo },
     { type: 'divider' },
-    { name: '复制', icon: 复制, disabled: !hasSelection, action: () => { editor.keybord.hotkeys.copy() } },
-    { name: '剪切', icon: 剪切, disabled: !hasSelection, action: editor.keybord.hotkeys.cut },
+    { name: '复制', icon: 复制, disabled: !hasSelection, action: () => { editor.keyboard.hotkeys.copy() } },
+    { name: '剪切', icon: 剪切, disabled: !hasSelection, action: editor.keyboard.hotkeys.cut },
     {
       name: '粘贴',
       icon: 粘贴,
@@ -77,7 +77,7 @@ export function EditMenuPanel({ onDone }: { onDone: () => void }) {
       action: () => editor.dispatchEvent(EditorEvent.MAKE_SYMBOL, new EditorEvent('makeSymbol'))
     },
     { type: 'divider' },
-    { name: '删除', icon: 删除, disabled: !hasSelection, action: editor.keybord.hotkeys.deleteSelected },
+    { name: '删除', icon: 删除, disabled: !hasSelection, action: editor.keyboard.hotkeys.deleteSelected },
     { name: '选择', icon: 选择, action: () => editor.tool.setActiveTool('operationGraph') },
     { name: '拖拽', icon: 拖拽, action: () => editor.tool.setActiveTool('dragCanvas') },
     { type: 'divider' },

@@ -7,7 +7,7 @@ import {
   type CustomSymbolDef,
   type PortDir
 } from '@/dxEditor/customSymbol/schema'
-import type { WireConnection } from '@/dxEditor/wireConnections'
+import type { WireConnection } from '@/shared/wireConnections'
 import { normalizeDocument } from '@/monitor/document'
 import { ImportDiagnosticError } from '@/monitor/importDiagnostics'
 import {

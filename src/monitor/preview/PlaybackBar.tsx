@@ -17,7 +17,7 @@ import {
   type PlaybackEvaluatedState,
   type PlaybackScript
 } from '../playback'
-import { buildTopologyGraph } from '../topologyEnergize'
+import { buildTopologyGraph } from '#core/topology/topologyEnergize'
 import './playbackBar.scss'
 
 export type PlaybackSpeed = 0.5 | 1 | 2

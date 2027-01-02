@@ -34,8 +34,8 @@ import {
   isTopologyTargetEnergized,
   type TopologyGraph,
   type TopologySwitchMeta
-} from '../topologyEnergize'
-import { evaluateSwitchInterlock, type SwitchInterlockResult } from '../interlockEngine'
+} from '#core/topology/topologyEnergize'
+import { evaluateSwitchInterlock, type SwitchInterlockResult } from '#core/interlock/interlockEngine'
 import {
   advanceSwitchingTicket,
   createSwitchingTicketState,
@@ -44,7 +44,7 @@ import {
   resolveTicketSwitchMeta,
   type SwitchingTicket,
   type SwitchingTicketState
-} from '../switchingTicket'
+} from '#core/interlock/switchingTicket'
 import { visitObjects } from '../validation'
 import { MonitorRuntime, type OverrideSpec } from '../runtime'
 import {

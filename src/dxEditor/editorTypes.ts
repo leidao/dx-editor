@@ -16,7 +16,7 @@ import type DocumentSession from './documentSession'
 import type HistoryManager from './history/historyManager'
 import type { HistorySlotState } from './history/historyManager'
 import type { IncrementalDocValidator } from './commands/docValidation'
-import type KeybordManger from './keybord/keybordManger'
+import type KeyboardManager from './keyboard/KeyboardManager'
 import type LineVertexEditor from './lineVertexEditor'
 import type { Grid, Guideline, Ruler } from './objects'
 import type { SceneSync } from './sceneSync'
@@ -151,7 +151,7 @@ export interface EditorRuntimeHost {
   lastTap?: { x: number; y: number; at: number }
   draggedSymbol?: DraggedSymbolPayload
   tool: ToolManager
-  keybord: KeybordManger
+  keyboard: KeyboardManager
   project: Project
   history: HistoryManager
   documentSession: DocumentSession

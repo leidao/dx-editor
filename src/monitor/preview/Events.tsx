@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { AimOutlined, ApiOutlined, CheckCircleOutlined, CloudSyncOutlined, ExperimentOutlined, SafetyCertificateOutlined, SearchOutlined } from '@ant-design/icons'
 import { ConfigProvider, Input, Modal, Pagination } from 'antd'
-import type { InterlockRuleId } from '../interlockEngine'
+import type { InterlockRuleId } from '#core/interlock/interlockEngine'
 import type { SourceConfig } from '../model'
 import { ALARM_TEXT, alarmState, formatPair } from '../rules'
 import { RecordTime, type PanelProps } from './Telemetry'

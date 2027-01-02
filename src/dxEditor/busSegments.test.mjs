@@ -55,7 +55,7 @@ before(async () => {
     { getBusbarWorldPoint, remapBusbarSegments, syncWireConnections },
   ] = await Promise.all([
     server.ssrLoadModule('/src/dxCanvas/index.ts'),
-    server.ssrLoadModule('/src/dxEditor/wireConnections.ts'),
+    server.ssrLoadModule('/src/shared/wireConnections.ts'),
   ])
 })
 

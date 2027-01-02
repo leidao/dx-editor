@@ -20,7 +20,7 @@ import {
   evaluateCompiledFormula,
   parseFormula,
   type FormulaTemplate,
-} from '../formulaEngine'
+} from '#core/formula/formulaEngine'
 import {
   createPoint,
   newId,

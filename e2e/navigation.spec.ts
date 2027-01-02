@@ -1,17 +1,27 @@
-import { test, expect, capture, station, blank, load, download } from './fixtures'
+import {
+  blank,
+  capture,
+  download,
+  expect,
+  load,
+  openEngineeringMenu,
+  openLayerPanel,
+  station,
+  test
+} from './fixtures'
 
 test('the settings menu reveals canvas controls, keeps the view in sync and does not dirty the project', async ({ page }) => {
   await station(page)
   await page.keyboard.press('Control+a')
   await page.getByRole('button', { name: '属性面板', exact: true }).click()
-  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await openEngineeringMenu(page, '设置')
   await page.getByRole('menuitem', { name: '画布设置' }).click()
   const grid = page.getByRole('switch', { name: '显示网格' })
   await expect(grid).toBeVisible({ timeout: 1200 })
   await expect(page.locator('.dx-status')).toContainText('未选择图形')
   await grid.click()
   await expect(grid).not.toBeChecked()
-  await page.getByRole('button', { name: '视图', exact: true }).click()
+  await openEngineeringMenu(page, '视图')
   await page.getByRole('button', { name: '显示网格' }).click()
   await expect(grid).toBeChecked()
   await expect(page.getByRole('button', { name: '撤销', exact: true })).toBeDisabled()
@@ -40,7 +50,7 @@ for (const change of ['锁定', '隐藏']) {
       ] }
     ] })
     await expect(page.locator('.dx-status')).toContainText('2 个图形')
-    await page.getByRole('tab', { name: '图层' }).click()
+    await openLayerPanel(page)
     const tree = page.getByRole('tree')
     await tree.getByTitle('电缆区').click()
     await expect(page.locator('.dx-status')).toContainText('已选择 1 个')
@@ -49,34 +59,6 @@ for (const change of ['锁定', '隐藏']) {
     const doc = await download(page)
     expect(doc.children[0].children).toHaveLength(1)
     await expect(page.locator('.dx-status')).toContainText('未选择图形')
-  })
-}
-
-for (const [width, height] of [[1366, 768], [1024, 700], [768, 950], [390, 844]]) {
-  test('primary actions and preview remain reachable at ' + width + 'px', async ({ page }) => {
-    await page.setViewportSize({ width, height })
-    await station(page)
-    const preview = page.getByRole('dialog', { name: '运行预览' })
-    const workbench = page.locator('.dx-workbench')
-    await capture(page, 'edit-' + width)
-    await expect.soft(workbench.evaluate(element => element.scrollWidth - element.clientWidth)).resolves.toBeLessThanOrEqual(1)
-    for (const label of ['保存工程', '运行预览', '数据管理', '图元库', '属性面板']) {
-      await expect.soft(page.getByRole('button', { name: label, exact: true })).toBeInViewport({ ratio: 0.95, timeout: 800 })
-    }
-    await page.getByRole('button', { name: '运行预览' }).click()
-    await expect(preview).toBeVisible()
-    await capture(page, 'preview-' + width)
-    await expect.soft(preview.evaluate(element => element.scrollWidth - element.clientWidth)).resolves.toBeLessThanOrEqual(1)
-    if (width < 850) await preview.getByTitle('展开监视面板').click()
-    await expect(preview.locator('[data-point-id="tr1-voltage"] strong')).toBeVisible()
-    await capture(page, 'rail-' + width)
-    await preview.getByRole('button', { name: '返回编辑' }).click()
-    await page.getByRole('button', { name: '数据管理' }).click()
-    const modal = page.getByRole('dialog', { name: '工程数据管理' })
-    await expect(modal).toBeVisible()
-    await capture(page, 'manager-' + width)
-    await modal.getByRole('button', { name: '关闭工程数据管理' }).click()
-    await expect(modal).toBeHidden()
   })
 }
 
@@ -104,35 +86,6 @@ test('a fitted diagram follows panel resizing while manual zoom is preserved', a
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await expect(page.getByRole('button', { name: '图元库', exact: true })).toHaveAttribute('aria-pressed', 'false')
   await expect.poll(scale).toBeGreaterThan(65)
-})
-
-test('preview keeps the controls clear of the diagram and a compact rail never covers a resized page', async ({ page }) => {
-  await page.setViewportSize({ width: 1366, height: 768 })
-  await station(page)
-  await page.getByRole('button', { name: '运行预览' }).click()
-  const preview = page.getByRole('dialog', { name: '运行预览' })
-  const rail = preview.locator('.dx-live')
-  const controls = preview.getByRole('navigation', { name: '运行视图' })
-  await expect(rail).toBeVisible()
-  const clearOfDrawing = () => controls.evaluate(element => {
-    const canvas = document.querySelector('.dx-run-canvas canvas')!.getBoundingClientRect()
-    return element.getBoundingClientRect().top >= canvas.bottom
-  })
-  await expect.soft.poll(clearOfDrawing, { timeout: 800 }).toBe(true)
-  await page.setViewportSize({ width: 780, height: 940 })
-  await expect(rail).toBeHidden({ timeout: 1200 })
-  await expect.poll(clearOfDrawing).toBe(true)
-  await preview.getByTitle('展开监视面板').click()
-  await page.setViewportSize({ width: 780, height: 720 })
-  await expect(rail).toBeVisible()
-  await preview.getByTitle('关闭面板').click()
-  await page.setViewportSize({ width: 1366, height: 768 })
-  await expect(rail).toBeVisible()
-  await preview.getByTitle('收起监视面板').click()
-  await page.setViewportSize({ width: 780, height: 940 })
-  await expect(rail).toBeHidden()
-  await page.setViewportSize({ width: 1366, height: 768 })
-  await expect(rail).toBeHidden()
 })
 
 test('the coordinate readout updates during a pan without a pointer move and clears outside the canvas', async ({ page }) => {

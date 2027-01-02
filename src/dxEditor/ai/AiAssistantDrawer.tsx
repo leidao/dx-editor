@@ -49,7 +49,7 @@ import {
 } from '@/dxEditor/dsl/commitDrawing'
 import { DslLiveSvgPreview } from '@/dxEditor/dsl/DslGeneratorModal'
 import { EditorEvent } from '@/dxEditor/event'
-import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/dxEditor/theme'
+import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/shared/themeStore'
 import { MAX_PAGES } from '@/monitor/model'
 import {
   AI_PROVIDER_PRESETS,

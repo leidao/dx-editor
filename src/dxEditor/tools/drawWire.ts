@@ -24,7 +24,7 @@ import {
   type PortDir,
   type WirePort,
   type WirePortIndex
-} from '../wireConnections'
+} from '@/shared/wireConnections'
 import { hasRoom } from '../design'
 
 function appendUniquePoint(points: { x: number; y: number }[], next: { x: number; y: number }) {

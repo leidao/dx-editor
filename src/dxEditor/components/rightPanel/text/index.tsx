@@ -11,7 +11,7 @@ import { type Box, type Text, TextStyle, type TextStyleType } from '@dx/canvas'
 import { updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import EditorContext from '@/dxEditor/context'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'
-import NumberInput from '../components/numberInput'
+import NumberInput from '@/shared/components/numberInput'
 import { sharedValue } from '../sharedValue'
 import FontSize from './fontSize'
 

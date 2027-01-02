@@ -42,10 +42,10 @@ import {
   subscribeCustomSymbols,
   upsertCustomSymbol
 } from '@/dxEditor/customSymbol/store'
-import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
+import LazyChunkBoundary, { lazyRecoverable } from '@/shared/components/LazyChunkBoundary'
 const SymbolPackImportModal = lazyRecoverable(() => import('@/dxEditor/customSymbol/SymbolPackImportModal'))
 import { EditorEvent } from '@/dxEditor/event'
-import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/dxEditor/theme'
+import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/shared/themeStore'
 
 export type WidgetKind = 'readout' | 'lamp' | 'bar' | 'trend'
 

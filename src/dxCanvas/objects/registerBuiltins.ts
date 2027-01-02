@@ -4,7 +4,7 @@ import { Ellipse } from './Ellipse'
 import { Group } from './Group'
 import { Img } from './Img'
 import { Line } from './Line'
-import { Rect } from './rect'
+import { Rect } from './Rect'
 import { Text } from './Text'
 
 let registered = false

@@ -1,4 +1,4 @@
-import type { PartialRoutingConfig } from '@/dxEditor/parallelLanes'
+import type { PartialRoutingConfig } from '#core/topology/parallelLanes'
 import {
   escapeXml,
   exportDrawingPagesSvg,
@@ -18,7 +18,7 @@ import {
   adaptSvgForWhitePaperPrint,
   PRINT_DEEP_INK,
   PRINT_WHITE_PAPER
-} from './printInk'
+} from '#core/theme/printInk'
 
 export type SheetDimensionsMm = {
   widthMm: number

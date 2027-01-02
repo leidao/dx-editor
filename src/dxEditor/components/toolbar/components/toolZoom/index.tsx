@@ -44,19 +44,19 @@ export default function ToolZoom() {
     }
 
     editor.orbitControler.addEventListener(OrbitEvent.CHANGE, zoomChange)
-    const { keybord } = editor
-    keybord.register({ keyboard: 'ctrl+2', name: 'showSelectGraph', action: keybord.hotkeys.showSelectGraph })
-    keybord.register({ keyboard: 'ctrl+0', name: '100%', action: keybord.hotkeys['100%'] })
+    const { keyboard } = editor
+    keyboard.register({ keyboard: 'ctrl+2', name: 'showSelectGraph', action: keyboard.hotkeys.showSelectGraph })
+    keyboard.register({ keyboard: 'ctrl+0', name: '100%', action: keyboard.hotkeys['100%'] })
     return () => {
       clearSyncTimer()
       editor.orbitControler.removeEventListener(OrbitEvent.CHANGE, zoomChange)
-      keybord.unRegister('showSelectGraph')
-      keybord.unRegister('100%')
+      keyboard.unRegister('showSelectGraph')
+      keyboard.unRegister('100%')
     }
   }, [editor])
 
   if (!editor) return null
-  const { hotkeys } = editor.keybord
+  const { hotkeys } = editor.keyboard
   const label = (text: string, id = text) => (
     <span>
       {text}<span aria-hidden="true" className="dx-key-hint">{hint(id)}</span>

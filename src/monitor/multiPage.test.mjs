@@ -774,7 +774,7 @@ test('T1-4 EditorView 跨页隔离、相机记忆、独立历史栈、全页台�
 
   // 5) 跨页复制粘贴：在页 1 复制图形，切到页 2 后剪贴板 pasteData 完好保留，在页 2 粘贴生成全新 UUID
   editor.selector.select(restoredRectP1)
-  assert.equal(editor.keybord.hotkeys.copy(), true)
+  assert.equal(editor.keyboard.hotkeys.copy(), true)
   assert.equal(editor.pasteData.children.length, 1)
 
   editor.switchPage(page2.id)

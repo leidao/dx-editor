@@ -116,7 +116,7 @@ before(async () => {
     getPortWorldAngle,
     portDirToAngle,
     syncWireConnections
-  } = await vite.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
+  } = await vite.ssrLoadModule('/src/shared/wireConnections.ts'))
   ;({
     resolveCanvasThemeProfile,
     rewriteSvgForTheme,

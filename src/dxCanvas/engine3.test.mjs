@@ -220,7 +220,7 @@ test('Engine-3 静态架构门禁：dxCanvas 0 循环依赖、同层图元 0 互
   for (const k of adj.keys()) if (!state.get(k)) dfs(k)
   assert.equal(cycles.length, 0, `检测到循环依赖: ${JSON.stringify(cycles)}`)
 
-  const prims = new Set(['Box.ts', 'rect.ts', 'Ellipse.ts', 'Line.ts', 'Text.ts', 'Img.ts'].map(n => `src/dxCanvas/objects/${n}`))
+  const prims = new Set(['Box.ts', 'Rect.ts', 'Ellipse.ts', 'Line.ts', 'Text.ts', 'Img.ts'].map(n => `src/dxCanvas/objects/${n}`))
   for (const p of prims) for (const d of adj.get(p) ?? []) assert.equal(prims.has(d), false, `同层图元互引: ${p} -> ${d}`)
   for (const d of adj.get('src/dxCanvas/objects/Group.ts') ?? []) assert.equal(prims.has(d), false, `Group 导入子类: ${d}`)
 
@@ -360,7 +360,7 @@ test('ViewportController：双指世界锚点捏合、左手虎口占 isPrimary 
 })
 
 test('ViewportController：世界边界限位与撞边回拖零死区、非对称 fitBounds、flyTo 三次缓动与取消、Meta2d.js 19e15399 输入框聚焦防误滚缩放及 destroy 零泄漏', () => {
-  const { Camera, ViewportController, OrbitControler, Vector2 } = dx
+  const { Camera, ViewportController, Vector2 } = dx
   const dom = makeMockEl(800, 600)
   const baseWinListeners = globalThis.window.listenerCount()
   const baseDocListeners = globalThis.document.listenerCount()
@@ -374,7 +374,7 @@ test('ViewportController：世界边界限位与撞边回拖零死区、非对�
     getWorldByPage: (px, py) => new Vector2((px + camera.position.x) / camera.zoom, (py + camera.position.y) / camera.zoom)
   }
 
-  const vp = new OrbitControler(scene, {
+  const vp = new ViewportController(scene, {
     minZoom: 0.25,
     maxZoom: 4,
     windowPointerTracking: true,
@@ -382,6 +382,7 @@ test('ViewportController：世界边界限位与撞边回拖零死区、非对�
     clampWorldBounds: { minX: 0, minY: 0, maxX: 1000, maxY: 800 }
   })
   assert.equal(vp instanceof ViewportController, true, 'OrbitControler 薄兼容适配器必须继承 ViewportController')
+  assert.equal('OrbitControler' in dx, false, 'OrbitControler 历史兼容类已彻底移除')
   assert.ok(globalThis.window.listenerCount() > baseWinListeners)
   assert.ok(dom.listenerCount() > baseDomListeners)
 

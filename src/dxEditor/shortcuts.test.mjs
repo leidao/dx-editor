@@ -13,7 +13,7 @@ before(async () => {
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true }
   })
-  ;({ default: Manager, getkeyName: keyName } = await server.ssrLoadModule('/src/dxEditor/keybord/keybordManger.ts'))
+  ;({ default: Manager, getkeyName: keyName } = await server.ssrLoadModule('/src/dxEditor/keyboard/KeyboardManager.ts'))
 })
 after(() => server?.close())
 

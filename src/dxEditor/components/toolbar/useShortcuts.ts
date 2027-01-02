@@ -5,7 +5,7 @@ const emptyVersion = () => 0
 const noSubscription = () => () => {}
 
 export function useShortcutHint(editor: EditorView | null) {
-  const keyboard = editor?.keybord
+  const keyboard = editor?.keyboard
   const getSnap = keyboard?.getVersion ?? emptyVersion
   useSyncExternalStore(keyboard?.subscribe ?? noSubscription, getSnap, getSnap)
   return (name: string) => keyboard?.hint(name) ?? ''

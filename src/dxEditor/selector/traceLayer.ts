@@ -1,5 +1,5 @@
 import { Object2D, Vector2, type Group } from '@dx/canvas'
-import { getPortWorldPoint } from '../wireConnections'
+import { getPortWorldPoint } from '@/shared/wireConnections'
 import type { EditorView } from '..'
 import type { CircuitTrace } from '../connectionTrace'
 

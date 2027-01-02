@@ -5,7 +5,7 @@ import FileSaver from 'file-saver'
 import EditorContext from '@/dxEditor/context'
 import { useCommandMenu, useShortcutHint } from '../../useShortcuts'
 import { EditorEvent } from '@/dxEditor/event'
-import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
+import LazyChunkBoundary, { lazyRecoverable } from '@/shared/components/LazyChunkBoundary'
 const RecoveryDialog = lazyRecoverable(() => import('./RecoveryDialog'))
 import { emptyProject } from '@/monitor/model'
 import { extractImportDiagnostics, type ImportProblemDetail } from '@/monitor/openFile'

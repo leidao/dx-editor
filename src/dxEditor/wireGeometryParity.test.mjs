@@ -61,7 +61,7 @@ before(async () => {
     getBusbarWorldPoint,
     getPortWorldDirection,
     syncWireConnections
-  } = await server.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
+  } = await server.ssrLoadModule('/src/shared/wireConnections.ts'))
   ;({ createDocStore } = await server.ssrLoadModule('/src/core/doc/store.ts'))
   ;({ buildDocIndex } = await server.ssrLoadModule('/src/core/doc/indexBuilder.ts'))
   ;({

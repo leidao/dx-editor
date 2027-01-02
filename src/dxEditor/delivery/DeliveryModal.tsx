@@ -23,7 +23,7 @@ import {
   extractDrawingBom,
   type BomGroupMode
 } from './bomExport'
-import { buildSafeDeliveryFilename } from './csvSafe'
+import { buildSafeDeliveryFilename } from '#core/delivery/csvSafe'
 import {
   DEFAULT_STAGE_VERSION,
   formatLocalTodayDate,

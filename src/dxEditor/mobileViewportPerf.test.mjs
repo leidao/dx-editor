@@ -135,7 +135,7 @@ before(async () => {
     optimizeDeps: { noDiscovery: true }
   })
 
-  themeMod = await vite.ssrLoadModule('/src/dxEditor/theme.ts')
+  themeMod = await vite.ssrLoadModule('/src/shared/themeStore.ts')
   adapter = await vite.ssrLoadModule('/src/dxEditor/canvasThemeAdapter.ts')
   dxCanvas = await vite.ssrLoadModule('/src/dxCanvas/index.ts')
   ;({ EditorView } = await vite.ssrLoadModule('/src/dxEditor/index.ts'))
@@ -398,7 +398,7 @@ test('NodeMapBoard computeNodeMapDpr: 8.3M pixel area budget unlocks native 3.0x
 })
 
 test('Grid & Ruler: single-path batching, 20px clip boundary, 0 per-frame getComputedStyle/measureText and minimal stub fallback', () => {
-  const { Camera, OrbitControler, OrbitEvent, EventDispatcher, Vector2, Rect } = dxCanvas
+  const { Camera, ViewportController, OrbitEvent, EventDispatcher, Vector2, Rect } = dxCanvas
 
   // 1. Grid 单次 beginPath + N 次 rect + 1 次 fill（以及无 rect stub 安全回退 fillRect）
   const grid = new Grid()
@@ -478,7 +478,7 @@ test('Grid & Ruler: single-path batching, 20px clip boundary, 0 per-frame getCom
   const tree = { children: [selectedRect] }
   selectedRect.parent = tree
 
-  const orbitControler = new OrbitControler(sky, { minZoom: 0.04, maxZoom: 50 })
+  const orbitControler = new ViewportController(sky, { minZoom: 0.04, maxZoom: 50 })
   const mockEditor = Object.assign(new EventDispatcher(), {
     sky,
     tree,

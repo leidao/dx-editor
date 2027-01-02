@@ -106,12 +106,12 @@ function buildCrossingGrid(Group, Img, Line, rows, cols) {
 
 try {
   const { Group, Img, Line } = await server.ssrLoadModule('/src/dxCanvas/index.ts')
-  const { syncWireConnections } = await server.ssrLoadModule('/src/dxEditor/wireConnections.ts')
+  const { syncWireConnections } = await server.ssrLoadModule('/src/shared/wireConnections.ts')
   const {
     buildElectricalNets,
     syncWireJumpArcs,
     analyzeDrawingTopology
-  } = await server.ssrLoadModule('/src/dxEditor/wireTopology.ts')
+  } = await server.ssrLoadModule('/src/shared/wireRouting.ts')
   const { chengjiangStation } = await server.ssrLoadModule('/src/monitor/chengjiang/drawing.ts')
   const { Creator } = await server.ssrLoadModule('/src/dxCanvas/utils/index.ts')
 

@@ -5,7 +5,7 @@ import { updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import EditorContext from '@/dxEditor/context'
 import { aspectScale } from '@/dxEditor/selector/resize'
 import { MAX_DRAWING_NUMBER } from '@/monitor/model'
-import NumberInput from '../components/numberInput'
+import NumberInput from '@/shared/components/numberInput'
 import { sharedValue } from '../sharedValue'
 
 type Graphic = Img | Rect | Ellipse

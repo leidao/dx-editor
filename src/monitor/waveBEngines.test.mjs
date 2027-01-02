@@ -122,7 +122,7 @@ before(async () => {
     buildFormulaExecutionPlan,
     evaluateCompiledFormula,
     parseFormula
-  } = await server.ssrLoadModule('/src/monitor/formulaEngine.ts'))
+  } = await server.ssrLoadModule('/src/core/formula/formulaEngine.ts'))
   ;({ createPoint, emptyProject } = await server.ssrLoadModule('/src/monitor/model.ts'))
   ;({ copyProject, normalizeDocument } = await server.ssrLoadModule('/src/monitor/document.ts'))
   ;({ assertProject, validateProject } = await server.ssrLoadModule('/src/monitor/validation.ts'))
@@ -135,8 +135,8 @@ before(async () => {
     buildTopologyGraph,
     evaluateEnergization,
     isTopologyTargetEnergized
-  } = await server.ssrLoadModule('/src/monitor/topologyEnergize.ts'))
-  ;({ evaluateSwitchInterlock } = await server.ssrLoadModule('/src/monitor/interlockEngine.ts'))
+  } = await server.ssrLoadModule('/src/core/topology/topologyEnergize.ts'))
+  ;({ evaluateSwitchInterlock } = await server.ssrLoadModule('/src/core/interlock/interlockEngine.ts'))
   ;({
     BUILTIN_SWITCHING_TICKETS,
     TICKET_10KV_OUTAGE_GROUNDING,
@@ -148,11 +148,11 @@ before(async () => {
     getApplicableSwitchingTickets,
     getSwitchingTicketById,
     resetSwitchingTicketState
-  } = await server.ssrLoadModule('/src/monitor/switchingTicket.ts'))
+  } = await server.ssrLoadModule('/src/core/interlock/switchingTicket.ts'))
   ;({ chengjiangStation } = await server.ssrLoadModule('/src/monitor/chengjiang/drawing.ts'))
   plant = await server.ssrLoadModule('/src/monitor/chengjiang/plant.ts')
   ;({ inspectDrawing } = await server.ssrLoadModule('/src/monitor/inspection.ts'))
-  ;({ analyzeDrawingTopology } = await server.ssrLoadModule('/src/dxEditor/topologyCore.ts'))
+  ;({ analyzeDrawingTopology } = await server.ssrLoadModule('/src/core/topology/topologyCore.ts'))
   ;({
     ALL_DSL_PRESETS,
     DSL_PRESETS,
@@ -165,7 +165,7 @@ before(async () => {
     serializeDrawingToDsl
   } = await server.ssrLoadModule('/src/dxEditor/dsl/index.ts'))
   ;({ Group, Img, Line, Text } = await server.ssrLoadModule('/src/dxCanvas/index.ts'))
-  ;({ syncWireConnections } = await server.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
+  ;({ syncWireConnections } = await server.ssrLoadModule('/src/shared/wireConnections.ts'))
 })
 
 after(async () => {

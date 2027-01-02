@@ -1,5 +1,5 @@
 import { EDGE_CATEGORY_LABELS, NODE_CATEGORY_LABELS, RAW_BIZ_TYPE_LABELS } from './parser'
-import { buildPinyinTokens, normalizeGridText } from './pinyin'
+import { buildPinyinTokens, normalizeGridText } from '#core/text/pinyin'
 import type { EdgeCategory, GridDataset, GridEdgeRecord, GridNodeRecord, NodeCategory, TideRegimeKey } from './types'
 
 export type SearchResultEntry = {

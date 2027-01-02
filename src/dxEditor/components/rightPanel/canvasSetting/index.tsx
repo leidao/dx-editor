@@ -11,8 +11,8 @@ import {
 import globalConfig from '@/dxEditor/config'
 import { EditorEvent } from '@/dxEditor/event'
 import { resolveRulerPalette } from '@/dxEditor/objects'
-import { ROUTING_LIMITS } from '@/dxEditor/parallelLanes'
-import { subscribeWorkbenchTheme } from '@/dxEditor/theme'
+import { ROUTING_LIMITS } from '#core/topology/parallelLanes'
+import { subscribeWorkbenchTheme } from '@/shared/themeStore'
 
 export default function CanvasSettings({ editor }: { editor: EditorView }) {
   const [, update] = useReducer(value => value + 1, 0)

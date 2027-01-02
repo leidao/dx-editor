@@ -136,7 +136,7 @@ test('Engine-2 静态门禁：dxCanvas 0 循环依赖、同层图元 0 互引、
   }
   for (const k of adj.keys()) if (!state.get(k)) dfs(k)
   assert.equal(cycles.length, 0, `存在循环依赖: ${JSON.stringify(cycles)}`)
-  const prims = new Set(['Box.ts', 'rect.ts', 'Ellipse.ts', 'Line.ts', 'Text.ts', 'Img.ts'].map(n => `src/dxCanvas/objects/${n}`))
+  const prims = new Set(['Box.ts', 'Rect.ts', 'Ellipse.ts', 'Line.ts', 'Text.ts', 'Img.ts'].map(n => `src/dxCanvas/objects/${n}`))
   for (const p of prims) for (const d of adj.get(p) ?? []) assert.equal(prims.has(d), false, `同层图元互引: ${p} -> ${d}`)
   for (const d of adj.get('src/dxCanvas/objects/Group.ts') ?? []) assert.equal(prims.has(d), false, `Group 导入子类: ${d}`)
 

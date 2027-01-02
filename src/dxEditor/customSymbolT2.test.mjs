@@ -64,7 +64,7 @@ before(async () => {
   Group = canvasMod.Group
   Img = canvasMod.Img
 
-  const wireMod = await vite.ssrLoadModule('/src/dxEditor/wireConnections.ts')
+  const wireMod = await vite.ssrLoadModule('/src/shared/wireConnections.ts')
   getPortWorldDirection = wireMod.getPortWorldDirection
   formatTerminalLabel = wireMod.formatWireTerminalLabel
 

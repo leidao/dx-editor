@@ -273,7 +273,7 @@ before(async () => {
   ;({
     getPortWorldDirection,
     getPortWorldPoint
-  } = await vite.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
+  } = await vite.ssrLoadModule('/src/shared/wireConnections.ts'))
   ;({ extractSvgSymbolData } = await vite.ssrLoadModule('/src/dxEditor/symbol.ts'))
   ;({ default: legacyMods } = await vite.ssrLoadModule(
     '/src/dxEditor/components/leftPanel/metafile/imgs/mods/index.ts'

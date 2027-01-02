@@ -6,7 +6,7 @@ import { getClosestTimesVal, getStepByZoom } from '../utils'
 import { EditorView } from '..'
 import { Bounds, Object2D, OrbitEvent } from '@dx/canvas'
 import { EditorEvent } from '../event'
-import { subscribeWorkbenchTheme } from '../theme'
+import { subscribeWorkbenchTheme } from '@/shared/themeStore'
 import { collectVisibleBoundsNodes, getEditingTextUuid } from '../visibility'
 
 const DEFAULT_RULER_BG = '#F1F5FA'

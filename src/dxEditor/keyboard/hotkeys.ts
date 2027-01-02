@@ -16,7 +16,7 @@ import { Bounds, Group, type Object2D } from '@dx/canvas'
 import type { EditorView } from "../editorTypes";
 import { EditorEvent } from "../event";
 import { collectVisibleBoundsNodes, getEditingTextUuid, isVisibleInTree, visibleBounds } from '../visibility';
-import { remapCopiedLabelAnchors, remapWireConnections } from '../wireConnections';
+import { remapCopiedLabelAnchors, remapWireConnections } from '@/shared/wireConnections';
 
 export default class Hotkeys {
   constructor(public editor: EditorView) { }

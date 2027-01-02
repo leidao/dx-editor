@@ -14,7 +14,7 @@ import {
   isPortConnection,
   type WireConnection,
   type WireConnections
-} from './wireConnections'
+} from '@/shared/wireConnections'
 
 export type Splice = { point: Vector2, wire: Line, segment: number, ratio: number }
 export type CrossingPlacement = { point: Vector2, splices: Splice[], existingJunction?: Img }

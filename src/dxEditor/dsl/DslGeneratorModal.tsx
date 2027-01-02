@@ -10,7 +10,7 @@ import type { IObject } from '@dx/canvas'
 import type { EditorView } from '@/dxEditor'
 import { BUILTIN_SYMBOL_IDS_SET } from '@/dxEditor/customSymbol/schema'
 import { listCustomSymbols, subscribeCustomSymbols } from '@/dxEditor/customSymbol/store'
-import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/dxEditor/theme'
+import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/shared/themeStore'
 import { MAX_PAGES } from '@/monitor/model'
 import {
   collectMergedCustomSymbols,

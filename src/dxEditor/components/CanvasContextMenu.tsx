@@ -135,7 +135,7 @@ export default function CanvasContextMenu({ editor }: { editor?: EditorView }) {
             type="button"
             role="menuitem"
             className="dx-ctx-item"
-            onClick={() => runAndClose(() => editor.keybord.hotkeys.copy())}
+            onClick={() => runAndClose(() => editor.keyboard.hotkeys.copy())}
           >
             <span>复制</span>
             <kbd aria-hidden="true">{hint('复制')}</kbd>
@@ -144,7 +144,7 @@ export default function CanvasContextMenu({ editor }: { editor?: EditorView }) {
             type="button"
             role="menuitem"
             className="dx-ctx-item"
-            onClick={() => runAndClose(() => editor.keybord.hotkeys.cut())}
+            onClick={() => runAndClose(() => editor.keyboard.hotkeys.cut())}
           >
             <span>剪切</span>
             <kbd aria-hidden="true">{hint('剪切')}</kbd>
@@ -208,7 +208,7 @@ export default function CanvasContextMenu({ editor }: { editor?: EditorView }) {
             type="button"
             role="menuitem"
             className="dx-ctx-item is-danger"
-            onClick={() => runAndClose(() => editor.keybord.hotkeys.deleteSelected())}
+            onClick={() => runAndClose(() => editor.keyboard.hotkeys.deleteSelected())}
           >
             <span>删除</span>
             <kbd aria-hidden="true">{hint('删除')}</kbd>
@@ -236,7 +236,7 @@ export default function CanvasContextMenu({ editor }: { editor?: EditorView }) {
             type="button"
             role="menuitem"
             className="dx-ctx-item"
-            onClick={() => runAndClose(() => editor.keybord.hotkeys.selectAll())}
+            onClick={() => runAndClose(() => editor.keyboard.hotkeys.selectAll())}
           >
             <span>全选</span>
             <kbd aria-hidden="true">{hint('全选')}</kbd>
@@ -245,7 +245,7 @@ export default function CanvasContextMenu({ editor }: { editor?: EditorView }) {
             type="button"
             role="menuitem"
             className="dx-ctx-item"
-            onClick={() => runAndClose(() => editor.keybord.hotkeys.showAll())}
+            onClick={() => runAndClose(() => editor.keyboard.hotkeys.showAll())}
           >
             <span>适合窗口</span>
             <kbd aria-hidden="true">{hint('适合窗口')}</kbd>

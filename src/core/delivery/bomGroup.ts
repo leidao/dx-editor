@@ -1,4 +1,55 @@
-import type { BomLedgerStatus, BomRow } from '#core/delivery/bom'
+import { encodeCsvWithBom } from '#core/delivery/csvSafe'
+
+export type BomGroupMode = 'grouped' | 'detailed'
+export type BomLedgerStatus = '已关联台账' | '未关联台账'
+
+export type BomRow = {
+  index: number
+  pages: string
+  code: string
+  symbolType: string
+  name: string
+  voltage: string
+  quantity: number
+  pointCount: number
+  ledgerStatus: BomLedgerStatus
+}
+
+export type BomExtractResult = {
+  rows: BomRow[]
+  totalQuantity: number
+  skippedCount: number
+  hasEquipment: boolean
+}
+
+export const BOM_CSV_HEADERS = [
+  '序号',
+  '所在页面',
+  '设备编码',
+  '图元类型',
+  '名称/标注',
+  '电压等级',
+  '数量',
+  '关联测点数',
+  '台账状态'
+] as const
+
+export function encodeBomCsv(result: BomExtractResult): string {
+  return encodeCsvWithBom(
+    BOM_CSV_HEADERS,
+    result.rows.map(r => [
+      r.index,
+      r.pages,
+      r.code,
+      r.symbolType,
+      r.name,
+      r.voltage,
+      r.quantity,
+      r.pointCount,
+      r.ledgerStatus
+    ])
+  )
+}
 
 export type DetailedUnit = {
   pageNames: string[]

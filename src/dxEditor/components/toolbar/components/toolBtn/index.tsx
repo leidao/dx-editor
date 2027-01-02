@@ -110,14 +110,14 @@ const ToolBtn = () => {
           icon: 复制,
           keyboard: 'ctrl+c',
           disabled: true,
-          action: () => { editor.keybord.hotkeys.copy() }
+          action: () => { editor.keyboard.hotkeys.copy() }
         },
         {
           name: '剪切',
           icon: 剪切,
           keyboard: 'ctrl+x',
           disabled: true,
-          action: editor.keybord.hotkeys.cut
+          action: editor.keyboard.hotkeys.cut
         },
         {
           name: '粘贴',
@@ -135,7 +135,7 @@ const ToolBtn = () => {
           icon: 删除,
           disabled: true,
           keyboard: ['delete', 'backspace'],
-          action: editor.keybord.hotkeys.deleteSelected
+          action: editor.keyboard.hotkeys.deleteSelected
         }
       ],
       [
@@ -149,19 +149,19 @@ const ToolBtn = () => {
           name: '放大',
           icon: 放大,
           keyboard: 'ctrl+=',
-          action: editor.keybord.hotkeys.zoomIn
+          action: editor.keyboard.hotkeys.zoomIn
         },
         {
           name: '缩小',
           icon: 缩小,
           keyboard: 'ctrl+-',
-          action: editor.keybord.hotkeys.zoomOut
+          action: editor.keyboard.hotkeys.zoomOut
         },
         {
           name: '适合窗口',
           icon: 适合窗口,
           keyboard: 'ctrl+1',
-          action: editor.keybord.hotkeys.showAll
+          action: editor.keyboard.hotkeys.showAll
         }
       ],
       [
@@ -170,84 +170,84 @@ const ToolBtn = () => {
           icon: 逆时针旋转90度,
           keyboard: 'ctrl+arrowleft',
           disabled: true,
-          action: () => editor.keybord.hotkeys.rotate(degToRad(-90))
+          action: () => editor.keyboard.hotkeys.rotate(degToRad(-90))
         },
         {
           name: '顺时针旋转90度',
           icon: 顺时针旋转90度,
           keyboard: 'ctrl+arrowright',
           disabled: true,
-          action: () => editor.keybord.hotkeys.rotate(degToRad(90))
+          action: () => editor.keyboard.hotkeys.rotate(degToRad(90))
         },
         {
           name: '水平翻转',
           icon: 水平翻转,
           keyboard: 'x',
           disabled: true,
-          action: () => editor.keybord.hotkeys.flip('x')
+          action: () => editor.keyboard.hotkeys.flip('x')
         },
         {
           name: '垂直翻转',
           icon: 垂直翻转,
           keyboard: 'y',
           disabled: true,
-          action: () => editor.keybord.hotkeys.flip('y')
+          action: () => editor.keyboard.hotkeys.flip('y')
         },
         {
           name: '左对齐',
           icon: 左对齐,
           keyboard: 'ctrl+shift+l',
           disabled: true,
-          action: editor.keybord.hotkeys.alignLeft
+          action: editor.keyboard.hotkeys.alignLeft
         },
         {
           name: '右对齐',
           icon: 右对齐,
           keyboard: 'ctrl+shift+r',
           disabled: true,
-          action: editor.keybord.hotkeys.alignRight
+          action: editor.keyboard.hotkeys.alignRight
         },
         {
           name: '顶对齐',
           icon: 顶对齐,
           keyboard: 'ctrl+shift+t',
           disabled: true,
-          action: editor.keybord.hotkeys.alignTop
+          action: editor.keyboard.hotkeys.alignTop
         },
         {
           name: '底对齐',
           icon: 底对齐,
           keyboard: 'ctrl+shift+b',
           disabled: true,
-          action: editor.keybord.hotkeys.alignBottom
+          action: editor.keyboard.hotkeys.alignBottom
         },
         {
           name: '水平居中对齐',
           icon: 水平居中对齐,
           keyboard: 'ctrl+shift+h',
           disabled: true,
-          action: editor.keybord.hotkeys.horizontalCenter
+          action: editor.keyboard.hotkeys.horizontalCenter
         },
         {
           name: '垂直居中对齐',
           icon: 垂直居中对齐,
           keyboard: 'ctrl+shift+e',
           disabled: true,
-          action: editor.keybord.hotkeys.verticalCenter
+          action: editor.keyboard.hotkeys.verticalCenter
         },
         {
           name: '水平等距分布',
           icon: 水平等距分布,
           keyboard: 'ctrl+alt+h',
           disabled: true,
-          action: editor.keybord.hotkeys.horizontalEquidistance
+          action: editor.keyboard.hotkeys.horizontalEquidistance
         },
         {
           name: '垂直等距分布',
           icon: 垂直等距分布,
           keyboard: 'ctrl+alt+e',
           disabled: true,
-          action: editor.keybord.hotkeys.verticalEquidistance
+          action: editor.keyboard.hotkeys.verticalEquidistance
         },
         {
           name: '移到顶层',
@@ -327,7 +327,7 @@ const ToolBtn = () => {
     tools.flat().forEach(tool => {
       if (tool.instance) editor.tool.register(tool.instance)
       if (tool.keyboard) {
-        editor.keybord.register({
+        editor.keyboard.register({
           keyboard: tool.keyboard,
           name: tool.name,
           action: tool.action
@@ -335,7 +335,7 @@ const ToolBtn = () => {
       }
     })
     editor.tool.register(new ToolPlaceBay(editor))
-    editor.keybord.register({
+    editor.keyboard.register({
       name: '制作自定义图元',
       keyboard: 'ctrl+alt+k',
       action: () => {
@@ -389,10 +389,10 @@ const ToolBtn = () => {
     return () => {
       editor.tool.setSelectedName = undefined
       editor.tool.unRegister('placeBay')
-      editor.keybord.unRegister('制作自定义图元')
+      editor.keyboard.unRegister('制作自定义图元')
       tools.flat().forEach(tool => {
         if (tool.instance) editor.tool.unRegister(tool.instance.type)
-        if (tool.keyboard) editor.keybord.unRegister(tool.name)
+        if (tool.keyboard) editor.keyboard.unRegister(tool.name)
       })
       editor.removeEventListener(EditorEvent.HISTORY_CHANGE, historyChange)
       editor.removeEventListener(EditorEvent.VIEW_CHANGE, historyChange)

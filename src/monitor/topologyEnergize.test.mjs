@@ -139,7 +139,7 @@ before(async () => {
     buildTopologyGraph,
     evaluateEnergization,
     inferTopologyRole
-  } = await server.ssrLoadModule('/src/monitor/topologyEnergize.ts'))
+  } = await server.ssrLoadModule('/src/core/topology/topologyEnergize.ts'))
   ;({ normalizeDocument } = await server.ssrLoadModule('/src/monitor/document.ts'))
   ;({ isImportDiagnosticError } = await server.ssrLoadModule('/src/monitor/importDiagnostics.ts'))
   ;({ emptyProject } = await server.ssrLoadModule('/src/monitor/model.ts'))

@@ -46,12 +46,12 @@ before(async () => {
   ;({
     syncWireJumpArcs,
     analyzeDrawingTopology
-  } = await server.ssrLoadModule('/src/dxEditor/wireTopology.ts'))
-  ;({ syncWireConnections } = await server.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
+  } = await server.ssrLoadModule('/src/shared/wireRouting.ts'))
+  ;({ syncWireConnections } = await server.ssrLoadModule('/src/shared/wireConnections.ts'))
   ;({ traceCircuit } = await server.ssrLoadModule('/src/dxEditor/connectionTrace.ts'))
   ;({ insertJunction, branchTarget } = await server.ssrLoadModule('/src/dxEditor/junction.ts'))
   ;({ default: ToolDrawWire } = await server.ssrLoadModule('/src/dxEditor/tools/drawWire.ts'))
-  ;({ default: Hotkeys } = await server.ssrLoadModule('/src/dxEditor/keybord/hotkeys.ts'))
+  ;({ default: Hotkeys } = await server.ssrLoadModule('/src/dxEditor/keyboard/hotkeys.ts'))
   ;({ EditorView } = await server.ssrLoadModule('/src/dxEditor/index.ts'))
   ;({ inspectDrawing } = await server.ssrLoadModule('/src/monitor/inspection.ts'))
   ;({ normalizeDocument } = await server.ssrLoadModule('/src/monitor/document.ts'))

@@ -5,7 +5,7 @@ import { getEffectiveLineRole } from '#core/topology/lineRole'
 import { Group, Line, type IObject, type Object2D } from '@dx/canvas'
 import type { EditorView } from '@/dxEditor'
 import type { Project, TopologyRoleConfig, TopologyRoleKind } from './model'
-import { buildTopologyGraph, inferTopologyRole } from './topologyEnergize'
+import { buildTopologyGraph, inferTopologyRole } from '#core/topology/topologyEnergize'
 
 const AUTO_ROLE_VALUE = '__auto__'
 

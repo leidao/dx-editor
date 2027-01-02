@@ -13,7 +13,7 @@ import { IPointerEvent, Vector2, type Object2D } from '@dx/canvas'
 import { canonicalizeDraftObjects, insertRecordsCommand } from '../commands/editorCommands'
 import { getCommandHost } from '../commands/runtime'
 import { EditorEvent, KeyEvent, PointerEvent } from '../event'
-import { remapCopiedLabelAnchors, remapWireConnections } from '../wireConnections'
+import { remapCopiedLabelAnchors, remapWireConnections } from '@/shared/wireConnections'
 import { assertAppend } from '@/monitor/document'
 /** 放置剪贴板图形 */
 export default class ToolPasteGraph extends ToolBase {

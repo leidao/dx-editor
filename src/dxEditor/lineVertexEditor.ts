@@ -17,7 +17,7 @@ import {
   WireConnection,
   WireConnections,
   WirePort
-} from './wireConnections'
+} from '@/shared/wireConnections'
 
 type Vertex = { line: Line; index: number; stop: StopId; initialUserData: Line['userData'] }
 

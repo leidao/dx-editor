@@ -10,7 +10,7 @@ import {
 } from '@ant-design/icons'
 import { OrbitEvent, Rect, Text, Group, type Object2D } from '@dx/canvas'
 import CanvasContextMenu from '@/dxEditor/components/CanvasContextMenu'
-import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
+import LazyChunkBoundary, { lazyRecoverable } from '@/shared/components/LazyChunkBoundary'
 import PageTabsBar from '@/dxEditor/components/pageTabs/PageTabsBar'
 import type { TableRequest } from '@/dxEditor/components/TableDialog'
 import type { CustomSymbolDef } from '@/dxEditor/customSymbol/schema'
@@ -19,9 +19,9 @@ import type { SymbolMakerRequest } from '@/dxEditor/customSymbol/SymbolMakerModa
 import { EditorView } from '@/dxEditor'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
-import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
+import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/shared/themeStore'
 import { getCanvasFollowTheme, resolveCanvasBackground, subscribeCanvasFollowTheme } from '@/dxEditor/canvasThemeAdapter'
-import type { RoutingConfig } from '@/dxEditor/parallelLanes'
+import type { RoutingConfig } from '#core/topology/parallelLanes'
 import { canResize } from '@/dxEditor/selector/resize'
 import { blockedLayer, type LayerFocus, type Locate } from '@/dxEditor/layerAccess'
 import LeftPanel, { type LeftTabKey, type WidgetKind } from '@/dxEditor/components/leftPanel'
@@ -671,7 +671,7 @@ export default function App() {
   // 首帧挂载完成悬浮抽屉与底部工具岛后，若处于自适应窗口模式则按真实悬浮边距校准一次居中
   useLayoutEffect(() => {
     if (editor && editor.fitToWindow && editor.tree.children.length) {
-      editor.keybord.hotkeys.showAll()
+      editor.keyboard.hotkeys.showAll()
     }
   }, [editor])
 
@@ -690,7 +690,7 @@ export default function App() {
       panelsRef.current.aiOpen !== aiOpen
     panelsRef.current = { left, right, aiOpen }
     if (changed && editor?.fitToWindow && editor.tree.children.length) {
-      editor.keybord.hotkeys.showAll()
+      editor.keyboard.hotkeys.showAll()
     }
   }, [editor, left, right, aiOpen])
 
@@ -739,7 +739,7 @@ export default function App() {
 
   useEffect(() => {
     if (!editor) return
-    editor.keybord.register({
+    editor.keyboard.register({
       name: '智能出图',
       keyboard: 'ctrl+j',
       action: () => {
@@ -747,7 +747,7 @@ export default function App() {
       }
     })
     return () => {
-      editor.keybord.unRegister('智能出图')
+      editor.keyboard.unRegister('智能出图')
     }
   }, [editor])
   useEffect(() => {

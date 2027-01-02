@@ -1,5 +1,5 @@
 import type { IObject } from '@dx/canvas'
-import type { BusbarConnection } from '@/dxEditor/wireConnections'
+import type { BusbarConnection } from '@/shared/wireConnections'
 import { createDiagramTools, ink, left, muted, open, right, type Position, type Terminal } from '../diagram'
 import { createBinding } from '../model'
 import type { BayKind, planBay } from './model'

@@ -47,9 +47,9 @@ before(async () => {
     separateParallelWireLanes,
     resolveRoutingConfig,
     DEFAULT_ROUTING_CONFIG
-  } = await server.ssrLoadModule('/src/dxEditor/parallelLanes.ts'))
-  ;({ syncWireJumpArcs } = await server.ssrLoadModule('/src/dxEditor/wireTopology.ts'))
-  ;({ syncWireConnections } = await server.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
+  } = await server.ssrLoadModule('/src/core/topology/parallelLanes.ts'))
+  ;({ syncWireJumpArcs } = await server.ssrLoadModule('/src/shared/wireRouting.ts'))
+  ;({ syncWireConnections } = await server.ssrLoadModule('/src/shared/wireConnections.ts'))
   ;({ LocateHighlightLayer } = await server.ssrLoadModule('/src/dxEditor/selector/locateHighlightLayer.ts'))
   ;({ EditorView } = await server.ssrLoadModule('/src/dxEditor/index.ts'))
   ;({ default: ToolDrawWire } = await server.ssrLoadModule('/src/dxEditor/tools/drawWire.ts'))

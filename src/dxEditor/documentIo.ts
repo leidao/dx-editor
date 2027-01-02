@@ -255,8 +255,8 @@ export function applyEditorDocument(
   host.renderTree(false)
   host.documentSession?.markSaved()
   host.history?.reset?.()
-  if (host.keybord) {
-    if (prepared.length) host.keybord.hotkeys.showAll()
+  if (host.keyboard) {
+    if (prepared.length) host.keyboard.hotkeys.showAll()
     else {
       host.fitToWindow = false
       host.camera.zoom = 1

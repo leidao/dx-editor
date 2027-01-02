@@ -155,7 +155,7 @@ before(async () => {
     server.ssrLoadModule('/src/dxEditor/tools/drawBusbar.ts'),
     server.ssrLoadModule('/src/dxEditor/lineVertexEditor.ts'),
     server.ssrLoadModule('/src/dxEditor/event/editorEvent.ts'),
-    server.ssrLoadModule('/src/dxEditor/wireConnections.ts'),
+    server.ssrLoadModule('/src/shared/wireConnections.ts'),
   ])
 })
 

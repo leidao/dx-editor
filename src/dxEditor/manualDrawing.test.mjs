@@ -15,7 +15,7 @@ before(async () => {
   ;({ Line } = await vite.ssrLoadModule('/src/dxCanvas/index.ts'))
   ;({ normalizeDocument } = await vite.ssrLoadModule('/src/monitor/document.ts'))
   ;({ inspectDrawing } = await vite.ssrLoadModule('/src/monitor/inspection.ts'))
-  ;({ getLineRole } = await vite.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
+  ;({ getLineRole } = await vite.ssrLoadModule('/src/shared/wireConnections.ts'))
   ;({ kindOf } = await vite.ssrLoadModule('/src/monitor/references.ts'))
   ;({ lineInk } = await vite.ssrLoadModule('/src/monitor/lineInk.ts'))
 })

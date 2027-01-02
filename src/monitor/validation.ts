@@ -4,7 +4,7 @@ import {
   MAX_FORMULA_LENGTH,
   parseFormula,
   type CompiledFormula
-} from './formulaEngine'
+} from '#core/formula/formulaEngine'
 import { DiagnosticCollector, joinPath } from './importDiagnostics'
 import { CONDITIONS, EFFECTS, type Binding, type Point, type Project, type SourceConfig } from './model'
 

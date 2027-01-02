@@ -8,29 +8,14 @@ import type {
 import { inferRoleInternal } from '#core/topology/inferRole'
 import { getEffectiveLineRole } from '#core/topology/lineRole'
 import { classifyEquipmentCategory, classifySwitchKind } from '#core/topology/roleKeywords'
-import { assembleTopologyCsrGraph, type RawDirectedEdge } from '#core/topology/topologyCsr'
-
-type CollectedBus = {
-  obj: IObject
-  uuid: string
-  busVertex: number
-  segmentCount: number
-  explicitRole: InferredTopologyRole | null
-}
-
-type CollectedWire = {
-  obj: IObject
-  uuid: string
-  wireVertex: number
-}
-
-type CollectedImg = {
-  obj: IObject
-  uuid: string
-  devVertex: number
-  portVertices: number[]
-  initialRole: InferredTopologyRole
-}
+import {
+  assembleTopologyCsrGraph,
+  connectTopologyWireEndpoints,
+  type CollectedBus,
+  type CollectedImg,
+  type CollectedWire,
+  type RawDirectedEdge
+} from '#core/topology/topologyCsr'
 
 /**
  * 构建当前页结构化端子级拓扑图（仅依据 wire.userData.connections.{start, end}，零几何相交建边）。
@@ -250,69 +235,18 @@ export function buildTopologyGraph(children: IObject[], project?: Project): Topo
     }
   }
 
-  for (let i = 0; i < wires.length; i++) {
-    const { obj: wireObj, uuid: wireUuid, wireVertex } = wires[i]
-    nodeEquipmentCategories.set(wireUuid, 'wire')
-    const userData = isPlainObject(wireObj.userData) ? wireObj.userData : undefined
-    const wireEntityId =
-      userData && typeof userData.entityId === 'string' ? userData.entityId.trim() : ''
-    if (wireEntityId) pushBucket(entityWireBuckets, wireEntityId, wireUuid)
-    const connections = userData && isPlainObject(userData.connections) ? userData.connections : undefined
-    if (!connections) continue
-
-    for (const side of ['start', 'end'] as const) {
-      const link = connections[side]
-      if (!isPlainObject(link)) continue
-      const targetId = typeof link.targetId === 'string' ? link.targetId : ''
-      if (!targetId || targetId === wireUuid) continue
-
-      if ('portIndex' in link && link.portIndex !== undefined) {
-        if ('segmentIndex' in link || 'ratio' in link) continue
-        const portIndex = link.portIndex
-        if (typeof portIndex !== 'number' || !Number.isInteger(portIndex) || portIndex < 0) continue
-        const targetImg = imgs.get(targetId)
-        if (!targetImg || portIndex >= targetImg.portVertices.length) continue
-        const portVertex = targetImg.portVertices[portIndex]
-        const targetRole = nodeRoles.get(targetId)
-        if (targetRole?.role === 'isolate') {
-          addDirectedEdge(wireVertex, portVertex, -1)
-        } else if (targetRole?.role === 'switch' && targetImg.portVertices.length === 1) {
-          const switchIdx = switchIndexByUuid.get(targetId) ?? -1
-          addUndirectedEdge(wireVertex, portVertex, switchIdx)
-          const existing = singlePortSwitchWires.get(targetId)
-          if (existing) {
-            if (!existing.includes(wireVertex)) existing.push(wireVertex)
-          } else {
-            singlePortSwitchWires.set(targetId, [wireVertex])
-          }
-        } else {
-          addUndirectedEdge(wireVertex, portVertex, -1)
-        }
-      } else {
-        const segIdx = link.segmentIndex
-        const ratio = link.ratio
-        if (
-          typeof segIdx !== 'number' ||
-          !Number.isInteger(segIdx) ||
-          segIdx < 0 ||
-          typeof ratio !== 'number' ||
-          !Number.isFinite(ratio) ||
-          ratio < 0 ||
-          ratio > 1
-        ) {
-          continue
-        }
-        const targetBus = buses.get(targetId)
-        if (!targetBus) continue
-        if (targetBus.segmentCount > 0 && segIdx >= targetBus.segmentCount) continue
-        if (targetBus.explicitRole?.role === 'isolate') {
-          addDirectedEdge(wireVertex, targetBus.busVertex, -1)
-        } else {
-          addUndirectedEdge(wireVertex, targetBus.busVertex, -1)
-        }
-      }
-    }
-  }
+  connectTopologyWireEndpoints({
+    wires,
+    imgs,
+    buses,
+    nodeRoles,
+    switchIndexByUuid,
+    singlePortSwitchWires,
+    nodeEquipmentCategories,
+    entityWireBuckets,
+    addDirectedEdge,
+    addUndirectedEdge
+  })
 
   const imgPortVerticesByUuid = new Map<string, number[]>()
   for (const [uuid, entry] of imgs.entries()) {

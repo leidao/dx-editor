@@ -4,7 +4,7 @@ export {
   encodeCsvWithBom,
   escapeCsvCell,
   sanitizeCsvFormula
-} from './csvSafe'
+} from '#core/delivery/csvSafe'
 
 export {
   DEFAULT_STAGE_VERSION,
@@ -57,7 +57,7 @@ export {
   PRINT_WHITE_PAPER,
   adaptSvgForWhitePaperPrint,
   mapDarkProjectColorForWhitePrint
-} from './printInk'
+} from '#core/theme/printInk'
 
 export {
   buildDrawingPrintSheets,

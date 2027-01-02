@@ -82,7 +82,7 @@ globalThis.Image = class {
 }
 
 let server
-let Box, Camera, Ellipse, EventDispatcher, Group, Img, Line, OrbitControler, Rect, Scene, Text, Vector2
+let Box, Camera, Ellipse, EventDispatcher, Group, Img, Line, ViewportController, Rect, Scene, Text, Vector2
 let Selector, SelectionLayer, SelectArea, LocateHighlightLayer, LineVertexEditor, ResizeGesture, shapeCorners, canResize
 let Hotkeys, EditorView, HistoryManager, MonitorBoard, emptyProject, MAX_DRAWING_NUMBER
 let isVisibleInTree, visibleBounds, collectVisibleBoundsNodes
@@ -110,7 +110,7 @@ before(async () => {
     Group,
     Img,
     Line,
-    OrbitControler,
+    ViewportController,
     Rect,
     Scene,
     Text,
@@ -122,7 +122,7 @@ before(async () => {
   ;({ LocateHighlightLayer } = await server.ssrLoadModule('/src/dxEditor/selector/locateHighlightLayer.ts'))
   ;({ default: LineVertexEditor } = await server.ssrLoadModule('/src/dxEditor/lineVertexEditor.ts'))
   ;({ ResizeGesture, shapeCorners, canResize } = await server.ssrLoadModule('/src/dxEditor/selector/resize.ts'))
-  ;({ default: Hotkeys } = await server.ssrLoadModule('/src/dxEditor/keybord/hotkeys.ts'))
+  ;({ default: Hotkeys } = await server.ssrLoadModule('/src/dxEditor/keyboard/hotkeys.ts'))
   ;({ EditorView } = await server.ssrLoadModule('/src/dxEditor/index.ts'))
   ;({ default: HistoryManager } = await server.ssrLoadModule('/src/dxEditor/history/historyManager.ts'))
   ;({ MonitorBoard } = await server.ssrLoadModule('/src/monitor/preview/board.ts'))
@@ -142,7 +142,7 @@ function setupEditorScene(...items) {
   const tree = new Scene({ container: baseContainer, camera }).add(...items)
   sky.render = () => {}
   tree.render = () => {}
-  const orbitControler = new OrbitControler(tree, { minZoom: 0.04, maxZoom: 50 })
+  const orbitControler = new ViewportController(tree, { minZoom: 0.04, maxZoom: 50 })
   const editor = Object.assign(new EventDispatcher(), {
     suspended: false,
     fitToWindow: false,
@@ -563,13 +563,13 @@ test('DX-20261225-02: <22px edge auto-hides midpoint handles, corners win priori
   history.destroy()
 })
 
-test('DX-20261225-02: asymmetric OrbitControler.zoomGraph & EditorView.getViewportFitPadding avoid 20px ruler and narrow floating sidebars safely', () => {
+test('DX-20261225-02: asymmetric ViewportController.zoomGraph & EditorView.getViewportFitPadding avoid 20px ruler and narrow floating sidebars safely', () => {
   const rect = new Rect({ position: [100, 100], width: 200, height: 100 }) // center = (200, 150)
   rect.computeBoundsBox()
 
   // 1. 窄屏 900x720 展开右侧 284px 悬浮属性栏
   const camera1 = { zoom: 1, position: new Vector2() }
-  const orbit1 = new OrbitControler({ camera: camera1, viewPort: { viewportWidth: 900, viewportHeight: 720 } }, { minZoom: 0.04, maxZoom: 50 })
+  const orbit1 = new ViewportController({ camera: camera1, viewPort: { viewportWidth: 900, viewportHeight: 720 } }, { minZoom: 0.04, maxZoom: 50 })
   let rightSide = {
     hidden: false,
     offsetWidth: 284,
@@ -630,7 +630,7 @@ test('DX-20261225-02: asymmetric OrbitControler.zoomGraph & EditorView.getViewpo
 
   // 4. 极窄视口 (260x100) 下传入超大非对称遮挡边距绝不产出 NaN / Infinity / 零或负缩放
   const cameraTiny = { zoom: 1, position: new Vector2() }
-  const orbitTiny = new OrbitControler({ camera: cameraTiny, viewPort: { viewportWidth: 260, viewportHeight: 100 } }, { minZoom: 0.04, maxZoom: 50 })
+  const orbitTiny = new ViewportController({ camera: cameraTiny, viewPort: { viewportWidth: 260, viewportHeight: 100 } }, { minZoom: 0.04, maxZoom: 50 })
   orbitTiny.zoomGraph([rect], { top: 68, right: 332, bottom: 68, left: 261 }, 2)
   assert.ok(Number.isFinite(cameraTiny.zoom) && cameraTiny.zoom >= 0.04)
   assert.ok(Number.isFinite(cameraTiny.position.x) && Number.isFinite(cameraTiny.position.y))

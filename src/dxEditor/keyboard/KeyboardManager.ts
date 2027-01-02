@@ -31,9 +31,9 @@ function readPreferences(): Record<string, string> {
   return {}
 }
 
-export default class KeybordManager {
+export default class KeyboardManager {
   hotkeys: Hotkeys
-  readonly KeybordMap = new Map<string, CommandMap>()
+  readonly keyboardMap = new Map<string, CommandMap>()
   private defaults = new Map<string, string[]>()
   private preferences = readPreferences()
   private actions = new Map<string, CommandMap>()
@@ -56,18 +56,18 @@ export default class KeybordManager {
 
   register(command: CommandMap) {
     const { name, keyboard } = command
-    if (this.KeybordMap.has(name)) throw new Error(`命令「${commandLabel(name)}」已注册`)
+    if (this.keyboardMap.has(name)) throw new Error(`命令「${commandLabel(name)}」已注册`)
     const keys = normalizeShortcuts(Array.isArray(keyboard) ? keyboard.join(',') : keyboard)
     for (const existing of this.defaults.values()) {
       if (keys.some(key => existing.includes(key))) throw new Error(`命令「${commandLabel(name)}」的默认快捷键冲突`)
     }
     this.defaults.set(name, keys)
-    this.KeybordMap.set(name, { ...command })
+    this.keyboardMap.set(name, { ...command })
     this.refresh()
   }
 
   unRegister(name: string) {
-    if (!this.KeybordMap.delete(name)) return
+    if (!this.keyboardMap.delete(name)) return
     this.defaults.delete(name)
     this.refresh()
   }
@@ -83,7 +83,7 @@ export default class KeybordManager {
     }
     this.actions.clear()
     for (const [name, keys] of checked.keys) {
-      const command = this.KeybordMap.get(name)!
+      const command = this.keyboardMap.get(name)!
       command.keyboard = keys.length === 1 ? keys[0] : keys.slice()
       keys.forEach(key => this.actions.set(key, command))
     }
@@ -92,7 +92,7 @@ export default class KeybordManager {
   }
 
   getShortcuts(): ShortcutEntry[] {
-    return Array.from(this.KeybordMap.values(), ({ name, keyboard }) => ({
+    return Array.from(this.keyboardMap.values(), ({ name, keyboard }) => ({
       name, label: commandLabel(name),
       value: Array.isArray(keyboard) ? keyboard.join(', ') : keyboard,
       defaultValue: this.defaults.get(name)!.join(', ')
@@ -100,7 +100,7 @@ export default class KeybordManager {
   }
 
   hint(name: string) {
-    const keys = this.KeybordMap.get(name)?.keyboard
+    const keys = this.keyboardMap.get(name)?.keyboard
     return keys ? shortcutHint(Array.isArray(keys) ? keys : [keys]) : ''
   }
 
@@ -130,7 +130,7 @@ export default class KeybordManager {
   }
 
   setShortcut(name: string, keyboard: string) {
-    if (!this.KeybordMap.has(name)) throw new Error('快捷键命令不存在')
+    if (!this.keyboardMap.has(name)) throw new Error('快捷键命令不存在')
     const values = Object.fromEntries(this.getShortcuts().map(entry => [entry.name, entry.value]))
     this.saveShortcuts({ ...values, [name]: keyboard })
   }

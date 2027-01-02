@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react'
-import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
+import LazyChunkBoundary, { lazyRecoverable } from '@/shared/components/LazyChunkBoundary'
 import EditorContext from '@/dxEditor/context'
 import { EditorEvent } from '@/dxEditor/event'
 import type { Locate } from '@/dxEditor/layerAccess'

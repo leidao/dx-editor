@@ -43,10 +43,10 @@ before(async () => {
   ;({ normalizeDocument } = await vite.ssrLoadModule('/src/monitor/document.ts'))
   ;({ inspectDrawing } = await vite.ssrLoadModule('/src/monitor/inspection.ts'))
   ;({ buildDeviceTagIndex, filterDeviceTagEntries } = await vite.ssrLoadModule('/src/monitor/tagSearch.ts'))
-  ;({ collectWirePortIndex, findWirePort, syncWireConnections } = await vite.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
-  ;({ buildElectricalNets } = await vite.ssrLoadModule('/src/dxEditor/wireTopology.ts'))
+  ;({ collectWirePortIndex, findWirePort, syncWireConnections } = await vite.ssrLoadModule('/src/shared/wireConnections.ts'))
+  ;({ buildElectricalNets } = await vite.ssrLoadModule('/src/shared/wireRouting.ts'))
   ;({ buildExportNodes } = await vite.ssrLoadModule('/src/monitor/exportPng.ts'))
-  ;({ buildTopologyGraph } = await vite.ssrLoadModule('/src/monitor/topologyEnergize.ts'))
+  ;({ buildTopologyGraph } = await vite.ssrLoadModule('/src/core/topology/topologyEnergize.ts'))
   ;({ extractDrawingBom } = await vite.ssrLoadModule('/src/dxEditor/delivery/bomExport.ts'))
 })
 

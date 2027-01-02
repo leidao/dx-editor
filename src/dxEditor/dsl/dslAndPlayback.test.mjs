@@ -106,9 +106,9 @@ before(async () => {
   ))
   ;({ checkImage, normalizeDocument } = await server.ssrLoadModule('/src/monitor/document.ts'))
   ;({ inspectDrawing } = await server.ssrLoadModule('/src/monitor/inspection.ts'))
-  ;({ analyzeDrawingTopology } = await server.ssrLoadModule('/src/dxEditor/topologyCore.ts'))
+  ;({ analyzeDrawingTopology } = await server.ssrLoadModule('/src/core/topology/topologyCore.ts'))
   ;({ buildTopologyGraph, evaluateEnergization } = await server.ssrLoadModule(
-    '/src/monitor/topologyEnergize.ts'
+    '/src/core/topology/topologyEnergize.ts'
   ))
   ;({ chengjiangStation } = await server.ssrLoadModule('/src/monitor/chengjiang/drawing.ts'))
   ;({ sampler } = await server.ssrLoadModule('/src/monitor/chengjiang/plant.ts'))
@@ -127,7 +127,7 @@ before(async () => {
     serializePlaybackScriptJson
   } = await server.ssrLoadModule('/src/monitor/playback.ts'))
   ;({ Group, Img, Line, Text } = await server.ssrLoadModule('/src/dxCanvas/index.ts'))
-  ;({ syncWireConnections } = await server.ssrLoadModule('/src/dxEditor/wireConnections.ts'))
+  ;({ syncWireConnections } = await server.ssrLoadModule('/src/shared/wireConnections.ts'))
 })
 
 after(async () => {

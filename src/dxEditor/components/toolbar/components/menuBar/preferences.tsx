@@ -1,7 +1,7 @@
 import { useCallback, useContext, useState } from 'react'
-import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
+import LazyChunkBoundary, { lazyRecoverable } from '@/shared/components/LazyChunkBoundary'
 import EditorContext from '@/dxEditor/context'
-import type { ShortcutEntry } from '@/dxEditor/keybord/keybordManger'
+import type { ShortcutEntry } from '@/dxEditor/keyboard/KeyboardManager'
 import 快捷键 from '@/dxEditor/components/toolbar/icons/快捷键.svg?react'
 
 const ShortcutsModal = lazyRecoverable(() => import('./ShortcutsModal'))
@@ -13,7 +13,7 @@ export function useShortcutsController() {
   const [sessionId, setSessionId] = useState(0)
 
   const openShortcuts = useCallback(() => {
-    const snapshot = editor?.keybord.getShortcuts() ?? []
+    const snapshot = editor?.keyboard.getShortcuts() ?? []
     setEntries(snapshot)
     setSessionId(prev => prev + 1)
     setOpen(true)

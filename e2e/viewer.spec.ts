@@ -94,7 +94,7 @@ for (const width of [390, 1366]) {
     await expect(run.locator('.dx-run-footer')).toContainText('0 项手动模拟')
     await run.getByRole('button', { name: '返回选图' }).click()
     await expect(home(page)).toBeVisible()
-    expect(modules.filter(path => /\/(App\.tsx|dxEditor\/(index|documentSession|keybord\/keybordManger)\.ts)$/.test(path))).toEqual([])
+    expect(modules.filter(path => /\/(App\.tsx|dxEditor\/(index|documentSession|keyboard\/KeyboardManager)\.ts)$/.test(path))).toEqual([])
   })
 }
 

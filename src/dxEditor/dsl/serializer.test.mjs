@@ -88,7 +88,7 @@ before(async () => {
   ;({ normalizeDocument } = await server.ssrLoadModule('/src/monitor/document.ts'))
   ;({ inspectDrawing } = await server.ssrLoadModule('/src/monitor/inspection.ts'))
   ;({ emptyProject } = await server.ssrLoadModule('/src/monitor/model.ts'))
-  ;({ DisjointSet } = await server.ssrLoadModule('/src/dxEditor/topologyCore.ts'))
+  ;({ DisjointSet } = await server.ssrLoadModule('/src/core/topology/topologyCore.ts'))
   ;({ partitionDslPreviewChildren } = await server.ssrLoadModule(
     '/src/dxEditor/dsl/DslGeneratorModal.tsx'
   ))

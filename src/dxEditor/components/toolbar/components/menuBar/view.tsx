@@ -32,7 +32,7 @@ export function ViewMenuPanel({ onDone }: { onDone: () => void }) {
       name: '适合窗口',
       icon: 适合窗口,
       isShow: () => true,
-      action: editor.keybord.hotkeys.showAll
+      action: editor.keyboard.hotkeys.showAll
     },
     { type: 'divider' },
     {

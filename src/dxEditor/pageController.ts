@@ -105,8 +105,8 @@ export function switchEditorPage(host: EditorRuntimeHost, nextPageId: string): b
       host.camera.zoom = targetSlot.camera.zoom
       host.camera.position.set(targetSlot.camera.x, targetSlot.camera.y)
       host.orbitControler?.dispatchEvent(OrbitEvent.CHANGE, new OrbitEvent('change'))
-    } else if (prepared.length > 0 && host.keybord?.hotkeys) {
-      host.keybord.hotkeys.showAll()
+    } else if (prepared.length > 0 && host.keyboard?.hotkeys) {
+      host.keyboard.hotkeys.showAll()
     } else {
       host.fitToWindow = false
       host.camera.zoom = 1

@@ -10,6 +10,41 @@ function bus(uuid: string, x: number, y: number, length: number) {
   }
 }
 
+async function fittedCenter(page: Page) {
+  const canvas = page.locator('#dx_container')
+  const { x, y } = await canvas.evaluate((dom: HTMLElement) => {
+    const stageRect = dom.getBoundingClientRect()
+    const workArea = dom.closest('.dx-work-area')
+    let leftOverlay = 0
+    let measuredBottom = 0
+    if (workArea) {
+      const leftSide = workArea.querySelector<HTMLElement>('.dx-library-side')
+      if (leftSide && !leftSide.hidden) {
+        const st = getComputedStyle(leftSide)
+        if (st.display !== 'none' && st.position === 'absolute') {
+          const r = leftSide.getBoundingClientRect()
+          if (r.width > 0) leftOverlay = Math.max(0, r.right - stageRect.left)
+        }
+      }
+      const dock = workArea.querySelector<HTMLElement>('.dx-floating-dock')
+      if (dock && !dock.hidden && getComputedStyle(dock).display !== 'none') {
+        const r = dock.getBoundingClientRect()
+        if (r.height > 0) measuredBottom = Math.max(0, stageRect.bottom - r.top)
+      }
+    }
+    const safeBase = 48
+    const top = safeBase
+    const right = safeBase
+    const left = leftOverlay > 0 ? Math.max(20, leftOverlay) + safeBase : safeBase
+    const bottom = measuredBottom > 0 ? Math.max(safeBase, measuredBottom + 16) : safeBase
+    return {
+      x: (left + stageRect.width - right) / 2,
+      y: (top + stageRect.height - bottom) / 2
+    }
+  })
+  return { canvas, x, y }
+}
+
 async function startFeeder(page: Page, children: Drawing['children']) {
   await station(page)
   await load(page, { children })
@@ -20,9 +55,7 @@ async function startFeeder(page: Page, children: Drawing['children']) {
   await dialog.getByRole('radio', { name: /馈线间隔/ }).click()
   await dialog.getByRole('button', { name: '开始放置' }).click()
   await expect(dialog).toHaveCount(0)
-  const canvas = page.locator('#dx_container')
-  const { width, height } = (await canvas.boundingBox())!
-  return { canvas, x: width / 2, y: height / 2 }
+  return fittedCenter(page)
 }
 
 function hasInk(page: Page, kind: 'bus' | 'marker' | 'wire', x: number, y: number) {
@@ -109,9 +142,8 @@ test('a wire snap indicator follows a wheel pan before the first click', async (
   await load(page, { children: [bus('upper', 100, 100, 420), bus('lower', 100, 160, 420)] })
   await expect(page.locator('.dx-status')).toContainText('2 个图形')
   await page.getByRole('button', { name: '导线', exact: true }).click()
-  const canvas = page.locator('#dx_container')
-  const { width, height } = (await canvas.boundingBox())!
-  const x = width / 2, y = height / 2 - 60
+  const { canvas, x, y: cy } = await fittedCenter(page)
+  const y = cy - 60
   await canvas.hover({ position: { x, y: y + 4 } })
   await expect.poll(() => hasInk(page, 'wire', x, y)).toBe(true)
   await page.mouse.wheel(0, 120)
