@@ -18,7 +18,7 @@
     flex-direction: column;
     max-height: calc(100dvh - 32px);
     padding: 0;
-    border-radius: var(--dx-radius-xl);
+    border-radius: 3px 3px var(--dx-radius-xl) var(--dx-radius-xl);
     overflow: hidden;
     background: var(--dx-bg-elevated);
     border: 1px solid var(--dx-border-float);
@@ -1086,24 +1086,35 @@
 .dx-sym-seg-toggle {
   display: inline-flex;
   align-items: center;
+  gap: 2px;
   padding: 2px;
-  border-radius: var(--dx-radius-sm);
+  border-radius: var(--dx-radius-md);
   background: var(--dx-bg-control);
   border: 1px solid var(--dx-border);
 
   button {
-    height: 20px;
-    padding: 0 7px;
-    border: none;
-    border-radius: 3px;
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--dx-radius-sm);
     background: transparent;
     color: var(--dx-text-2);
     font-size: var(--dx-font-sm);
     cursor: pointer;
     white-space: nowrap;
+    transition:
+      background-color var(--dx-transition-fast),
+      color var(--dx-transition-fast),
+      border-color var(--dx-transition-fast);
+
+    &:hover:not(.is-active) {
+      color: var(--dx-text);
+    }
 
     &.is-active {
       background: var(--dx-bg-surface);
+      border-color: var(--dx-border-float);
+      box-shadow: 0 1px 2px rgba(22, 36, 35, 0.06);
       color: var(--dx-accent-text);
       font-weight: 600;
     }

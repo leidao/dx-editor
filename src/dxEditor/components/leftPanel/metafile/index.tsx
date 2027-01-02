@@ -4,6 +4,7 @@
  * @Date: 2023-12-21 11:03:37
  */
 import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import { App as AntApp, Empty, Input } from 'antd'
 import FileSaver from 'file-saver'
 import {
@@ -1031,27 +1032,32 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, visible = true, onWidg
         )}
       </div>
 
-      {builtinCtxMenu && (
-        <div
-          role="menu"
-          aria-label={`内置图元操作 · ${builtinCtxMenu.symbol.name}`}
-          data-testid="builtin-symbol-context-menu"
-          className="dx-builtin-context-menu"
-          style={{ left: builtinCtxMenu.x, top: builtinCtxMenu.y }}
-          onPointerDown={event => event.stopPropagation()}
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className="dx-builtin-context-item"
-            onClick={() =>
-              triggerForkBuiltin(builtinCtxMenu.symbol, builtinCtxMenu.groupName)
-            }
+      {builtinCtxMenu &&
+        createPortal(
+          <div
+            role="menu"
+            aria-label={`内置图元操作 · ${builtinCtxMenu.symbol.name}`}
+            data-testid="builtin-symbol-context-menu"
+            className="dx-builtin-context-menu"
+            style={{
+              left: Math.min(builtinCtxMenu.x, Math.max(8, window.innerWidth - 188)),
+              top: Math.min(builtinCtxMenu.y, Math.max(8, window.innerHeight - 48))
+            }}
+            onPointerDown={event => event.stopPropagation()}
           >
-            复制并送入制作器定制
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              role="menuitem"
+              className="dx-builtin-context-item"
+              onClick={() =>
+                triggerForkBuiltin(builtinCtxMenu.symbol, builtinCtxMenu.groupName)
+              }
+            >
+              复制并送入制作器定制
+            </button>
+          </div>,
+          document.body
+        )}
 
       {packImportOpen && (
         <LazyChunkBoundary onError={() => setPackImportOpen(false)}>

@@ -20,8 +20,20 @@
     overflow: hidden;
     background: var(--dx-bg-elevated);
     border: 1px solid var(--dx-border-float);
-    border-top: 2.5px solid var(--dx-accent);
     box-shadow: var(--dx-shadow-elevated);
+
+    &::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 10px;
+      right: 10px;
+      height: 2.5px;
+      border-radius: 0 0 2px 2px;
+      background: var(--dx-accent);
+      pointer-events: none;
+      z-index: 4;
+    }
   }
 
   .ant-modal-header {

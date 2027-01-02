@@ -25,7 +25,6 @@
   padding: 0 10px;
   border-radius: var(--dx-radius-lg);
   border: 1px solid var(--dx-border-float);
-  border-top: 2px solid var(--dx-accent);
   background: var(--dx-bg-float);
   backdrop-filter: var(--dx-backdrop-blur);
   -webkit-backdrop-filter: var(--dx-backdrop-blur);
@@ -244,7 +243,6 @@
   flex-direction: column;
   border-radius: var(--dx-radius-lg);
   border: 1px solid var(--dx-border-float);
-  border-top: 2px solid var(--dx-accent);
   background: var(--dx-bg-elevated);
   box-shadow: var(--dx-shadow-elevated);
   overflow: hidden;

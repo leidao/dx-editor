@@ -155,15 +155,15 @@
 .dx-ai-scope-bar {
   display: grid;
   grid-template-columns: 1.25fr 0.75fr;
-  gap: 4px;
+  gap: 2px;
   padding: 2px;
   border-radius: var(--dx-radius-md);
-  border: 1px solid var(--dx-border-strong);
+  border: 1px solid var(--dx-border);
   background: var(--dx-bg-control);
 }
 
 .dx-ai-scope-opt {
-  height: 27px;
+  height: 26px;
   padding: 0 8px;
   border: 1px solid transparent;
   border-radius: var(--dx-radius-sm);
@@ -175,6 +175,10 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition:
+    background-color var(--dx-transition-fast),
+    color var(--dx-transition-fast),
+    border-color var(--dx-transition-fast);
 
   &:hover:enabled {
     color: var(--dx-text);
@@ -182,7 +186,8 @@
 
   &.is-selected {
     background: var(--dx-bg-surface);
-    border-color: var(--dx-accent-border);
+    border-color: var(--dx-border-float);
+    box-shadow: 0 1px 2px rgba(22, 36, 35, 0.06);
     color: var(--dx-accent-text);
     font-weight: 600;
   }
@@ -493,11 +498,11 @@
 .dx-ai-mode-switch {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 3px;
+  gap: 2px;
   height: 32px;
-  padding: 3px;
+  padding: 2px;
   border-radius: var(--dx-radius-md);
-  border: 1px solid var(--dx-border-strong);
+  border: 1px solid var(--dx-border);
   background: var(--dx-bg-control);
 }
 
@@ -526,7 +531,8 @@
   &.is-active {
     background: var(--dx-bg-surface);
     color: var(--dx-accent-text);
-    border-color: var(--dx-accent-border);
+    border-color: var(--dx-border-float);
+    box-shadow: 0 1px 2px rgba(22, 36, 35, 0.06);
     font-weight: 600;
   }
 }
@@ -1362,16 +1368,31 @@
     height: 72dvh;
     max-height: calc(100dvh - 48px);
     border-left: 0;
-    border-top: 2.5px solid var(--dx-accent);
-    border-radius: var(--dx-radius-xl) var(--dx-radius-xl) 0 0;
+    border-top: 1px solid var(--dx-border-float);
+    border-radius: 12px 12px 0 0;
     box-shadow: var(--dx-shadow-elevated);
     padding-bottom: env(safe-area-inset-bottom, 0px);
+    overflow: hidden;
     z-index: 45;
+
+    &::before {
+      content: '';
+      position: absolute;
+      top: 5px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 32px;
+      height: 3.5px;
+      border-radius: 999px;
+      background: var(--dx-border-strong);
+      pointer-events: none;
+      z-index: 2;
+    }
   }
 
   .dx-ai-header {
-    height: 46px;
-    padding: 0 12px;
+    height: 48px;
+    padding: 4px 12px 0;
   }
 
   .dx-ai-kbd {
@@ -1410,10 +1431,15 @@
     padding: 0 11px;
   }
 
+  .dx-ai-mode-switch {
+    height: auto;
+  }
+
+  .dx-ai-mode-tab,
   .dx-ai-target-opt,
   .dx-ai-scope-opt,
   .dx-smart-top-tab {
-    min-height: 40px;
+    min-height: 38px;
     height: auto;
   }
 

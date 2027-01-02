@@ -685,22 +685,25 @@
   top: 34px;
   right: 0;
   z-index: 42;
-  width: 224px;
-  padding: var(--dx-space-1);
+  width: 216px;
+  padding: 4px;
   border-radius: var(--dx-radius-lg);
   border: 1px solid var(--dx-border-float);
   background: var(--nm-surface-strong);
   box-shadow: var(--nm-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 
   button {
     width: 100%;
     display: flex;
     align-items: center;
     gap: var(--dx-space-2);
-    height: var(--dx-control-lg);
-    padding: 0 var(--dx-space-2);
+    height: 28px;
+    padding: 0 8px;
     border: 0;
-    border-radius: var(--dx-radius-sm);
+    border-radius: 5px;
     background: transparent;
     color: var(--nm-text);
     font-family: inherit;
@@ -708,6 +711,7 @@
     line-height: 1;
     text-align: left;
     cursor: pointer;
+    transition: background-color var(--dx-transition-fast), color var(--dx-transition-fast);
 
     &:hover {
       background: var(--nm-accent-bg);
@@ -818,7 +822,7 @@
   i {
     width: 6px;
     height: 6px;
-    border-radius: var(--dx-radius-sm);
+    border-radius: 50%;
     background: var(--nm-ok);
   }
 

@@ -39,7 +39,6 @@
   flex-direction: column;
   border-radius: var(--dx-radius-lg);
   border: 1px solid var(--dx-border-float);
-  border-top: 2.5px solid var(--dx-accent);
   background: var(--dx-bg-elevated);
   box-shadow: var(--dx-shadow-elevated);
   overflow: hidden;
@@ -373,17 +372,29 @@
 
 /* 桌面端单行折叠条 */
 .dx-ticket-collapsed-bar {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   max-width: 308px;
   min-height: 34px;
-  padding: 3px 6px;
+  padding: 3px 6px 3px 12px;
   border-radius: var(--dx-radius-md);
   border: 1px solid var(--dx-border-float);
-  border-left: 3px solid var(--dx-accent);
   background: var(--dx-bg-elevated);
   box-shadow: var(--dx-shadow-pill);
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 5px;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    border-radius: 999px;
+    background: var(--dx-accent);
+    pointer-events: none;
+  }
 
   .dx-ticket-collapsed-main {
     flex: 1 1 auto;
