@@ -2,10 +2,30 @@ declare const performance: {
   now(): number
 }
 
+declare function atob(data: string): string
+
+declare class URL {
+  readonly href: string
+  readonly pathname: string
+  constructor(url: string | URL, base?: string | URL)
+}
+
+interface ImportMeta {
+  readonly url: string
+}
+
 declare class TextEncoder {
   readonly encoding: string
   encode(input?: string): Uint8Array
   encodeInto(source: string, destination: Uint8Array): { read: number; written: number }
+}
+
+declare module 'node:fs' {
+  export function readFileSync(path: string | URL, encoding: 'utf8' | 'utf-8'): string
+  const fs: {
+    readFileSync: typeof readFileSync
+  }
+  export default fs
 }
 
 declare module 'node:test' {

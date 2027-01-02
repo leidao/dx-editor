@@ -1,3 +1,4 @@
+import { anchorSyncHook } from '#core/doc/anchor'
 import { createDocStore, type Commit, type DocStore, type StopId, type Tx } from '#core/doc/store'
 import { DEFAULT_MAIN_PAGE_ID } from '#core/doc/types'
 import { wireEndpointSyncHook } from '#core/topology/wireData'
@@ -104,7 +105,7 @@ function createMockCommandHost(mock: MockEditorShape): CommandCapableEditor {
   })
   const initial = buildInitialMockDrawing(mock)
   const store: DocStore = createDocStore(initial.drawing, {
-    derive: [wireEndpointSyncHook, ctx => validator.validateInTx(ctx)]
+    derive: [wireEndpointSyncHook, anchorSyncHook, ctx => validator.validateInTx(ctx)]
   })
   validator.resetFromIndex(store.doc, store.index)
   sceneSync.adoptLiveTree(DEFAULT_MAIN_PAGE_ID)

@@ -403,7 +403,7 @@ function checkGeometry(item: IObject, checked: Set<string>, path: string, collec
 }
 
 function checkMetadata(item: IObject, path: string, collector: DiagnosticCollector) {
-  const keys = ['entityId', 'bindings', 'widget', 'pageLink', 'topologyRole']
+  const keys = ['entityId', 'bindings', 'widget', 'pageLink', 'topologyRole', 'anchor']
   if (item.tag === 'Line') keys.push('role', 'pathKind', 'connections', '_points', '_movePoints')
   if (item.tag === 'Rect') keys.push('table')
   if (item.tag === 'Img') keys.push('ellipseData', 'portSize', 'junction', 'symbolId')
@@ -415,6 +415,38 @@ function checkMetadata(item: IObject, path: string, collector: DiagnosticCollect
   }
   if ('widget' in data && typeof data.widget !== 'string') {
     collector.add(joinPath(userDataPath, 'widget'), 'INVALID_WIDGET', '监控组件类型无效')
+  }
+  if ('anchor' in data) {
+    if (data.anchor === undefined) {
+      delete data.anchor
+    } else {
+      const anchorPath = joinPath(userDataPath, 'anchor')
+      if (
+        checkFields(data.anchor, ['id', 'dx', 'dy'], '标签挂靠配置', anchorPath, collector) ||
+        isPlainRecord(data.anchor)
+      ) {
+        const rawAnchor = data.anchor as IObject
+        let anchorOk = true
+        if (!validId(rawAnchor.id)) {
+          collector.add(joinPath(anchorPath, 'id'), 'INVALID_ANCHOR_ID', '标签挂靠目标 ID 无效')
+          anchorOk = false
+        } else if (rawAnchor.id === item.uuid) {
+          collector.add(joinPath(anchorPath, 'id'), 'SELF_ANCHOR', '标签不能挂靠到自身')
+          anchorOk = false
+        }
+        if (!finite(rawAnchor.dx)) {
+          collector.add(joinPath(anchorPath, 'dx'), 'INVALID_ANCHOR_OFFSET', '标签挂靠水平偏移 dx 应为有限数值')
+          anchorOk = false
+        }
+        if (!finite(rawAnchor.dy)) {
+          collector.add(joinPath(anchorPath, 'dy'), 'INVALID_ANCHOR_OFFSET', '标签挂靠垂直偏移 dy 应为有限数值')
+          anchorOk = false
+        }
+        if (anchorOk) {
+          data.anchor = { id: rawAnchor.id, dx: rawAnchor.dx, dy: rawAnchor.dy }
+        }
+      }
+    }
   }
   if ('pageLink' in data) {
     if (data.pageLink === undefined) {

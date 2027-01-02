@@ -14,11 +14,12 @@ export interface DocNodeEntry {
   readonly record: IObject
 }
 
-/** 文档只读索引：UUID 主索引 + 设备/母线到关联导线的反向索引 */
+/** 文档只读索引：UUID 主索引 + 设备/母线到关联导线及宿主到挂靠标签的反向索引 */
 export interface DocIndex {
   readonly byUuid: ReadonlyMap<string, DocNodeEntry>
   readonly wiresByDevice: ReadonlyMap<string, ReadonlySet<string>>
   readonly wiresByBusbar: ReadonlyMap<string, ReadonlySet<string>>
+  readonly labelsByHost: ReadonlyMap<string, ReadonlySet<string>>
 }
 
 /** 页面内对象属性更新补丁（changes 中属性值为 undefined 表示移除该可选键） */
@@ -171,6 +172,7 @@ export interface DocDeriveContext {
   readonly removed: ReadonlySet<string>
   readonly pagesChanged: boolean
   readonly projectChanged: boolean
+  readonly patches?: readonly Patch[]
 }
 
 /** 事务内派生钩子（如设备移动后增量重算关联导线端点），所有派生写入一并归入同次 Commit */

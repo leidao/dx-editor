@@ -1,5 +1,10 @@
 import type { Drawing, DrawingPage, IObject } from '#core/types'
 import {
+  syncAnchorLinkForRecord,
+  unlinkLabelAnchor,
+  type AnchorReverseTables
+} from '#core/doc/anchorReverseIndex'
+import {
   DEFAULT_MAIN_PAGE_ID,
   DEFAULT_MAIN_PAGE_NAME,
   type DocIndex,
@@ -13,11 +18,13 @@ import {
   type WireReverseTables
 } from '#core/doc/wireReverseIndex'
 
-export interface MutableDocIndex extends DocIndex, WireReverseTables {
+export interface MutableDocIndex extends DocIndex, WireReverseTables, AnchorReverseTables {
   readonly byUuid: Map<string, DocNodeEntry>
   readonly wiresByDevice: Map<string, Set<string>>
   readonly wiresByBusbar: Map<string, Set<string>>
   readonly linksByWire: Map<string, WireLinkRecord>
+  readonly labelsByHost: Map<string, Set<string>>
+  readonly hostByLabel: Map<string, string>
 }
 
 export function resolveDrawingPages(doc: Drawing): readonly DrawingPage[] {
@@ -52,6 +59,7 @@ function registerSubtree(
   if (typeof uuid !== 'string' || !uuid) return
   mIndex.byUuid.set(uuid, { pageId, parentUuid, index, record: node })
   syncWireLinkForRecord(mIndex, uuid, node)
+  syncAnchorLinkForRecord(mIndex, uuid, node)
   if (Array.isArray(node.children)) {
     for (let i = 0; i < node.children.length; i++) {
       registerSubtree(mIndex, pageId, uuid, i, node.children[i])
@@ -68,6 +76,7 @@ function unregisterSubtree(mIndex: MutableDocIndex, node: IObject): void {
   const uuid = node.uuid
   if (typeof uuid !== 'string' || !uuid) return
   unlinkWire(mIndex, uuid)
+  unlinkLabelAnchor(mIndex, uuid)
   mIndex.byUuid.delete(uuid)
 }
 
@@ -77,7 +86,9 @@ export function buildDocIndex(doc: Drawing): MutableDocIndex {
     byUuid: new Map<string, DocNodeEntry>(),
     wiresByDevice: new Map<string, Set<string>>(),
     wiresByBusbar: new Map<string, Set<string>>(),
-    linksByWire: new Map<string, WireLinkRecord>()
+    linksByWire: new Map<string, WireLinkRecord>(),
+    labelsByHost: new Map<string, Set<string>>(),
+    hostByLabel: new Map<string, string>()
   }
   for (const page of resolveDrawingPages(doc)) {
     if (!Array.isArray(page.children)) continue
@@ -164,6 +175,7 @@ export function applyPatchToIndex(mIndex: MutableDocIndex, docAfter: Drawing, pa
         record: nextRecord
       })
       syncWireLinkForRecord(mIndex, patch.uuid, nextRecord)
+      syncAnchorLinkForRecord(mIndex, patch.uuid, nextRecord)
       return
     }
     case 'insert': {

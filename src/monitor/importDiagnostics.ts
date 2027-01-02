@@ -49,8 +49,11 @@ export function joinPath(base: string, key: string | number): string {
 export class DiagnosticCollector {
   readonly issues: ImportDiagnosticIssue[] = []
   truncated = false
+  readonly limit: number
 
-  constructor(readonly limit = MAX_IMPORT_ISSUES) {}
+  constructor(limit = MAX_IMPORT_ISSUES) {
+    this.limit = limit
+  }
 
   get full(): boolean {
     return this.truncated

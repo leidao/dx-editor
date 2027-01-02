@@ -260,7 +260,15 @@ export function executeTransaction(
     if (forwardPatches.length > 0 && hooks.length > 0) {
       for (const hook of hooks) {
         const s = summarizePatches(forwardPatches)
-        hook({ tx, added: s.added, changed: s.changed, removed: s.removed, pagesChanged: s.pagesChanged, projectChanged: s.projectChanged })
+        hook({
+          tx,
+          added: s.added,
+          changed: s.changed,
+          removed: s.removed,
+          pagesChanged: s.pagesChanged,
+          projectChanged: s.projectChanged,
+          patches: forwardPatches
+        })
       }
     }
   } catch (err) {

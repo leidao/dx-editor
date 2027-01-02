@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const CLI_PATH = path.join(REPO_ROOT, 'scripts', 'dx-cli.ts')
+const CHENGJIANG_PATH = path.join(REPO_ROOT, 'examples', 'chengjiang-110kV.json')
+
+function runDx(args) {
+  return spawnSync(process.execPath, [CLI_PATH, ...args], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8'
+  })
+}
+
+function fileSignature(filePath) {
+  const buf = fs.readFileSync(filePath)
+  const stat = fs.statSync(filePath)
+  return {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    sha256: crypto.createHash('sha256').update(buf).digest('hex')
+  }
+}
+
+test('dx validate：真实澄江 110kV 退出码 0，支持合法 userData.anchor 白名单并拒绝非法 anchor / 漂移导线', () => {
+  const okRes = runDx(['validate', CHENGJIANG_PATH, '--json'])
+  assert.equal(okRes.status, 0, okRes.stderr)
+  const report = JSON.parse(okRes.stdout)
+  assert.equal(report.ok, true)
+  assert.equal(report.objectCount, 247)
+  assert.equal(report.errors.length, 0)
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dx-cli-validate-'))
+  try {
+    // 1. 合法 userData.anchor 通过 normalizeDocument 与 validate
+    const validAnchored = JSON.parse(fs.readFileSync(CHENGJIANG_PATH, 'utf8'))
+    validAnchored.children.push({
+      tag: 'Text',
+      uuid: 'lbl-anchored-ok',
+      name: '挂靠测试',
+      text: '挂靠测试',
+      position: [450, 87],
+      userData: { anchor: { id: 'q101', dx: 30, dy: 0 } }
+    })
+    const validPath = path.join(tmpDir, 'valid-anchor.json')
+    fs.writeFileSync(validPath, JSON.stringify(validAnchored))
+    const validRun = runDx(['validate', validPath, '--json'])
+    assert.equal(validRun.status, 0, validRun.stderr)
+    assert.equal(JSON.parse(validRun.stdout).ok, true)
+
+    // 2. 非法 userData.anchor（空 id 或非有限 dx）被 Schema 白名单拒绝，退出码非 0
+    const badAnchored = JSON.parse(fs.readFileSync(CHENGJIANG_PATH, 'utf8'))
+    badAnchored.children.push({
+      tag: 'Text',
+      uuid: 'lbl-anchored-bad',
+      name: '坏挂靠',
+      text: '坏挂靠',
+      position: [0, 0],
+      userData: { anchor: { id: '', dx: 10, dy: 20 } }
+    })
+    const badPath = path.join(tmpDir, 'bad-anchor.json')
+    fs.writeFileSync(badPath, JSON.stringify(badAnchored))
+    const badRun = runDx(['validate', badPath, '--json'])
+    assert.notEqual(badRun.status, 0)
+    const badReport = JSON.parse(badRun.stdout)
+    assert.equal(badReport.ok, false)
+    assert.equal(badReport.errors[0]?.code, 'INVALID_ANCHOR_ID')
+
+    // 3. 导线端点坐标漂移超过 1e-6 被 validateDrawingWireEndpoints 检出，退出码非 0
+    const drifted = JSON.parse(fs.readFileSync(CHENGJIANG_PATH, 'utf8'))
+    const wire = drifted.children.find(c => c.uuid === 'q101-lower')
+    wire.points[1][0] += 5
+    const driftPath = path.join(tmpDir, 'drifted-wire.json')
+    fs.writeFileSync(driftPath, JSON.stringify(drifted))
+    const driftRun = runDx(['validate', driftPath, '--json'])
+    assert.notEqual(driftRun.status, 0)
+    const driftReport = JSON.parse(driftRun.stdout)
+    assert.equal(driftReport.ok, false)
+    assert.equal(driftReport.errors[0]?.code, 'WIRE_ENDPOINT_DRIFT')
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('dx summary：紧凑文本与 --json 均零 SVG 泄漏且支持 --page 过滤', () => {
+  const txtRes = runDx(['summary', CHENGJIANG_PATH])
+  assert.equal(txtRes.status, 0, txtRes.stderr)
+  assert.equal(txtRes.stdout.includes('data:image/'), false)
+  assert.ok(txtRes.stdout.includes('母线(6):'))
+  assert.ok(txtRes.stdout.includes('设备(46):'))
+
+  const jsonRes = runDx(['summary', CHENGJIANG_PATH, '--json'])
+  assert.equal(jsonRes.status, 0, jsonRes.stderr)
+  const parsed = JSON.parse(jsonRes.stdout)
+  assert.equal(parsed.busbars.length, 6)
+  assert.equal(parsed.devices.length, 46)
+  assert.equal(parsed.wires.length, 52)
+
+  const badPage = runDx(['summary', CHENGJIANG_PATH, '--page', 'no-such-page'])
+  assert.notEqual(badPage.status, 0)
+})
+
+test('dx apply-ops --dry-run：合法包退出码 0、非法包退出码非 0，且原文件 mtime 与 SHA-256 零变化', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dx-cli-ops-'))
+  try {
+    const targetDocPath = path.join(tmpDir, 'chengjiang-copy.json')
+    fs.copyFileSync(CHENGJIANG_PATH, targetDocPath)
+    // 回拨 mtime 确保即便发生任何隐藏写入也会立刻改变 mtimeMs
+    const fixedTime = new Date('2025-06-01T00:00:00.000Z')
+    fs.utimesSync(targetDocPath, fixedTime, fixedTime)
+    const sigBefore = fileSignature(targetDocPath)
+
+    // 1. 合法操作包：退出码 0，输出 + 新增摘要行，原文件 mtime/SHA-256 零变化
+    const validOpsPath = path.join(tmpDir, 'valid-ops.json')
+    fs.writeFileSync(
+      validOpsPath,
+      JSON.stringify([
+        { op: 'addDevice', symbol: '断路器', id: 'q916', name: '新增馈线开关', near: 'b10-1', side: 'bottom' },
+        { op: 'addDevice', symbol: '负荷', id: 'q916-load', name: '新增馈线负荷', near: 'q916', side: 'bottom', gap: 90 },
+        { op: 'connect', from: 'b10-1', to: 'q916:1', wireId: 'q916-bus' },
+        { op: 'connect', from: 'q916:0', to: 'q916-load:0', wireId: 'q916-out' }
+      ])
+    )
+    const okRun = runDx(['apply-ops', targetDocPath, validOpsPath, '--dry-run'])
+    assert.equal(okRun.status, 0, okRun.stderr)
+    assert.ok(okRun.stdout.includes('+ 新增设备 q916'))
+    assert.deepEqual(fileSignature(targetDocPath), sigBefore, '合法预演绝不能触碰原工程文件')
+
+    const okJsonRun = runDx(['apply-ops', targetDocPath, validOpsPath, '--dry-run', '--json'])
+    assert.equal(okJsonRun.status, 0)
+    const okPayload = JSON.parse(okJsonRun.stdout)
+    assert.equal(okPayload.ok, true)
+    assert.equal(okPayload.counts.added, 6)
+    assert.deepEqual(fileSignature(targetDocPath), sigBefore)
+
+    // 2. 非法操作包（引用不存在的目标 ID）：退出码非 0，返回 OP_TARGET_NOT_FOUND，原文件零变化
+    const badOpsPath = path.join(tmpDir, 'bad-ops.json')
+    fs.writeFileSync(
+      badOpsPath,
+      JSON.stringify([{ op: 'connect', from: 'ghost-node:0', to: 'b10-1' }])
+    )
+    const badRun = runDx(['apply-ops', targetDocPath, badOpsPath, '--dry-run', '--json'])
+    assert.notEqual(badRun.status, 0)
+    const badPayload = JSON.parse(badRun.stdout)
+    assert.equal(badPayload.ok, false)
+    assert.equal(badPayload.issues[0]?.code, 'OP_TARGET_NOT_FOUND')
+    assert.deepEqual(fileSignature(targetDocPath), sigBefore, '非法预演绝不能触碰原工程文件')
+
+    // 3. 未传 --dry-run 时同样拒绝执行且原文件零变化
+    const noDryRun = runDx(['apply-ops', targetDocPath, validOpsPath])
+    assert.notEqual(noDryRun.status, 0)
+    assert.deepEqual(fileSignature(targetDocPath), sigBefore)
+
+    // 4. 验证 package.json 中 pnpm run dx 入口可用
+    const viaNpmScript = execFileSync('pnpm', ['--silent', 'run', 'dx', 'validate', CHENGJIANG_PATH], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8'
+    })
+    assert.ok(viaNpmScript.includes('[OK]'))
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('normalizeDocument：不含 anchor 的历史示例工程打开->保存->再打开逐字节一致且不注入 anchor', async () => {
+  const { registerHooks } = await import('node:module')
+  const { pathToFileURL } = await import('node:url')
+  const srcRootUrl = pathToFileURL(path.join(REPO_ROOT, 'src') + path.sep).href
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier.startsWith('@/')) {
+        return nextResolve(new URL(specifier.slice(2) + '.ts', srcRootUrl).href, context)
+      }
+      if (
+        (specifier.startsWith('./') || specifier.startsWith('../')) &&
+        context.parentURL?.startsWith(srcRootUrl) &&
+        !/\.[a-z0-9]+$/i.test(specifier)
+      ) {
+        return nextResolve(specifier + '.ts', context)
+      }
+      return nextResolve(specifier, context)
+    }
+  })
+  const { normalizeDocument } = await import(new URL('monitor/document.ts', srcRootUrl).href)
+
+  for (const name of ['chengjiang-110kV.json', '10kV-feeder.json', 'renewable-station.json']) {
+    const raw = fs.readFileSync(path.join(REPO_ROOT, 'examples', name), 'utf8')
+    const pass1 = normalizeDocument(JSON.parse(raw))
+    const saved1 = JSON.stringify(pass1)
+    assert.equal(saved1.includes('"anchor"'), false, `${name} 不得自动注入任何 anchor 字段`)
+    const pass2 = normalizeDocument(JSON.parse(saved1))
+    const saved2 = JSON.stringify(pass2)
+    assert.equal(saved2, saved1, `${name} 打开->保存->再打开必须逐字节一致`)
+  }
+})

@@ -9,6 +9,7 @@
 
 
 import { getActivePageIdOf } from '#core/doc/indexBuilder'
+import { anchorSyncHook } from '#core/doc/anchor'
 import { createDocStore, type Commit, type DocStore, type StopId, type Tx } from '#core/doc/store'
 import { clonePlainValue } from '#core/doc/valueUtils'
 import { wireEndpointSyncHook } from '#core/topology/wireData'
@@ -450,7 +451,7 @@ export class EditorView extends EventDispatcher {
     )
     const store = createDocStore(initialDoc, {
       maxHistory: this.history?.maxQueueValue ?? 50,
-      derive: [wireEndpointSyncHook, ctx => validator.validateInTx(ctx)],
+      derive: [wireEndpointSyncHook, anchorSyncHook, ctx => validator.validateInTx(ctx)],
       onHistoryTrim: dropped => this.history?.notifyTrimmed?.(dropped)
     })
     validator.resetFromIndex(store.doc, store.index)

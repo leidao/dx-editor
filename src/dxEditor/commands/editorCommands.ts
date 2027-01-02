@@ -1,3 +1,4 @@
+import { collectCascadedRemoveUuids } from '#core/doc/anchor'
 import type { Commit, StopId, Tx } from '#core/doc/types'
 import { applyAffineToPoint, getAnchorWorldMatrix, invertAffine } from '#core/geometry/transform2d'
 import type { IObject } from '#core/types'
@@ -117,7 +118,8 @@ export function removeNodesCommand(
           for (const child of node.children) collectJunctionIds(child)
         }
       }
-      for (const id of uuids) {
+      const cascadedIds = collectCascadedRemoveUuids(tx.index, uuids)
+      for (const id of cascadedIds) {
         const rec = tx.get(id)
         if (rec) collectJunctionIds(rec)
         tx.remove(id)
