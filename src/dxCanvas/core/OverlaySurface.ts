@@ -65,7 +65,13 @@ export class OverlaySurface {
   }
 
   markBaseCacheValid(): void {
-    if (this._mode === 'composite' && this._baseCacheCanvas && this._baseCacheCtx) {
+    if (
+      this._mode === 'composite' &&
+      this._baseCacheCanvas &&
+      this._baseCacheCtx &&
+      this._baseCacheCanvas.width > 0 &&
+      this._baseCacheCanvas.height > 0
+    ) {
       this._baseCacheValid = true
     }
   }
@@ -186,7 +192,11 @@ export class OverlaySurface {
     ) {
       return false
     }
-    targetCtx.drawImage(this._baseCacheCanvas, 0, 0, bitmapW, bitmapH)
+    if (this._baseCacheCanvas.width === bitmapW && this._baseCacheCanvas.height === bitmapH) {
+      targetCtx.drawImage(this._baseCacheCanvas, 0, 0)
+    } else {
+      targetCtx.drawImage(this._baseCacheCanvas, 0, 0, bitmapW, bitmapH)
+    }
     return true
   }
 

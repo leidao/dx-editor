@@ -1,20 +1,26 @@
 import { useEffect, useRef } from 'react'
-import { Group, Img, ImgEvent, type Object2D } from '@dx/canvas'
+import { getSharedAnimationScheduler, Group, Img, ImgEvent, type Object2D } from '@dx/canvas'
 import { createBinding, type Binding, type Point, type Sample } from './model'
 import { Presentation, applyFrame } from './preview/presentation'
 import { visitObjects } from './validation'
 
 type Preview = { target: Object2D, rule: Binding, sample: Sample, point: Point, playing: boolean, closed?: Sample }
 
+let nextMotionAuditionSeq = 0
+
 /** A detached, single-rule audition. Use the production renderer, never install
  * animation hooks on a selectable editor object or start a monitoring runtime. */
 export function MotionCanvas({ target, rule, sample, point, playing, closed }: Preview) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const update = useRef<(binding: Binding, sample: Sample, playing: boolean, closed?: Sample) => void>()
+  const trackIdRef = useRef<string>('')
+  if (!trackIdRef.current) trackIdRef.current = `motion-audition-${++nextMotionAuditionSeq}`
   const kind = rule.effect
   useEffect(() => {
     const el = canvas.current!
     const ctx = el.getContext('2d')!
+    const scheduler = getSharedAnimationScheduler()
+    const trackId = trackIdRef.current
     const copy = structuredClone(target.toJSON())
     visitObjects([copy], item => {
       item.userData = { ...item.userData }
@@ -35,7 +41,7 @@ export function MotionCanvas({ target, rule, sample, point, playing, closed }: P
     const turning = kind === 'rotate'
     const size = Math.hypot(width, height)
     const scale = Math.min(2, 212 / (turning ? size : width), 78 / (turning ? size : height))
-    let frame: number | undefined, last = 0, elapsed = 0, enabled = false, visible = false
+    let elapsed = 0, enabled = false, visible = false
     const paint = () => {
       ctx.clearRect(0, 0, el.width, el.height)
       applyFrame(views, elapsed / 1000)
@@ -46,22 +52,23 @@ export function MotionCanvas({ target, rule, sample, point, playing, closed }: P
       stage.draw(ctx)
       ctx.restore()
     }
-    const tick = (at: number) => {
-      if (at - last >= 1000 / 30) {
-        elapsed += Math.min(100, at - last)
-        last = at
-        paint()
-      }
-      frame = requestAnimationFrame(tick)
-    }
     const sync = () => {
-      if (frame !== undefined) cancelAnimationFrame(frame)
-      frame = undefined
+      scheduler.removeTrack(trackId)
       if (!visible) return
       paint()
       if (enabled && views.some(view => view.animated)) {
-        last = performance.now()
-        frame = requestAnimationFrame(tick)
+        scheduler.addTrack({
+          id: trackId,
+          targetFps: 30,
+          layer: 'base',
+          respectReducedMotion: false,
+          tick: (_now, dtMs) => {
+            if (!visible || !enabled) return false
+            elapsed += Math.min(100, Math.max(0, dtMs))
+            paint()
+            return true
+          }
+        })
       }
     }
     const observer = new IntersectionObserver(entries => {
@@ -85,7 +92,7 @@ export function MotionCanvas({ target, rule, sample, point, playing, closed }: P
       update.current = undefined
       visible = false
       observer.disconnect()
-      if (frame !== undefined) cancelAnimationFrame(frame)
+      scheduler.removeTrack(trackId)
       stage.traverse(item => { if (item instanceof Img) item.removeEventListener(ImgEvent.LOAD, sync) })
       for (const view of views) view.destroy()
       stage.destroy()

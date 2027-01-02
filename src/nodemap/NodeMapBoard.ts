@@ -51,8 +51,8 @@ const EDGE_DRAW_ORDER: readonly EdgeCategory[] = [
 ]
 
 const MAX_PARTICLES_PER_FRAME = 2800
-const PARTICLE_FRAME_INTERVAL_MS = 32
 const MOBILE_MOTION_MAX_DPR = 1.5
+const PARTICLE_TRACK_ID = 'nodemap:particles'
 
 function isMobileCoarseViewport(): boolean {
   if (typeof window === 'undefined') return false
@@ -169,9 +169,6 @@ export type NodeMapBoardCallbacks = {
  */
 export class NodeMapBoard extends Scene {
   private readonly controls: ViewportController
-  private readonly motionCanvas = document.createElement('canvas')
-  private readonly motionCtx: CanvasRenderingContext2D
-  private motionDpr = 1
   private dataset: GridDataset
   private spatial: GridSpatialIndex
   private batches = new Map<EdgeCategory, PathBatch>()
@@ -195,29 +192,26 @@ export class NodeMapBoard extends Scene {
 
   private lastClickSpot?: { x: number; y: number; index: number; candidateKey: string }
 
-  private rafId: number | null = null
-  private tickTimer: ReturnType<typeof setTimeout> | null = null
-  private lastMotionDrawTime = -Infinity
   private elapsedSec = 0
-  private lastTickTime: number | null = null
   private cleanedUp = false
+
+  get motionCanvas(): HTMLCanvasElement | null {
+    return this.overlayCanvas
+  }
 
   constructor(
     container: HTMLDivElement,
     initialDataset: GridDataset,
     private readonly callbacks: NodeMapBoardCallbacks
   ) {
-    super({ container })
+    super({
+      container,
+      overlay: true,
+      overlayMaxDpr: () => (isMobileCoarseViewport() ? MOBILE_MOTION_MAX_DPR : Infinity),
+      maxPixels: NODEMAP_PIXEL_BUDGET,
+      overlayRenderer: ctx => this.paintMotionOverlay(ctx)
+    })
     this.setViewPort(container.clientWidth || 800, container.clientHeight || 600)
-
-    this.motionCanvas.style.position = 'absolute'
-    this.motionCanvas.style.left = '0px'
-    this.motionCanvas.style.top = '0px'
-    this.motionCanvas.style.pointerEvents = 'none'
-    this.motionCanvas.setAttribute('aria-hidden', 'true')
-    container.appendChild(this.motionCanvas)
-    this.motionCtx = this.motionCanvas.getContext('2d') as CanvasRenderingContext2D
-    this.syncMotionCanvasSize()
 
     this.motionEnabled = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
@@ -241,7 +235,7 @@ export class NodeMapBoard extends Scene {
       hooks: {
         onGestureStateChange: active => {
           if (active) {
-            this.cancelLoopHandles()
+            this.scheduler.removeTrack(PARTICLE_TRACK_ID)
             container.style.cursor = 'grabbing'
             if (this.hovered) {
               this.hovered = null
@@ -270,14 +264,15 @@ export class NodeMapBoard extends Scene {
     this.controls.addEventListener(OrbitEvent.CHANGE, event => {
       this.callbacks.onZoomChange(this.camera.zoom)
       if (event.type === 'fly') this.flushRender()
-      else this.render()
-      this.drawMotionFrame()
+      else {
+        this.render()
+        this.drawMotionFrame()
+      }
     })
 
     this.add(new GridBaseLayer(ctx => this.paintBaseScene(ctx)))
 
     container.addEventListener('dblclick', this.onDoubleClick)
-    document.addEventListener('visibilitychange', this.onVisibilityChange)
 
     this.fitAll(false)
     this.ensureLoopState()
@@ -286,7 +281,6 @@ export class NodeMapBoard extends Scene {
   override setViewPort(width = 300, height = 150) {
     this.dpr = computeNodeMapDpr(readRawDeviceDpr(this.dpr), width, height)
     super.setViewPort(width, height)
-    if (this.motionCanvas) this.syncMotionCanvasSize()
     if (this.controls && this.dataset) {
       this.syncCameraLimits()
       this.controls.applyClamp()
@@ -317,18 +311,6 @@ export class NodeMapBoard extends Scene {
     this.controls.minZoom = Math.max(0.02, Math.min(0.05, Number((fitZoom * 0.65).toFixed(3))))
     this.controls.maxZoom = 3.2
     this.controls.applyClamp()
-  }
-
-  private syncMotionCanvasSize() {
-    const { viewportWidth, viewportHeight } = this.viewPort
-    const targetDpr = isMobileCoarseViewport() ? Math.min(this.dpr, MOBILE_MOTION_MAX_DPR) : this.dpr
-    this.motionDpr = targetDpr > 0 ? targetDpr : 1
-    const mw = Math.max(1, Math.trunc(viewportWidth * this.motionDpr))
-    const mh = Math.max(1, Math.trunc(viewportHeight * this.motionDpr))
-    this.motionCanvas.style.width = viewportWidth + 'px'
-    this.motionCanvas.style.height = viewportHeight + 'px'
-    if (this.motionCanvas.width !== mw) this.motionCanvas.width = mw
-    if (this.motionCanvas.height !== mh) this.motionCanvas.height = mh
   }
 
   getDataset(): GridDataset {
@@ -370,7 +352,6 @@ export class NodeMapBoard extends Scene {
   setMotionEnabled(enabled: boolean) {
     if (this.motionEnabled === enabled) return
     this.motionEnabled = enabled
-    this.lastTickTime = null
     this.drawMotionFrame()
     this.ensureLoopState()
   }
@@ -1082,7 +1063,7 @@ export class NodeMapBoard extends Scene {
   }
 
   private hasActiveAnimations(): boolean {
-    if (!this.motionEnabled || document.hidden) return false
+    if (!this.motionEnabled) return false
     if (this.selection || this.batchNodeIds.size > 0) return true
     for (const edge of this.dataset.edges) {
       if (this.shouldAnimateEdge(edge)) return true
@@ -1090,83 +1071,44 @@ export class NodeMapBoard extends Scene {
     return false
   }
 
-  private cancelLoopHandles() {
-    if (this.tickTimer !== null) {
-      clearTimeout(this.tickTimer)
-      this.tickTimer = null
-    }
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId)
-      this.rafId = null
-    }
-  }
-
-  private scheduleNextLoopTick(now: number) {
-    if (this.cleanedUp || this.rafId !== null || this.tickTimer !== null) return
-    const elapsedSinceDraw = now - this.lastMotionDrawTime
-    const waitMs = Math.max(0, Math.floor(PARTICLE_FRAME_INTERVAL_MS - elapsedSinceDraw - 10))
-    if (waitMs >= 12) {
-      this.tickTimer = setTimeout(() => {
-        this.tickTimer = null
-        if (this.cleanedUp || !this.motionEnabled || document.hidden) return
-        this.rafId = requestAnimationFrame(this.tick)
-      }, waitMs)
-    } else {
-      this.rafId = requestAnimationFrame(this.tick)
-    }
-  }
-
   private ensureLoopState() {
     if (this.cleanedUp) return
-    const needLoop =
-      !this.controls.isGestureActive && this.motionEnabled && !document.hidden && this.hasActiveAnimations()
+    const needLoop = !this.controls.isGestureActive && this.motionEnabled && this.hasActiveAnimations()
     if (needLoop) {
-      if (this.rafId === null && this.tickTimer === null) {
-        this.lastTickTime = performance.now()
-        this.scheduleNextLoopTick(this.lastTickTime)
+      if (!this.scheduler.hasTrack(PARTICLE_TRACK_ID)) {
+        this.scheduler.addTrack({
+          id: PARTICLE_TRACK_ID,
+          targetFps: 30,
+          layer: 'overlay',
+          respectReducedMotion: false,
+          tick: (_now, dtMs) => {
+            if (this.cleanedUp || this.controls.isGestureActive || !this.motionEnabled) return false
+            this.elapsedSec += Math.min(0.08, Math.max(0, dtMs / 1000))
+            this.drawMotionFrame()
+            return this.hasActiveAnimations()
+          }
+        })
       }
     } else {
-      this.cancelLoopHandles()
-      this.lastTickTime = null
-    }
-  }
-
-  private tick = (now: number) => {
-    this.rafId = null
-    if (this.cleanedUp) return
-
-    if (now - this.lastMotionDrawTime >= PARTICLE_FRAME_INTERVAL_MS) {
-      if (this.motionEnabled && !document.hidden) {
-        const dt = this.lastTickTime !== null ? Math.min(0.08, Math.max(0, (now - this.lastTickTime) / 1000)) : 0
-        this.elapsedSec += dt
-      }
-      this.lastTickTime = now
-      this.lastMotionDrawTime = now
-      this.drawMotionFrame()
-    }
-
-    if (!this.controls.isGestureActive && this.motionEnabled && !document.hidden && this.hasActiveAnimations()) {
-      this.scheduleNextLoopTick(now)
-    } else {
-      this.lastTickTime = null
+      this.scheduler.removeTrack(PARTICLE_TRACK_ID)
     }
   }
 
   drawMotionFrame() {
     if (this.cleanedUp) return
-    this.syncMotionCanvasSize()
-    const ctx = this.motionCtx
-    ctx.clearRect(0, 0, this.motionCanvas.width, this.motionCanvas.height)
+    this.drawOverlayFrame()
+  }
 
+  private paintMotionOverlay(ctx: CanvasRenderingContext2D) {
+    if (this.cleanedUp) return
     const palette = NODE_MAP_THEMES[this.theme]
     const zoom = Math.max(0.05, this.camera.zoom)
-    this.computeBoundsBox()
     const viewMin = this.bounds.min
     const viewMax = this.bounds.max
     const hasFocus = this.focusNodeIds.size > 0 || this.focusEdgeIds.size > 0 || this.batchNodeIds.size > 0 || this.batchEdgeIds.size > 0
 
     ctx.save()
-    ctx.scale(this.motionDpr, this.motionDpr)
+    ctx.scale(this.overlayDpr, this.overlayDpr)
     this.camera.transformInvert(ctx)
 
     // 1. 绘制潮流发光粒子与方向箭头（仅在动效开启时绘制动态流动；暂停时仍保留静态选中标记）
@@ -1381,25 +1323,12 @@ export class NodeMapBoard extends Scene {
     this.selectItem({ kind: chosen.kind, id: chosen.id, candidates }, false)
   }
 
-  private onVisibilityChange = () => {
-    if (document.hidden) {
-      this.cancelLoopHandles()
-      this.lastTickTime = null
-    } else {
-      this.ensureLoopState()
-    }
-  }
-
   override destroy() {
     if (this.cleanedUp) return
     this.cleanedUp = true
-    this.cancelLoopHandles()
+    this.scheduler.removeTrack(PARTICLE_TRACK_ID)
     this.container.removeEventListener('dblclick', this.onDoubleClick)
-    document.removeEventListener('visibilitychange', this.onVisibilityChange)
     this.controls.destroy()
-    this.motionCanvas.width = 0
-    this.motionCanvas.height = 0
-    this.motionCanvas.remove()
     this.batches.clear()
     super.destroy()
   }

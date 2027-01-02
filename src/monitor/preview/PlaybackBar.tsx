@@ -8,6 +8,7 @@ import {
 } from '@ant-design/icons'
 import { Select } from 'antd'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { getSharedAnimationScheduler } from '@dx/canvas'
 import type { Drawing } from '../model'
 import { getActiveDrawingPage } from '../pages'
 import {
@@ -22,6 +23,7 @@ import './playbackBar.scss'
 
 export type PlaybackSpeed = 0.5 | 1 | 2
 const SPEED_STEPS: readonly PlaybackSpeed[] = [0.5, 1, 2]
+let nextPlaybackTrackSeq = 0
 
 function scriptContainsSwitchControl(script: PlaybackScript): boolean {
   if (Object.keys(script.initialSwitches).length > 0) return true
@@ -80,6 +82,8 @@ export default function PlaybackBar({
   const [selectedScriptId, setSelectedScriptId] = useState<string>(() => builtinScripts[0].id)
   const [currentSec, setCurrentSec] = useState<number>(0)
   const currentSecRef = useRef<number>(0)
+  const trackIdRef = useRef<string>('')
+  if (!trackIdRef.current) trackIdRef.current = `playback-timeline-${++nextPlaybackTrackSeq}`
   const [isPlaying, setIsPlaying] = useState<boolean>(false)
   const [speed, setSpeed] = useState<PlaybackSpeed>(1)
   const speedRef = useRef<PlaybackSpeed>(1)
@@ -131,51 +135,48 @@ export default function PlaybackBar({
     applyAtTime(activeScript, 0)
   }, [activeScript, applyAtTime])
 
-  // 单一 requestAnimationFrame 时钟：仅跨越事件节点时才执行 applyPlaybackFrame，空帧 0 刷新 runtime
+  // 统一委托 AnimationScheduler 单 rAF 时钟：仅跨越事件节点时才执行 applyPlaybackFrame，空帧 0 刷新 runtime
   useEffect(() => {
     if (!isPlaying || isRecording) return
-    let rafId = 0
-    let lastTs: number | null = null
+    const scheduler = getSharedAnimationScheduler()
+    const remove = scheduler.addTrack({
+      id: trackIdRef.current,
+      targetFps: 60,
+      layer: 'base',
+      respectReducedMotion: false,
+      tick: (_now, dtMs) => {
+        const dtSec = Math.max(0, dtMs / 1000) * speedRef.current
+        const nextSec = Math.min(activeScript.durationSec, currentSecRef.current + dtSec)
+        currentSecRef.current = nextSec
+        setCurrentSec(nextSec)
+        onTimeChange(nextSec)
 
-    const tick = (now: number) => {
-      if (lastTs === null) {
-        lastTs = now
-      }
-      const dtSec = Math.max(0, (now - lastTs) / 1000) * speedRef.current
-      lastTs = now
-
-      const nextSec = Math.min(activeScript.durationSec, currentSecRef.current + dtSec)
-      currentSecRef.current = nextSec
-      setCurrentSec(nextSec)
-      onTimeChange(nextSec)
-
-      let nextEvIdx = -1
-      const cutoff = nextSec + 1e-6
-      for (let i = 0; i < activeScript.events.length; i++) {
-        if (activeScript.events[i].tSec <= cutoff) {
-          nextEvIdx = i
-        } else {
-          break
+        let nextEvIdx = -1
+        const cutoff = nextSec + 1e-6
+        for (let i = 0; i < activeScript.events.length; i++) {
+          if (activeScript.events[i].tSec <= cutoff) {
+            nextEvIdx = i
+          } else {
+            break
+          }
         }
-      }
 
-      if (nextEvIdx !== appliedEventIndexRef.current) {
-        const evaluated = evaluatePlaybackAt(activeScript, nextSec)
-        appliedEventIndexRef.current = evaluated.activeEventIndex
-        setActiveEventIndex(evaluated.activeEventIndex)
-        onApplyFrame(evaluated, hasSwitchControl)
-      }
+        if (nextEvIdx !== appliedEventIndexRef.current) {
+          const evaluated = evaluatePlaybackAt(activeScript, nextSec)
+          appliedEventIndexRef.current = evaluated.activeEventIndex
+          setActiveEventIndex(evaluated.activeEventIndex)
+          onApplyFrame(evaluated, hasSwitchControl)
+        }
 
-      if (nextSec >= activeScript.durationSec - 1e-6) {
-        setIsPlaying(false)
-        return
+        if (nextSec >= activeScript.durationSec - 1e-6) {
+          setIsPlaying(false)
+          return false
+        }
+        return true
       }
-      rafId = requestAnimationFrame(tick)
-    }
-
-    rafId = requestAnimationFrame(tick)
+    })
     return () => {
-      if (rafId) cancelAnimationFrame(rafId)
+      remove()
     }
   }, [isPlaying, isRecording, activeScript, hasSwitchControl, onApplyFrame, onTimeChange])
 

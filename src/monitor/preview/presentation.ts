@@ -3,13 +3,17 @@ import {
   Bounds,
   boundsInParent,
   Box,
+  computeVisualOverflowPad,
   Group,
   Img,
   Line,
+  type LodLevel,
   Matrix3,
   Object2D,
   Rect,
+  type Scene,
   type SceneRenderDecorator,
+  shouldSkipShadowForLod,
   type StandStyleType,
   Text,
   type ThemeColorRole,
@@ -435,6 +439,40 @@ function progress(
   ctx.fillRect(bar.rule.reverse ? (1 - ratio) * width : 0, 0, width * ratio, height)
 }
 
+function trendLiveDot(
+  ctx: CanvasRenderingContext2D,
+  lines: ReturnType<typeof seriesSegments>,
+  rawColor: string,
+  now: number,
+  palette?: ThemePaletteService
+) {
+  if (typeof ctx.createLinearGradient !== 'function') return
+  let latestSegPt: [number, number] | undefined
+  for (const line of lines) {
+    if (line.length >= 2) latestSegPt = line[line.length - 1]
+  }
+  if (!latestSegPt) return
+  const color = mapRole(rawColor, 'stroke', palette)
+  const [lx, ly] = latestSegPt
+  const wave = (now * 0.65) % 1
+  ctx.save()
+  ctx.translate(6, 6)
+  ctx.fillStyle = color
+  ctx.strokeStyle = color
+  ctx.save()
+  ctx.globalAlpha *= (1 - wave) * 0.38
+  ctx.lineWidth = 1.25
+  ctx.beginPath()
+  ctx.arc(lx, ly, 3.2 + wave * 4.4, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.restore()
+
+  ctx.beginPath()
+  ctx.arc(lx, ly, 2.5, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+
 function trend(
   ctx: CanvasRenderingContext2D,
   lines: ReturnType<typeof seriesSegments>,
@@ -442,7 +480,8 @@ function trend(
   plotHeight: number,
   now: number,
   liveSignal: boolean,
-  palette?: ThemePaletteService
+  palette?: ThemePaletteService,
+  drawLiveDot = true
 ) {
   const color = mapRole(rawColor, 'stroke', palette)
   ctx.save()
@@ -491,7 +530,7 @@ function trend(
   }
 
   // 在线有效信号时：在右端最新采样点绘制精密光核与微呼吸外环（离线/坏值不画活跃呼吸点）
-  if (richCanvas && liveSignal && latestSegPt) {
+  if (drawLiveDot && richCanvas && liveSignal && latestSegPt) {
     const [lx, ly] = latestSegPt
     const wave = (now * 0.65) % 1
     ctx.save()
@@ -711,6 +750,48 @@ export class Presentation {
     this.animated = this.node.visible && Boolean(flowRunning || blink?.active || (rotate?.active && this.origin) || tankRippling)
   }
 
+  get hasBaseMotion(): boolean {
+    const { rotate, bar } = this.effects
+    const widget = this.node.userData.widget
+    const tankRippling = Boolean(
+      bar?.active && bar.quality === 'good' && (widget === 'tank' || widget === 'tankIso')
+    )
+    return this.node.visible && Boolean((rotate?.active && this.origin) || tankRippling)
+  }
+
+  get hasOverlayMotion(): boolean {
+    const { flow, blink } = this.effects
+    const flowRunning = Boolean(
+      flow?.active && !this.flowSuppressed && !this.topologyDeEnergized && this.node instanceof Line
+    )
+    return this.node.visible && Boolean(flowRunning || blink?.active)
+  }
+
+  get isDelegatedBlinkOnOverlay(): boolean {
+    return Boolean(
+      this.node.visible &&
+      this.effects.blink?.active &&
+      this.effects.blink.rule.variant !== 'ripple'
+    )
+  }
+
+  setNow(seconds: number): void {
+    this.now = seconds
+  }
+
+  getBaseVisualSignature(): string {
+    const { color, bar, value, rotate } = this.effects
+    const colorSig = color ? `${color.quality}:${color.active}:${String(color.sample?.value)}` : ''
+    const rotateSig = rotate ? `${rotate.quality}:${rotate.active}` : ''
+    const barSig = bar ? `${bar.quality}:${bar.active}:${barRatio(bar.point, bar.sample?.value ?? null).toFixed(4)}` : ''
+    const textSig = this.node instanceof Text ? `${this.node.getText()}|${this.node.maxWidth ?? ''}` : ''
+    const trendSig =
+      value && this.node instanceof Rect && this.node.userData.widget === 'trend'
+        ? `${value.quality}:${value.active}:${this.lines.length}:${this.lines[this.lines.length - 1]?.length ?? 0}:${this.lines[this.lines.length - 1]?.at(-1)?.[1]?.toFixed(2) ?? ''}`
+        : ''
+    return `${this.node.visible ? 1 : 0}|${this.isDelegatedBlinkOnOverlay ? 1 : 0}|${this.tint ?? ''}|${this.topologyTint ?? ''}|${this.topologyAlpha}|${this.dimAlpha}|${colorSig}|${rotateSig}|${barSig}|${textSig}|${trendSig}`
+  }
+
   setDimAlpha(alpha: number) {
     const next = Math.max(0.05, Math.min(1, alpha))
     if (this.dimAlpha === next) return
@@ -795,9 +876,18 @@ export class Presentation {
     ctx.drawImage(this.tile.bitmap, offset.x, offset.y, size.x, size.y)
   }
 
-  paint(ctx: CanvasRenderingContext2D, defaultPaint: () => void, palette?: ThemePaletteService) {
+  paint(
+    ctx: CanvasRenderingContext2D,
+    defaultPaint: () => void,
+    palette?: ThemePaletteService,
+    lod: LodLevel = 0,
+    splitOverlay = false
+  ) {
     const { node, effects, now } = this
     const { blink, flow, bar, value } = effects
+    if (splitOverlay && this.isDelegatedBlinkOnOverlay) {
+      return
+    }
     const extTopo = activeTopologyPaintOverride
     const isDeEnergized = Boolean(extTopo) || this.topologyDeEnergized
     const effectiveTopoTint = extTopo?.color ?? this.topologyTint
@@ -810,8 +900,10 @@ export class Presentation {
       const wave = 0.5 + Math.cos(now * Math.PI * 2 * Math.min(1.5, blink.rule.speed)) / 2
       const breathe = blink.rule.variant === 'breathe'
       ctx.globalAlpha *= breathe ? 0.68 + 0.32 * wave : 0.4 + 0.6 * wave
-      ctx.shadowColor = mapRole(blink.rule.activeColor, 'shadow', palette)
-      ctx.shadowBlur = breathe ? 2 + 14 * wave : 7
+      if (!shouldSkipShadowForLod(lod)) {
+        ctx.shadowColor = mapRole(blink.rule.activeColor, 'shadow', palette)
+        ctx.shadowBlur = breathe ? 2 + 14 * wave : 7
+      }
     }
     const activeImgTint = effectiveTopoTint ?? this.tint
     const isTrend = node instanceof Rect && node.userData.widget === 'trend' && !!value
@@ -834,7 +926,7 @@ export class Presentation {
     } else {
       defaultPaint()
     }
-    if (flow?.active && !this.flowSuppressed && !isDeEnergized && node instanceof Line) {
+    if (!splitOverlay && flow?.active && !this.flowSuppressed && !isDeEnergized && node instanceof Line) {
       paintFlow(ctx, node, flow.rule, now, this.direction, palette)
     }
     if (value && node instanceof Rect && node.userData.widget === 'trend') {
@@ -846,10 +938,103 @@ export class Presentation {
         node.height,
         now,
         goodQuality && !isDeEnergized,
-        palette
+        palette,
+        !splitOverlay
       )
     }
-    if (blink?.active && blink.rule.variant === 'ripple') this.ripple(ctx, blink.rule, palette)
+    if (!splitOverlay && blink?.active && blink.rule.variant === 'ripple') {
+      this.ripple(ctx, blink.rule, palette)
+    }
+  }
+
+  /** 在前景 overlay 层独立绘制潮流流动、告警闪烁/呼吸、扩散波纹与实时趋势呼吸点（相机静止期底图 0 重绘） */
+  paintOverlayInWorld(
+    ctx: CanvasRenderingContext2D,
+    scene: Scene,
+    extTopoOverride?: TopologyNodeOverride
+  ) {
+    const { node, effects, now } = this
+    const { blink, flow, value } = effects
+    const isDeEnergized = Boolean(extTopoOverride) || this.topologyDeEnergized
+    const delegatedBlink = this.isDelegatedBlinkOnOverlay
+    const hasFlow = Boolean(flow?.active && !this.flowSuppressed && !isDeEnergized && node instanceof Line)
+    const hasRipple = Boolean(blink?.active && blink.rule.variant === 'ripple')
+    const hasTrendDot = Boolean(
+      value &&
+      node instanceof Rect &&
+      node.userData.widget === 'trend' &&
+      value.quality === 'good' &&
+      !isDeEnergized &&
+      this.lines.length >= 2
+    )
+    if (!delegatedBlink && !hasFlow && !hasRipple && !hasTrendDot) return
+
+    let ancestorAlpha = 1
+    for (let cur: Object2D | undefined = node; cur && cur !== (scene as unknown as Object2D); cur = cur.parent) {
+      if (!cur.visible) return
+      if (cur !== node && typeof cur.style?.globalAlpha === 'number') {
+        ancestorAlpha *= cur.style.globalAlpha
+      }
+    }
+
+    if (node.isEnableCamera && node.isHitBounds) {
+      const cull = scene.cullBounds ?? scene.bounds
+      const b = node.bounds
+      const absZ = Math.abs(scene.camera.zoom) || 1
+      const pad = computeVisualOverflowPad(node, absZ < 1 ? 1 / absZ : 1, blink?.active ? 44 : 8)
+      if (
+        b.max.x + pad < cull.min.x ||
+        b.min.x - pad > cull.max.x ||
+        b.max.y + pad < cull.min.y ||
+        b.min.y - pad > cull.max.y
+      ) {
+        return
+      }
+    }
+
+    const palette = scene.themePalette
+    const lod = scene.renderPassState.lod
+    ctx.save()
+    try {
+      if (node.isEnableCamera) scene.camera.transformInvert(ctx)
+      if (ancestorAlpha < 1) ctx.globalAlpha *= ancestorAlpha
+      const e = node.anchorWorldMatrixRef.elements
+      ctx.transform(e[0], e[1], e[3], e[4], e[6], e[7])
+
+      if (delegatedBlink) {
+        const prev = activeTopologyPaintOverride
+        activeTopologyPaintOverride = extTopoOverride ?? null
+        try {
+          this.paint(ctx, () => node.drawGeometry(ctx), palette, lod, false)
+        } finally {
+          activeTopologyPaintOverride = prev
+        }
+        return
+      }
+
+      const effectiveTopoAlpha = extTopoOverride ? extTopoOverride.alpha : this.topologyAlpha
+      const combinedAlpha = this.dimAlpha * effectiveTopoAlpha
+      if (combinedAlpha < 1) ctx.globalAlpha *= combinedAlpha
+
+      if (hasFlow) {
+        paintFlow(ctx, node as Line, flow!.rule, now, this.direction, palette)
+      }
+      if (hasTrendDot) {
+        const effectiveTopoTint = extTopoOverride?.color ?? this.topologyTint
+        trendLiveDot(
+          ctx,
+          this.lines,
+          effectiveTopoTint || this.tint || value!.rule.activeColor,
+          now,
+          palette
+        )
+      }
+      if (hasRipple) {
+        this.ripple(ctx, blink!.rule, palette)
+      }
+    } finally {
+      ctx.restore()
+    }
   }
 
   private ripple(ctx: CanvasRenderingContext2D, rule: Binding, palette?: ThemePaletteService) {
@@ -909,7 +1094,8 @@ export class Presentation {
 /** 创建测点绑定 SceneRenderDecorator（priority 默认为 0，卸载时自动恢复节点原始设计样式零残留） */
 export function createPresentationDecorator(
   views: Iterable<Presentation>,
-  priority = PRESENTATION_DECORATOR_PRIORITY
+  priority = PRESENTATION_DECORATOR_PRIORITY,
+  options?: { splitOverlay?: () => boolean }
 ): SceneRenderDecorator {
   const byNode = new Map<Object2D, Presentation>()
   for (const v of views) byNode.set(v.node, v)
@@ -922,7 +1108,8 @@ export function createPresentationDecorator(
         defaultPaint()
         return
       }
-      view.paint(ctx, defaultPaint, scene.themePalette)
+      const split = Boolean(options?.splitOverlay?.())
+      view.paint(ctx, defaultPaint, scene.themePalette, scene.renderPassState.lod, split)
     },
     onDetach() {
       for (const view of byNode.values()) view.restoreDesignState()

@@ -75,6 +75,7 @@ class Scene extends Group {
   get overlayCanvas(): HTMLCanvasElement | null { return this._overlaySurface.canvas }
   get overlayCtx(): CanvasRenderingContext2D | null { return this._overlaySurface.ctx }
   get overlayDpr(): number { return this._overlaySurface.dpr }
+  get hasPendingBaseRender(): boolean { return this.frame !== null || !this._overlaySurface.baseCacheValid }
 
   constructor(attr: SceneType) {
     super()
@@ -122,7 +123,6 @@ class Scene extends Group {
   setOverlayRenderer(renderer?: (ctx: CanvasRenderingContext2D, scene: Scene) => void): void {
     this.overlayRenderer = renderer
   }
-
   setInteractive(active: boolean): void {
     const next = Boolean(active)
     if (this.renderPassState.interactive === next) return
@@ -130,10 +130,7 @@ class Scene extends Group {
     this.renderPassState.interactive = next
     const nextLod = resolveLodLevel(this.camera.zoom, next)
     this.renderPassState.lod = nextLod
-    if (!next && prevLod !== nextLod) {
-      this.markFullRedraw()
-      this.scheduleRender()
-    }
+    if (!next && prevLod !== nextLod) { this.markFullRedraw(); this.scheduleRender() }
   }
 
   markFullRedraw(): void {

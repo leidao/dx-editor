@@ -5,10 +5,12 @@ import {
   DEFAULT_MAX_LAYER_PIXELS,
   Group,
   Line,
+  LOD_THRESHOLDS,
   Object2D,
   OrbitEvent,
   Rect,
   Scene,
+  shouldSkipShadowForLod,
   Text,
   Vector2,
   ViewportController,
@@ -82,9 +84,10 @@ export type CoLocatedState = {
   activeIndex: number
 }
 
-// 30fps 目标节拍留出 VSync 抖动与帧内耗时余量，确保 60Hz（每 2 帧）/ 120Hz（每 4 帧）稳定命中 30fps 不掉至 20fps
-const MOTION_FRAME_INTERVAL_MS = 30
-const MOBILE_MOTION_FRAME_INTERVAL_MS = 50
+const MOTION_TRACK_ID = 'monitor:motion'
+const PULSE_TRACK_ID = 'monitor:pulse'
+const HOVER_TRACK_ID = 'monitor:hover'
+const OVERLAY_FLUSH_TRACK_ID = 'monitor:overlay-flush'
 
 function isMobileCoarseViewport(): boolean {
   if (typeof window === 'undefined') return false
@@ -117,17 +120,19 @@ export class MonitorBoard extends Scene {
   private fitToWindow = true
   private pinned = false
   private resizeBoard: ResizeObserver
-  private animate?: number
-  private animateTimer?: ReturnType<typeof setTimeout>
   private pulseUntil = 0
   private pulseDuration = 1600
-  private pulseFrame?: number
   private lastFrame = -Infinity
   private elapsed = 0
   private rate = 1
   private previousTime?: number
   private playing = false
   private hasMotion = false
+  private hasBaseMotion = false
+  private pendingBaseFlush = false
+  private pendingOverlayFlush = false
+  private _overlayOnlyFrame = false
+  private readonly baseVisualSigs = new Map<Presentation, string>()
 
   // 大规模节点地图与全场景视野限位/性能加速状态
   private gridMode = false
@@ -141,7 +146,6 @@ export class MonitorBoard extends Scene {
   private full220Flow = false
   private hoveredEntityId = ''
   private hoveredNode?: Object2D
-  private hoverFrame?: number
   private pendingHover?: { clientX: number; clientY: number; pointerType: string }
   private gridWorldBounds?: { minX: number; minY: number; maxX: number; maxY: number }
   private focusEntities: ReadonlySet<string> | null = null
@@ -182,7 +186,31 @@ export class MonitorBoard extends Scene {
     private onViewportInteract?: () => void,
     private onPinchStart?: () => void
   ) {
-    super({ container, maxPixels: DEFAULT_MAX_LAYER_PIXELS })
+    super({
+      container,
+      maxPixels: DEFAULT_MAX_LAYER_PIXELS,
+      overlay: 'composite',
+      overlayRenderer: ctx => this.paintBoardOverlay(ctx)
+    })
+    this.scheduler.onAfterFrame(() => {
+      if (this.destroyedBoard) return
+      const needBase = this.pendingBaseFlush || this.hasPendingBaseRender
+      const needOverlay = this.pendingOverlayFlush
+      this.pendingBaseFlush = false
+      this.pendingOverlayFlush = false
+      if (needBase) {
+        this.cancelScheduledOverlayFrame()
+        this.flushRender()
+      } else if (needOverlay) {
+        this.cancelScheduledOverlayFrame()
+        this._overlayOnlyFrame = true
+        try {
+          this.flushRender()
+        } finally {
+          this._overlayOnlyFrame = false
+        }
+      }
+    })
     this.boundsLimitEnabled = initialBoundsLimit
     this.multiPageStage = isMultiPageDrawing(drawing)
     this.validPageLinkIds = this.multiPageStage
@@ -235,7 +263,17 @@ export class MonitorBoard extends Scene {
             clientY: event.clientY,
             pointerType: event.pointerType
           }
-          this.hoverFrame ??= requestAnimationFrame(this.flushHover)
+          if (!this.scheduler.hasTrack(HOVER_TRACK_ID)) {
+            this.scheduler.addTrack({
+              id: HOVER_TRACK_ID,
+              layer: 'overlay',
+              respectReducedMotion: false,
+              tick: () => {
+                this.flushHover()
+                return false
+              }
+            })
+          }
         },
         onPointerLeave: () => this.onLeave(),
         onTap: event => this.handleCanvasTap(event)
@@ -264,7 +302,11 @@ export class MonitorBoard extends Scene {
       beforeFrame: () => this.syncThemePaletteForFrame()
     })
     this.addDecorator(this.topologyDecorator)
-    this.addDecorator(createPresentationDecorator(this.effects))
+    this.addDecorator(
+      createPresentationDecorator(this.effects, undefined, {
+        splitOverlay: () => this._overlaySurface.mode !== false
+      })
+    )
     this.addDecorator(
       createPreviewTrendFrameDecorator(() =>
         this.isThemeRemapActive() ? this.canvasThemeProfile!.theme : null
@@ -288,7 +330,6 @@ export class MonitorBoard extends Scene {
     this.resizeBoard = new ResizeObserver(reframe)
     this.resizeBoard.observe(container)
     container.addEventListener('dblclick', this.onDblClick)
-    document.addEventListener('visibilitychange', this.onVisibilityChange)
     this.fit()
   }
 
@@ -474,6 +515,7 @@ export class MonitorBoard extends Scene {
     if (this.topologySimActive) {
       this.applyTopologyVisuals()
     }
+    this.invalidateBaseLayer()
     this.render()
   }
 
@@ -502,6 +544,7 @@ export class MonitorBoard extends Scene {
     this.topologyResult = result
     this.topologySimActive = Boolean(graph && result)
     this.applyTopologyVisuals()
+    this.invalidateBaseLayer()
     this.syncAnimationLoop()
     this.render()
   }
@@ -667,6 +710,7 @@ export class MonitorBoard extends Scene {
     this.applyFocusAlpha()
     this.syncFlowSuppression()
     this.updateLabelLod()
+    this.invalidateBaseLayer()
     this.syncAnimationLoop()
     this.render()
   }
@@ -724,7 +768,7 @@ export class MonitorBoard extends Scene {
     this.full220Flow = enabled
     this.syncFlowSuppression()
     this.syncAnimationLoop()
-    this.render()
+    this.scheduleBoardOverlayRender()
   }
 
   setLayerVisible(layerUuid: string, visible: boolean) {
@@ -897,6 +941,7 @@ export class MonitorBoard extends Scene {
       }
     }
     if (this.focusEntities) this.applyFocusAlpha()
+    this.invalidateBaseLayer()
     this.render()
   }
 
@@ -1093,11 +1138,30 @@ export class MonitorBoard extends Scene {
     this.render()
   }
 
-  private stopPulse() {
-    if (this.pulseFrame !== undefined) {
-      cancelAnimationFrame(this.pulseFrame)
-      this.pulseFrame = undefined
+  private cancelScheduledOverlayFrame() {
+    this.scheduler.removeTrack(OVERLAY_FLUSH_TRACK_ID)
+  }
+
+  private scheduleBoardOverlayRender() {
+    if (this.destroyedBoard) return
+    if (this.hasPendingBaseRender) {
+      this.render()
+      return
     }
+    if (this.scheduler.hasTrack(OVERLAY_FLUSH_TRACK_ID)) return
+    this.scheduler.addTrack({
+      id: OVERLAY_FLUSH_TRACK_ID,
+      layer: 'overlay',
+      respectReducedMotion: false,
+      tick: () => {
+        if (!this.destroyedBoard) this.pendingOverlayFlush = true
+        return false
+      }
+    })
+  }
+
+  private stopPulse() {
+    this.scheduler.removeTrack(PULSE_TRACK_ID)
     this.pulseUntil = 0
   }
 
@@ -1106,19 +1170,23 @@ export class MonitorBoard extends Scene {
     const dur = Math.max(200, durationMs)
     this.pulseDuration = dur
     this.pulseUntil = performance.now() + dur
-    const step = () => {
-      this.pulseFrame = undefined
-      if (!this.pointed || performance.now() >= this.pulseUntil) {
-        this.pulseUntil = 0
-        this.flushRender()
-        return
+    this.scheduler.addTrack({
+      id: PULSE_TRACK_ID,
+      targetFps: 60,
+      layer: 'overlay',
+      respectReducedMotion: false,
+      tick: nowMs => {
+        if (!this.pointed || nowMs >= this.pulseUntil) {
+          this.pulseUntil = 0
+          this.pendingOverlayFlush = true
+          return false
+        }
+        if (nowMs - this.lastFrame >= 8) {
+          this.pendingOverlayFlush = true
+        }
+        return true
       }
-      if (performance.now() - this.lastFrame >= 8) {
-        this.flushRender()
-      }
-      this.pulseFrame = requestAnimationFrame(step)
-    }
-    this.pulseFrame = requestAnimationFrame(step)
+    })
   }
 
   /** 在 2D / 2.5D 视图热切换后恢复当前选中实体的高亮锚点，不打断全局鸟瞰镜头 */
@@ -1265,15 +1333,11 @@ export class MonitorBoard extends Scene {
   }
 
   private cancelHoverFrame() {
-    if (this.hoverFrame !== undefined) {
-      cancelAnimationFrame(this.hoverFrame)
-      this.hoverFrame = undefined
-    }
+    this.scheduler.removeTrack(HOVER_TRACK_ID)
     this.pendingHover = undefined
   }
 
   private flushHover = () => {
-    this.hoverFrame = undefined
     const pending = this.pendingHover
     this.pendingHover = undefined
     if (!pending || this.controls.isGestureActive) return
@@ -1304,9 +1368,12 @@ export class MonitorBoard extends Scene {
         if (this.focusEntities) this.applyFocusAlpha()
         this.syncFlowSuppression()
         this.updateLabelLod()
+        this.invalidateBaseLayer()
         this.syncAnimationLoop()
+        this.pendingBaseFlush = true
+      } else {
+        this.pendingOverlayFlush = true
       }
-      this.flushRender()
     }
     if (this.onHover) {
       const effectivePageLink = target ? (sel?.pageLink ?? this.readValidDirectPageLink(target)) : undefined
@@ -1348,8 +1415,11 @@ export class MonitorBoard extends Scene {
         if (this.focusEntities) this.applyFocusAlpha()
         this.syncFlowSuppression()
         this.updateLabelLod()
+        this.invalidateBaseLayer()
+        this.render()
+      } else {
+        this.scheduleBoardOverlayRender()
       }
-      this.render()
     }
     this.onHover?.(undefined)
   }
@@ -1466,54 +1536,40 @@ export class MonitorBoard extends Scene {
   }
 
   private pauseAnimationTick() {
-    if (this.animateTimer !== undefined) {
-      clearTimeout(this.animateTimer)
-      this.animateTimer = undefined
-    }
-    if (this.animate !== undefined) {
-      cancelAnimationFrame(this.animate)
-      this.animate = undefined
-    }
-  }
-
-  private scheduleNextAnimationTick(now = performance.now()) {
-    if (this.destroyedBoard || this.animate !== undefined || this.animateTimer !== undefined) return
-    if (!isMobileCoarseViewport()) {
-      this.animate = requestAnimationFrame(this.tick)
-      return
-    }
-    const elapsedSinceLast = now - this.lastFrame
-    const waitMs = Math.max(0, Math.floor(MOBILE_MOTION_FRAME_INTERVAL_MS - elapsedSinceLast - 12))
-    if (waitMs >= 14) {
-      this.animateTimer = setTimeout(() => {
-        this.animateTimer = undefined
-        if (this.destroyedBoard || !this.playing || !this.hasMotion || document.hidden || this.controls.isGestureActive) {
-          return
-        }
-        this.animate = requestAnimationFrame(this.tick)
-      }, waitMs)
-    } else {
-      this.animate = requestAnimationFrame(this.tick)
-    }
-  }
-
-  private onVisibilityChange = () => {
-    if (document.hidden) {
-      this.pauseAnimationTick()
-      this.previousTime = undefined
-    } else {
-      this.syncAnimationLoop()
-    }
+    this.scheduler.removeTrack(MOTION_TRACK_ID)
   }
 
   private syncAnimationLoop() {
-    this.hasMotion = Boolean(this.vfx25d) || this.effects.some(effect => effect.animated && shown(effect.node))
-    if (this.playing && this.hasMotion && !document.hidden && !this.controls.isGestureActive) {
+    const hasBase = this.effects.some(eff => eff.hasBaseMotion && shown(eff.node))
+    const hasOverlay =
+      Boolean(this.vfx25d) || this.effects.some(eff => eff.hasOverlayMotion && shown(eff.node))
+    this.hasBaseMotion = hasBase
+    this.hasMotion = hasBase || hasOverlay
+    if (
+      this.playing &&
+      this.hasMotion &&
+      !this.scheduler.isDocumentHidden &&
+      !this.controls.isGestureActive
+    ) {
       this.previousTime ??= performance.now()
-      this.scheduleNextAnimationTick()
+      this.scheduler.addTrack({
+        id: MOTION_TRACK_ID,
+        targetFps: isMobileCoarseViewport() ? 24 : 30,
+        layer: hasBase ? 'base' : 'overlay',
+        respectReducedMotion: false,
+        tick: (nowMs, dtMs) => {
+          if (!this.playing || !this.hasMotion || this.controls.isGestureActive) return false
+          if (this.previousTime !== undefined && nowMs - this.previousTime > Math.max(500, dtMs + 120)) {
+            this.previousTime = nowMs - dtMs
+          }
+          if (this.hasBaseMotion) this.pendingBaseFlush = true
+          else this.pendingOverlayFlush = true
+          return true
+        }
+      })
     } else {
       this.pauseAnimationTick()
-      if (!this.playing || !this.hasMotion || document.hidden) {
+      if (!this.playing || !this.hasMotion || this.scheduler.isDocumentHidden) {
         this.previousTime = undefined
       }
     }
@@ -1521,26 +1577,28 @@ export class MonitorBoard extends Scene {
 
   update(snapshot: RuntimeSnapshot, motion: boolean, rate = 1) {
     this.latestSamples = snapshot.samples
-    for (const effect of this.effects) effect.update(snapshot)
+    const hadBaseMotion = this.hasBaseMotion
+    let baseVisualChanged = this.baseVisualSigs.size === 0
+    for (const effect of this.effects) {
+      effect.update(snapshot)
+      const nextSig = effect.getBaseVisualSignature()
+      if (this.baseVisualSigs.get(effect) !== nextSig) {
+        this.baseVisualSigs.set(effect, nextSig)
+        baseVisualChanged = true
+      }
+    }
     if (this.pointed && !visibleBounds(this.pointed)) this.clearFocus()
     this.playing = motion
     if (this.playing && rate !== this.rate) this.advanceClock()
     this.rate = rate
     this.syncAnimationLoop()
-    this.render()
-  }
-
-  private tick = (now: number) => {
-    this.animate = undefined
-    if (!this.playing || !this.hasMotion || document.hidden || this.controls.isGestureActive) return
-    const targetInterval = isMobileCoarseViewport()
-      ? MOBILE_MOTION_FRAME_INTERVAL_MS
-      : MOTION_FRAME_INTERVAL_MS
-    if (now - this.lastFrame >= targetInterval) {
-      this.flushRender()
-      this.lastFrame = Math.min(this.lastFrame, now)
+    if (baseVisualChanged || hadBaseMotion || this.hasBaseMotion || !this._overlaySurface.baseCacheValid) {
+      this.invalidateBaseLayer()
+      this.cancelScheduledOverlayFrame()
+      this.render()
+    } else {
+      this.scheduleBoardOverlayRender()
     }
-    this.scheduleNextAnimationTick(now)
   }
 
   private getLinePagePoints(line: Line): Vector2[] {
@@ -1596,6 +1654,7 @@ export class MonitorBoard extends Scene {
   private paintGridHighlight(ctx: CanvasRenderingContext2D) {
     const zoom = this.camera.zoom
     const isLight = this.gridThemeMode === 'light'
+    const skipShadow = shouldSkipShadowForLod(this.renderPassState.lod)
 
     // 1. 悬停微反馈（克制低饱和墨灰晕，零艳色干扰）
     const hovered = this.hoveredNode
@@ -1612,8 +1671,10 @@ export class MonitorBoard extends Scene {
           rawStroke === '#CBD5E1' || rawStroke === '#4A6991'
             ? isLight ? '#64748B' : '#94A3B8'
             : rawStroke
-        ctx.shadowColor = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(2, 8, 23, 0.45)'
-        ctx.shadowBlur = 4
+        if (!skipShadow) {
+          ctx.shadowColor = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(2, 8, 23, 0.45)'
+          ctx.shadowBlur = 4
+        }
         ctx.strokeStyle = hoverColor
         ctx.lineWidth = Math.min(6.4, Math.max(2.2, basePx + 0.75))
         this.strokePagePolyline(ctx, pts)
@@ -1926,32 +1987,31 @@ export class MonitorBoard extends Scene {
     }
   }
 
-  drawFrame() {
-    if (!this.effects) return
-    this.lastFrame = performance.now()
-    this.advanceClock()
-    applyFrame(this.effects, this.elapsed / 1000)
-    super.drawFrame()
-
-    const { ctx, dpr } = this
+  private paintBoardOverlay(ctx: CanvasRenderingContext2D) {
+    const { dpr } = this
     ctx.save()
     ctx.scale(dpr, dpr)
+    for (const eff of this.effects) {
+      eff.paintOverlayInWorld(ctx, this)
+    }
     ctx.textBaseline = 'middle'
     ctx.font = '600 12px Arial, sans-serif'
     const viewport = this.viewPort
     const zoom = this.camera.zoom
-    // A visible meter already spells out the quality. Keep the fallback on
-    // the wire when that meter is hidden or panned outside the viewport.
+    const lod = this.renderPassState.lod
     const inView = (bounds: Bounds) => {
       const p = this.getPageByWorld(bounds.x, bounds.y)
       return p.x >= 0 && p.y >= 0 && p.x <= viewport.viewportWidth && p.y <= viewport.viewportHeight
     }
     for (const { node, badge, badgeColor, flowFaultId } of this.effects) {
       if (!badge || !shown(node) || !Number.isFinite(node.bounds.x) || !Number.isFinite(node.bounds.maxY)) continue
+      const sw = node.bounds.width * zoom
+      const sh = node.bounds.height * zoom
+      if (lod === 2 && Math.max(sw, sh) < LOD_THRESHOLDS.lod2MinImagePx) continue
       if (flowFaultId && this.targets.hasReadout(flowFaultId, node.userData.entityId, inView)) continue
       const pos = this.getPageByWorld(node.bounds.x, node.bounds.maxY)
       drawBadge(ctx, badge, {
-        x: pos.x, bottom: pos.y, width: node.bounds.width * zoom, height: node.bounds.height * zoom
+        x: pos.x, bottom: pos.y, width: sw, height: sh
       }, viewport, badgeColor)
     }
     if (this.gridMode) {
@@ -1965,6 +2025,21 @@ export class MonitorBoard extends Scene {
     }
     this.paintMonitorHighlight(ctx)
     ctx.restore()
+  }
+
+  override drawFrame() {
+    if (!this.effects) return
+    this.cancelScheduledOverlayFrame()
+    this.lastFrame = performance.now()
+    this.advanceClock()
+    const sec = this.elapsed / 1000
+    if (this._overlayOnlyFrame && !this.hasPendingBaseRender) {
+      for (const eff of this.effects) eff.setNow(sec)
+      super.drawOverlayFrame()
+      return
+    }
+    applyFrame(this.effects, sec)
+    super.drawFrame()
   }
 
   /**
@@ -2751,15 +2826,16 @@ export class MonitorBoard extends Scene {
   destroy() {
     this.destroyedBoard = true
     this.playing = false
+    this.cancelScheduledOverlayFrame()
     this.stopPulse()
     this.cancelHoverFrame()
     this.pauseAnimationTick()
     this.resizeBoard.disconnect()
     this.container.removeEventListener('dblclick', this.onDblClick)
-    document.removeEventListener('visibilitychange', this.onVisibilityChange)
     this.controls.destroy()
     this.pointed = undefined
     this.hoveredNode = undefined
+    this.baseVisualSigs.clear()
     this.restoreTopologyVisuals()
     this.topologyConductiveNodes.clear()
     this.topologySwitchNodes.clear()

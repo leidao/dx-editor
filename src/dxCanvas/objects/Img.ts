@@ -256,10 +256,12 @@ export class Img extends Object2D {
     this.applyStyle(ctx)
     const raster = scene?.svgRasterService
     const palette = scene?.themePalette
+    const ws = this.worldScale
+    const uniformScale = Math.abs(Math.abs(ws.x) - Math.abs(ws.y)) <= 1e-4
     if (view) {
       const src = raster ? raster.resolveThemedVectorSource(image, palette) : image
       ctx.drawImage(src, view.x, view.y, view.width, view.height, offset.x, offset.y, size.x, size.y)
-    } else if (raster?.active) {
+    } else if (raster?.active && uniformScale) {
       const src = raster.resolveDrawSource(
         image,
         size.x,
