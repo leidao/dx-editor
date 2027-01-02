@@ -7,8 +7,8 @@ import { updateNodesCommand } from '@/dxEditor/commands/editorCommands'
 import { groupSelection, ungroupSelection } from '@/dxEditor/grouping'
 import { EditorEvent } from '@/dxEditor/event'
 import { useShortcutHint } from '@/dxEditor/components/toolbar/useShortcuts'
+import LazyChunkBoundary, { lazyRecoverable } from '@/dxEditor/components/LazyChunkBoundary'
 import BindingEditor, { type BindingEditorProps } from '@/monitor/BindingEditor'
-import MotionEditor from '@/monitor/MotionEditor'
 import { kindOf } from '@/monitor/references'
 import ProjectSettings, { CommitInput, type ProjectSettingsProps } from './ProjectSettings'
 import CanvasSettings from './canvasSetting'
@@ -21,6 +21,8 @@ import Connections from './Connections'
 import NumberInput from './components/numberInput'
 import { sharedValue } from './sharedValue'
 import './index.scss'
+
+const MotionEditor = lazyRecoverable(() => import('@/monitor/MotionEditor'))
 
 function Appearance({ editor, selected, revision }: { editor: ProjectSettingsProps['editor'], selected: Object2D[], revision: number }) {
   const hint = useShortcutHint(editor)
@@ -264,8 +266,8 @@ export default function RightPanel(props: ProjectSettingsProps & {
     </nav>
     <div className="dx-inspector-scroll" key={safeTab}>
       {!selected.length ? safeTab === 1 ? <CanvasSettings editor={editor} /> : <ProjectSettings {...props} />
-        : safeTab === 2 && single ? <MotionEditor key={single.uuid} editor={editor} target={single} onManage={onManage} initialEffect={motionFocus}
-            revision={props.revision} suspended={props.suspended} />
+        : safeTab === 2 && single ? <LazyChunkBoundary><MotionEditor key={single.uuid} editor={editor} target={single} onManage={onManage} initialEffect={motionFocus}
+            revision={props.revision} suspended={props.suspended} /></LazyChunkBoundary>
         : safeTab === 1 && single ? <BindingEditor key={single.uuid} editor={editor} target={single} onManage={onManage}
             initialEffect={single.uuid === props.bindingFor ? props.initialEffect : undefined}
             onMotion={effect => { setMotionFocusState({ uuid: single.uuid, effect }); setTab(2) }} />

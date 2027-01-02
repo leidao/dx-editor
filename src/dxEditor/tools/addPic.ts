@@ -6,7 +6,7 @@
  * @LastEditTime: 2024-11-05 16:21:13
  */
 
-import { EditorView } from '@/dxEditor'
+import type { EditorView } from '../editorTypes'
 import ToolBase from './toolBase'
 import { canonicalizeDraftObject, insertRecordsCommand } from '../commands/editorCommands'
 import { getCommandHost } from '../commands/runtime'

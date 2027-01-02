@@ -6,7 +6,7 @@
  * @LastEditTime: 2024-10-24 11:22:06
  */
 
-import { EditorView } from '@/dxEditor'
+import type { EditorView } from '../editorTypes'
 import ToolBase from './toolBase'
 export default class ToolOperationGraph extends ToolBase {
   readonly type = 'operationGraph'

@@ -8,7 +8,7 @@
 
 import ToolBase from './toolBase'
 import { EditorEvent } from '../event'
-import { EditorView } from '@/dxEditor'
+import type { EditorView } from '../editorTypes'
 class ToolManager {
   toolMap = new Map<string, ToolBase>()
   /**

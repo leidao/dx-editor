@@ -6,7 +6,7 @@
  * @LastEditTime: 2024-11-07 10:29:55
  */
 import type { StopId } from '#core/doc/types'
-import { EditorView } from "../index"
+import type { EditorView } from "../editorTypes"
 import { translateNodesCommand, updateNodesCommand } from '../commands/editorCommands'
 import { getCommandHost } from '../commands/runtime'
 import { pendingShape } from '../design'

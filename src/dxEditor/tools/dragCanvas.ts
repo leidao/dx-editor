@@ -6,7 +6,7 @@
  * @LastEditTime: 2024-10-29 16:32:49
  */
 
-import { EditorView } from '@/dxEditor'
+import type { EditorView } from '../editorTypes'
 import ToolBase from './toolBase'
 import { DragEvent, PointerEvent } from '@/dxEditor/event'
 import { IPointerEvent } from '@/dxCanvas/event'

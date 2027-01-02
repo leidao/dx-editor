@@ -1,5 +1,5 @@
 import { Bounds, Rect, Vector2 } from "@/dxCanvas";
-import { EditorView } from "..";
+import type { EditorView } from "../editorTypes";
 import { getEditingTextUuid, visibleBounds } from "../visibility";
 
 export class SelectArea {

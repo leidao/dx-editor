@@ -5,7 +5,7 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-01 16:35:15
  */
-import { EditorView } from '@/dxEditor'
+import type { EditorView } from '../editorTypes'
 import ToolBase from './toolBase'
 import { getClosestTimesVal } from '@/dxEditor/utils'
 import globalConfig from '@/dxEditor/config'

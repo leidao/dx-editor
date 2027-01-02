@@ -5,7 +5,7 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-05 17:42:04
  */
-import { EditorView } from '@/dxEditor'
+import type { EditorView } from '../editorTypes'
 import ToolBase from './toolBase'
 import globalConfig from '@/dxEditor/config'
 import { canonicalizeDraftObject, insertRecordsCommand } from '../commands/editorCommands'

@@ -6,8 +6,8 @@
  * @LastEditTime: 2024-10-24 11:31:44
  */
 
-import { EditorView } from "@/dxEditor"
-import EditTool from "./editTool"
+import type { EditorView } from "../../editorTypes"
+import type EditTool from "./editTool"
 import { IObject } from "@/dxCanvas"
 
 export function registerEditTool() {

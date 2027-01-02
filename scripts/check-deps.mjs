@@ -14,7 +14,7 @@ const STRIP_INDEX_RE = /\/index\.(?:tsx?|m?js)$/
 const FORBIDDEN_CORE_GLOBALS = new Set(['window', 'document'])
 const FORBIDDEN_CORE_PACKAGES = new Set(['react', 'react-dom', 'antd'])
 const CORE_LINE_WARN_LIMIT = 300
-const DEFAULT_CYCLE_CHECK_PREFIXES = ['src/core/', 'src/dxCanvas/', 'src/monitor/', 'src/shared/']
+const DEFAULT_CYCLE_CHECK_PREFIXES = ['src/']
 
 const FIX_GUIDES = {
   'DX-DEP-001':

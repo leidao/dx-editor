@@ -6,7 +6,7 @@
  * @LastEditTime: 2024-10-31 16:16:05
  */
 
-import { EditorView } from '@/dxEditor'
+import type { EditorView } from '../editorTypes'
 import { EditorEvent } from '../event'
 
 abstract class ToolBase {

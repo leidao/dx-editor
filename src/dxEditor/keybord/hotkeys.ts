@@ -13,7 +13,7 @@ import { getCommandHost } from '../commands/runtime'
 import { assertEditGeometry } from '@/monitor/document'
 import { designChildren, pendingShape, snapshotChildren } from '../design'
 import { Bounds, Group, type Object2D } from '@/dxCanvas'
-import { EditorView } from "@/dxEditor";
+import type { EditorView } from "../editorTypes";
 import { EditorEvent } from "../event";
 import { collectVisibleBoundsNodes, getEditingTextUuid, isVisibleInTree, visibleBounds } from '../visibility';
 import { remapCopiedLabelAnchors, remapWireConnections } from '../wireConnections';
