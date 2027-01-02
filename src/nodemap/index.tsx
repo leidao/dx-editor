@@ -23,7 +23,7 @@ import {
 import { App as AntApp } from 'antd'
 import FileSaver from 'file-saver'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/dxEditor/theme'
+import { getWorkbenchTheme, subscribeWorkbenchTheme, toggleWorkbenchTheme } from '@/shared/themeStore'
 import { GITHUB_REPO_URL } from '@/monitor/model'
 import { loadGridDatasetFromFile, loadInitialGridDataset } from './dataLoader'
 import { buildSyntheticGridPayload } from './demoData'

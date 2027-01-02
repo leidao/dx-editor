@@ -18,7 +18,7 @@
 - `ai/`：两段式读图摘要（`reader.ts`）、8 种局部改图 `EditOp` 解析/隔离预演/事务编译
 - `symbol/` & `svg/`：内置工业/电力符号目录、图片安全自检、`exportSvg`/`bakeSvg` 共享安全辅助（`svgSafe.ts`）
 - `theme/`：色彩数学、宋韵双主题画布调色板与白纸打印深墨转换（`printInk.ts`）
-- `formula/` & `interlock/` & `delivery/`：公式求值 DAG、电气五防闭锁与操作票、BOM/端子接线表与防注入 CSV
+- `formula/` & `interlock/` & `delivery/` & `text/`：公式求值 DAG、电气五防闭锁与操作票、BOM/端子表与防注入 CSV、电网文本归一化与拼音索引
 - `plugins/`：按需懒加载插件契约与注册表（`gridNodeMapPlugin.ts`）
 
 ### `pnpm run guard` 自动检查规则（`scripts/dep-baseline.json` 已清零为 `0` 条）

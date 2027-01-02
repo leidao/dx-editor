@@ -1116,4 +1116,29 @@ test('4.2 64KB 单图元烘焙体积上限、1.5MB 图元库总字节上限、ed
   assert.equal(renameOk.ok, true)
   assert.equal(renameOk.action, 'updated')
   assert.deepEqual(listCustomSymbols(editStorage).map(s => s.name), ['新名A', '原名B'])
+
+  // 4) 表格 strokeStyle 与 table.color 非白名单载荷统一走 sanitizeSvgPaintColor 回退（none / #1E293B）且必过 checkImage
+  const maliciousTableRect = new Rect({
+    position: [0, 0],
+    width: 120,
+    height: 48,
+    style: { fillStyle: '#ffffff', strokeStyle: 'url(#evil-stroke)', lineWidth: 1.5 },
+    userData: {
+      table: {
+        header: true,
+        color: 'expression(alert(1))',
+        fontSize: 12,
+        cells: [
+          ['列A', '列B'],
+          ['10', '20']
+        ]
+      }
+    }
+  })
+  const tableBaked = bakeSelectionToSvg([maliciousTableRect])
+  assert.equal(tableBaked.ok, true)
+  assert.equal(/evil-stroke|expression/i.test(tableBaked.svg), false)
+  assert.ok(tableBaked.svg.includes('stroke="none"'))
+  assert.ok(tableBaked.svg.includes('fill="#1E293B"'))
+  assert.doesNotThrow(() => checkImage(tableBaked.svgSrc))
 })

@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { test as baseTest } from '@playwright/test'
 import { expect, expectDrawing, load, openEditor, openEngineeringMenu, test } from './fixtures'
 
 test('?mode=nodemap loads full 2500+ synthetic grid with dual canvas, zero editor bundle leak, dark/light themes, omni-search, and 1-hop X-Ray', async ({ page }) => {
@@ -347,4 +348,98 @@ test('DX Editor「文件 → 打开示例」与「运行预览」及「运行查
 
   await page.getByRole('button', { name: '返回选图' }).click()
   await expect(runCardBtn).toBeVisible()
+})
+
+test('节点地图 2.5D 懒加载慢网竞态防回跳：加载途中切回 2D 平面拓扑后绝不被迟到响应覆盖回 2.5D', async ({ page }) => {
+  await page.goto('./?mode=viewer')
+  await page.getByRole('button', { name: /运行节点地图示例/ }).click()
+  const viewerDialog = page.getByRole('dialog', { name: '运行预览' })
+  await expect(viewerDialog).toBeVisible()
+  await expect(viewerDialog.getByRole('region', { name: '长洲电网运行工况' })).toBeVisible()
+
+  let delayedCount = 0
+  const isoRoutePattern = /nodemap\/iso25d|\/assets\/iso25d-/
+  await page.route(isoRoutePattern, async route => {
+    delayedCount += 1
+    await new Promise(resolve => setTimeout(resolve, 450))
+    await route.continue()
+  })
+
+  const btn2D = viewerDialog.getByRole('button', { name: '2D 平面拓扑' })
+  const btn25D = viewerDialog.getByRole('button', { name: '2.5D 立体沙盘' })
+  await expect(btn2D).toHaveAttribute('aria-pressed', 'true')
+  await expect(btn25D).toHaveAttribute('aria-pressed', 'false')
+
+  await btn25D.click()
+  await expect.poll(() => delayedCount).toBe(1)
+  await page.waitForTimeout(80)
+  await btn2D.click()
+
+  // 等待超过 450ms 延迟响应返回后，断言界面依然停留在 2D 平面拓扑与白昼亮色态，绝不回跳到 2.5D
+  await page.waitForTimeout(800)
+  expect(delayedCount).toBe(1)
+  await expect(btn2D).toHaveAttribute('aria-pressed', 'true')
+  await expect(btn25D).toHaveAttribute('aria-pressed', 'false')
+  await expect(viewerDialog.getByRole('button', { name: '深色' })).toBeVisible()
+  await expectDrawing(page, '.dx-run-canvas canvas')
+})
+
+baseTest('节点地图 2.5D 懒加载断网防崩溃：分包拉取失败弹出明确错误提示且全程 0 pageerror / 0 未捕获拒绝', async ({ page }) => {
+  const pageErrors: string[] = []
+  const unexpectedConsoleErrors: string[] = []
+  const abortedUrls = new Set<string>()
+  let abortedCount = 0
+
+  await page.addInitScript(() => {
+    ;(window as unknown as { __dxUnhandledRejections: string[] }).__dxUnhandledRejections = []
+    window.addEventListener('unhandledrejection', event => {
+      ;(window as unknown as { __dxUnhandledRejections: string[] }).__dxUnhandledRejections.push(
+        String(event.reason ?? 'unhandledrejection')
+      )
+    })
+  })
+
+  page.on('pageerror', err => {
+    pageErrors.push(err.stack || err.message)
+  })
+
+  page.on('console', msg => {
+    if (msg.type() !== 'error') return
+    const text = msg.text()
+    if (/Failed to load resource: net::ERR_FAILED/i.test(text)) return
+    for (const url of abortedUrls) {
+      if (text.includes(url)) return
+    }
+    unexpectedConsoleErrors.push(text.slice(0, 500))
+  })
+
+  await page.goto('./?mode=viewer')
+  await page.getByRole('button', { name: /运行节点地图示例/ }).click()
+  const viewerDialog = page.getByRole('dialog', { name: '运行预览' })
+  await expect(viewerDialog).toBeVisible()
+  await expect(viewerDialog.getByRole('region', { name: '长洲电网运行工况' })).toBeVisible()
+
+  const isoRoutePattern = /nodemap\/iso25d|\/assets\/iso25d-/
+  await page.route(isoRoutePattern, async route => {
+    abortedCount += 1
+    abortedUrls.add(route.request().url().split('?', 1)[0])
+    await route.abort('failed')
+  })
+
+  await viewerDialog.getByRole('button', { name: '2.5D 立体沙盘' }).click()
+  await expect.poll(() => abortedCount).toBe(1)
+  await expect(page.locator('.ant-message-error').last()).toContainText(
+    '加载节点地图扩展失败，请检查网络后重试'
+  )
+
+  await expect(viewerDialog.getByRole('button', { name: '2D 平面拓扑' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(viewerDialog.getByRole('button', { name: '2.5D 立体沙盘' })).toHaveAttribute('aria-pressed', 'false')
+  await expectDrawing(page, '.dx-run-canvas canvas')
+
+  const unhandledRejections = await page.evaluate(
+    () => (window as unknown as { __dxUnhandledRejections: string[] }).__dxUnhandledRejections
+  )
+  expect(unhandledRejections).toEqual([])
+  expect(pageErrors).toEqual([])
+  expect(unexpectedConsoleErrors).toEqual([])
 })

@@ -47,6 +47,11 @@ describe('src/core/svg/svgSafe 共享 SVG 安全辅助函数', () => {
     assert.equal(isSafeSvgPaintColor('#fff" onload="alert(1)'), false)
     assert.equal(isSafeSvgPaintColor('red; stroke: url(javascript:1)'), false)
     assert.equal(sanitizeSvgPaintColor('url(#x)', '#000000'), '#000000')
+    // bakeTable 表格文字颜色（默认 #1E293B）与网格线描边（默认 none）白名单回退校验
+    assert.equal(sanitizeSvgPaintColor('url(#evil-table)', '#1E293B'), '#1E293B')
+    assert.equal(sanitizeSvgPaintColor('', '#1E293B'), '#1E293B')
+    assert.equal(sanitizeSvgPaintColor('expression(alert(1))', 'none'), 'none')
+    assert.equal(sanitizeSvgPaintColor('#334155', 'none'), '#334155')
   })
 
   it('严格隔离双安全边界：exportSvg 输出标准 XML 实体，bakeSvg 输出零 & / 零 @ / 零 url( 安全文本且必过 checkImage 同级校验', () => {

@@ -24,7 +24,7 @@ const FIX_GUIDES = {
   'DX-DEP-003':
     '修复指引：src/monitor/preview/ 禁止对 src/nodemap/ 产生运行时导入。请经 #core/plugins/ 注册表或纯数据契约解耦，或改用 import type。',
   'DX-DEP-004':
-    '修复指引：src/shared/ 作为跨模块共享底层，严禁反向运行时依赖 src/dxEditor/、src/monitor/ 或 src/nodemap/。',
+    '修复指引：src/shared/ 作为跨模块共享底层，内部源码运行时依赖采用白名单制（仅允许依赖 src/shared/、src/core/、src/dxCanvas/ 及第三方包），严禁依赖 src/dxEditor/、src/monitor/、src/nodemap/ 或 src/App.tsx、src/main.tsx 等上层入口。',
   'DX-CYCLE-001':
     '修复指引：检测到运行时循环依赖（Tarjan SCC）。请将双向共享契约抽离至独立类型/纯数据模块，或将仅类型引用改为 import type，保持严格单向 DAG。'
 }
@@ -526,20 +526,20 @@ export function checkDeps({
       for (const imp of runtimeImports) {
         const resolved = resolveImportTarget(fromRel, imp.specifier)
         if (resolved.kind !== 'internal') continue
-        if (
-          resolved.target === 'src/dxEditor' ||
-          resolved.target.startsWith('src/dxEditor/') ||
-          resolved.target === 'src/monitor' ||
-          resolved.target.startsWith('src/monitor/') ||
-          resolved.target === 'src/nodemap' ||
-          resolved.target.startsWith('src/nodemap/')
-        ) {
+        const allowedInShared =
+          resolved.target === 'src/shared' ||
+          resolved.target.startsWith('src/shared/') ||
+          resolved.target === 'src/core' ||
+          resolved.target.startsWith('src/core/') ||
+          resolved.target === 'src/dxCanvas' ||
+          resolved.target.startsWith('src/dxCanvas/')
+        if (!allowedInShared) {
           errors.push({
             rule: 'DX-DEP-004',
             from: fromRel,
             line: imp.line,
             target: resolved.target,
-            detail: `发现反向跨层运行时依赖：${fromRel} -> ${resolved.target}（原导入 "${imp.specifier}"）`,
+            detail: `发现超出白名单的跨层运行时依赖：${fromRel} -> ${resolved.target}（原导入 "${imp.specifier}"，src/shared/ 仅允许引用 src/shared/、src/core/、src/dxCanvas/）`,
             guide: FIX_GUIDES['DX-DEP-004']
           })
         }

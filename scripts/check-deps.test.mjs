@@ -117,23 +117,48 @@ test('DX-DEP-002 & DX-DEP-003：拦截新增跨层运行时导入与动态 impor
   }
 })
 
-test('DX-DEP-004 & DX-CYCLE-001：拦截 src/shared 反向依赖与 Tarjan SCC 运行时循环依赖，放行纯 import type 双向引用', () => {
+test('DX-DEP-004 & DX-CYCLE-001：白名单拦截 src/shared 越界依赖（含上层目录与入口文件 App/main）及 Tarjan SCC 运行时循环依赖，放行白名单目录与纯 import type', () => {
   const { dir, baselinePath } = makeTempFixture({
+    'src/App.tsx': 'export const App = () => null\nexport type AppMode = "edit" | "preview"\n',
+    'src/main.tsx': 'export const boot = 1\n',
+    'src/dxCanvas/index.ts': 'export class Vector2 {}\n',
     'src/dxEditor/a.ts': "import { bVal } from './b'\nexport const aVal = bVal + 1\n",
     'src/dxEditor/b.ts': "import { aVal } from './a'\nexport const bVal = aVal + 1\n",
     'src/core/typeA.ts': "import type { TypeB } from '#core/typeB'\nexport type TypeA = { b?: TypeB }\nexport const x = 1\n",
     'src/core/typeB.ts': "import type { TypeA } from '#core/typeA'\nimport { x } from '#core/typeA'\nexport type TypeB = { a?: TypeA }\nexport const y = x + 1\n",
-    'src/shared/badShared.ts': "import { aVal } from '@/dxEditor/a'\nexport const s = aVal\n"
+    'src/shared/goodShared.ts':
+      "import { x } from '#core/typeA'\nimport { Vector2 } from '@/dxCanvas'\nimport type { AppMode } from '@/App'\nexport type M = AppMode\nexport const ok = [x, Vector2]\n",
+    'src/shared/badShared.ts': "import { aVal } from '@/dxEditor/a'\nexport const s = aVal\n",
+    'src/shared/badEntryApp.ts': "import { App } from '@/App'\nexport const appRef = App\n",
+    'src/shared/badEntryMain.ts': "import { boot } from '../main'\nexport const bRef = boot\n"
   })
 
   try {
     const res = checkDeps({
       rootDir: dir,
       baselinePath,
-      cycleCheckPrefixes: ['src/core/', 'src/dxCanvas/', 'src/dxEditor/', 'src/monitor/', 'src/shared/']
+      cycleCheckPrefixes: ['src/']
     })
     assert.equal(res.ok, false)
-    assert.equal(res.errors.some(e => e.rule === 'DX-DEP-004' && e.from === 'src/shared/badShared.ts'), true)
+    assert.equal(res.errors.some(e => e.from === 'src/shared/goodShared.ts'), false)
+    assert.equal(
+      res.errors.some(
+        e => e.rule === 'DX-DEP-004' && e.from === 'src/shared/badShared.ts' && e.target === 'src/dxEditor/a'
+      ),
+      true
+    )
+    assert.equal(
+      res.errors.some(
+        e => e.rule === 'DX-DEP-004' && e.from === 'src/shared/badEntryApp.ts' && e.target === 'src/App'
+      ),
+      true
+    )
+    assert.equal(
+      res.errors.some(
+        e => e.rule === 'DX-DEP-004' && e.from === 'src/shared/badEntryMain.ts' && e.target === 'src/main'
+      ),
+      true
+    )
     assert.equal(res.errors.some(e => e.rule === 'DX-CYCLE-001' && e.detail.includes('src/dxEditor/a.ts')), true)
     assert.equal(res.errors.some(e => e.detail.includes('src/core/typeA.ts')), false)
   } finally {

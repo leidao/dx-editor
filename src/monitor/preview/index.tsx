@@ -194,9 +194,25 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     ((dataset: GridNodeMapMeta['dataset'], proj: Drawing['project']) => Grid25DBundle) | null
   >(null)
   const [gridRegime, setGridRegime] = useState<TideRegimeKey>('sp')
+  const gridRegimeRef = useRef<TideRegimeKey>(gridRegime)
+  gridRegimeRef.current = gridRegime
   const [gridPreset, setGridPreset] = useState<GridPresetKey>('all')
   const [gridDimension, setGridDimension] = useState<'2d' | '25d'>('2d')
   const [gridTheme, setGridTheme] = useState<'dark' | 'light'>('light')
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+  const gridDimensionIntentRef = useRef<{ dim: '2d' | '25d'; seq: number }>({
+    dim: '2d',
+    seq: 0
+  })
+  const pending25DLoadRef = useRef<Promise<
+    ((dataset: GridNodeMapMeta['dataset'], proj: Drawing['project']) => Grid25DBundle) | undefined
+  > | null>(null)
   const [show220Lines, setShow220Lines] = useState(true)
   const [full220Flow, setFull220Flow] = useState(false)
   const [showLabels, setShowLabels] = useState(true)
@@ -1260,29 +1276,33 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     return () => window.removeEventListener('pointerdown', onPointerDown, true)
   }, [pageMenuOpen])
 
+  const requestGrid25DBuilder = useCallback(() => {
+    if (!pending25DLoadRef.current) {
+      pending25DLoadRef.current = loadGridNodeMapPlugin()
+        .then(plugin => plugin?.load25DBuilder())
+        .finally(() => {
+          pending25DLoadRef.current = null
+        })
+    }
+    return pending25DLoadRef.current
+  }, [])
+
   useEffect(() => {
     if (!gridMap || gridMeta) return
     let active = true
     void loadGridNodeMapPlugin()
       .then(plugin => plugin?.ensureMeta())
       .then(loaded => {
-        if (!active || !loaded) return
+        if (!active || !mountedRef.current || !loaded) return
         setGridMeta(loaded)
-        runtime.setSimulation(createGridNodeMapSampler('sp', loaded))
+        runtime.setSimulation(createGridNodeMapSampler(gridRegimeRef.current, loaded))
+      })
+      .catch(() => {
+        if (!active || !mountedRef.current) return
+        message.error('加载节点地图扩展失败，请检查网络后重试')
       })
     return () => { active = false }
-  }, [gridMap, gridMeta, runtime])
-
-  useEffect(() => {
-    if (!gridMap || gridDimension !== '25d' || grid25DBuilder) return
-    let active = true
-    void loadGridNodeMapPlugin()
-      .then(plugin => plugin?.load25DBuilder())
-      .then(builder => {
-        if (active && builder) setGrid25DBuilder(() => builder)
-      })
-    return () => { active = false }
-  }, [gridMap, gridDimension, grid25DBuilder])
+  }, [gridMap, gridMeta, runtime, message])
 
   const alarms = live.alarms.filter(alarm => alarmState(alarm) === 'active')
   const good = Object.values(live.samples).filter(sample => sample.quality === 'good').length
@@ -1519,21 +1539,45 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
   }, [navStack.length, handleNavigateToCrumb])
 
   const handleGridDimensionChange = useCallback((next: '2d' | '25d') => {
-    if (next === '2d' || grid25DBuilder) {
-      setGridDimension(next)
-      // 切入 2.5D 立体沙盘自动启用深色赛博全息主题以呈现最佳光柱与飞线辉光对比；切回 2D 恢复清透白昼制图
-      setGridTheme(next === '25d' ? 'dark' : 'light')
+    const nextSeq = gridDimensionIntentRef.current.seq + 1
+    gridDimensionIntentRef.current = { dim: next, seq: nextSeq }
+    if (next === '2d') {
+      setGridDimension('2d')
+      setGridTheme('light')
       return
     }
-    void loadGridNodeMapPlugin()
-      .then(plugin => plugin?.load25DBuilder())
+    if (grid25DBuilder) {
+      setGridDimension('25d')
+      // 切入 2.5D 立体沙盘自动启用深色赛博全息主题以呈现最佳光柱与飞线辉光对比；切回 2D 恢复清透白昼制图
+      setGridTheme('dark')
+      return
+    }
+    void requestGrid25DBuilder()
       .then(builder => {
-        if (!builder) return
+        if (!mountedRef.current || !builder) return
         setGrid25DBuilder(() => builder)
-        setGridDimension('25d')
-        setGridTheme('dark')
+        if (
+          gridDimensionIntentRef.current.dim === '25d' &&
+          gridDimensionIntentRef.current.seq === nextSeq
+        ) {
+          setGridDimension('25d')
+          setGridTheme('dark')
+        }
       })
-  }, [grid25DBuilder])
+      .catch(() => {
+        if (!mountedRef.current) return
+        if (
+          gridDimensionIntentRef.current.dim === '25d' &&
+          gridDimensionIntentRef.current.seq === nextSeq
+        ) {
+          gridDimensionIntentRef.current = {
+            dim: '2d',
+            seq: gridDimensionIntentRef.current.seq + 1
+          }
+        }
+        message.error('加载节点地图扩展失败，请检查网络后重试')
+      })
+  }, [grid25DBuilder, message, requestGrid25DBuilder])
 
   const handleRegimeChange = useCallback((next: TideRegimeKey) => {
     setGridRegime(next)

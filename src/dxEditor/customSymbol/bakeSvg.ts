@@ -416,6 +416,11 @@ function bakeTable(
   bctx: BakeContext
 ): string {
   const { cells, header, color, fontSize } = table
+  const safeStroke =
+    typeof strokeStyle === 'string' && hasInk(strokeStyle)
+      ? sanitizeSvgPaintColor(strokeStyle, 'none')
+      : 'none'
+  const safeColor = sanitizeSvgPaintColor(color, '#1E293B')
   const rows = cells.length
   const cols = cells[0]?.length ?? 0
   if (!rows || !cols) return ''
@@ -438,7 +443,7 @@ function bakeTable(
       `<rect x="${fmt(hx)}" y="${fmt(hy)}" width="${fmt(rw)}" height="${fmt(Math.abs(h))}" fill="rgba(67, 133, 216, 0.12)" stroke="none"/>`
     )
   }
-  if (strokeStyle && hasInk(strokeStyle)) {
+  if (safeStroke !== 'none') {
     const segs: string[] = []
     for (let i = 1; i < rows; i++) {
       segs.push(`M0 ${fmt(h * i)} L${fmt(width)} ${fmt(h * i)}`)
@@ -447,7 +452,7 @@ function bakeTable(
       segs.push(`M${fmt(w * j)} 0 L${fmt(w * j)} ${fmt(height)}`)
     }
     if (segs.length) {
-      parts.push(`<path d="${segs.join(' ')}" fill="none"${attr('stroke', strokeStyle)} stroke-width="${fmt(lineWidth)}"/>`)
+      parts.push(`<path d="${segs.join(' ')}" fill="none"${attr('stroke', safeStroke)} stroke-width="${fmt(lineWidth)}"/>`)
     }
   }
 
@@ -466,7 +471,7 @@ function bakeTable(
       const cx = (j + 0.5) * w
       const cy = (i + 0.5) * h
       parts.push(
-        `<text x="${fmt(cx)}" y="${fmt(cy)}"${attr('fill', color)} stroke="none"` +
+        `<text x="${fmt(cx)}" y="${fmt(cy)}"${attr('fill', safeColor)} stroke="none"` +
         ` font-size="${fmt(size)}" font-weight="${weight}" font-family="${SAFE_TABLE_FONT_FAMILY}"` +
         ` text-anchor="middle" dominant-baseline="central">${safeText}</text>`
       )
