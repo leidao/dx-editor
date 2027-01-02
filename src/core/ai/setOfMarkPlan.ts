@@ -203,6 +203,7 @@ export function planSetOfMark(doc: Drawing, options: SetOfMarkPlanOptions = {}):
     }
   }
 
+  collidingTextCands.sort((a, b) => b.priority - a.priority)
   const totalVisibleObjects = inViewPrimaries.length + inViewTexts.length
   const shouldIncludeExtraLabels = Boolean(options.includeAllLabels) || totalVisibleObjects <= 25
   const chosenColliding = collidingTextCands.slice(0, Math.min(maxColliding, maxMarks))

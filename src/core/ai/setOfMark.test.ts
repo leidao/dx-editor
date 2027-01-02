@@ -8,19 +8,12 @@ import { computeBoxIoU, planSetOfMark } from '#core/ai/setOfMarkPlan'
 import { anchorSyncHook, getLabelAnchor } from '#core/doc/anchor'
 import { createDocStore } from '#core/doc/store'
 import { makeBaseProject } from '#core/doc/testFixtures'
-import { boxesOverlap, computeIndexedWorldAabb } from '#core/geometry/bounds2d'
+import { boxesOverlap, computeIndexedWorldAabb, type WorldAabb } from '#core/geometry/bounds2d'
 import { wireEndpointSyncHook } from '#core/topology/wireData'
 import type { Drawing, IObject } from '#core/types'
 
-const chengjiangRaw = fs.readFileSync(
-  new URL('../../../examples/chengjiang-110kV.json', import.meta.url),
-  'utf8'
-)
-
-function loadChengjiangCopy(): Drawing {
-  return JSON.parse(chengjiangRaw) as Drawing
-}
-
+const chengjiangRaw = fs.readFileSync(new URL('../../../examples/chengjiang-110kV.json', import.meta.url), 'utf8')
+const loadChengjiangCopy = (): Drawing => JSON.parse(chengjiangRaw) as Drawing
 const SAFE_SVG = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>'
 
 test('moveLabel：显式挂靠标签更新 anchor.dx/dy + summarizeDrawing 携带 { uuid, text, side } + 1 步 undo', () => {
@@ -29,21 +22,11 @@ test('moveLabel：显式挂靠标签更新 anchor.dx/dy + summarizeDrawing 携�
     project: makeBaseProject(),
     children: [
       {
-        tag: 'Img',
-        uuid: 'dev-qf1',
-        name: '进线断路器',
-        position: [200, 200],
-        size: [40, 60],
-        src: SAFE_SVG,
+        tag: 'Img', uuid: 'dev-qf1', name: '进线断路器', position: [200, 200], size: [40, 60], src: SAFE_SVG,
         userData: { symbolId: '断路器2', portSize: [40, 60], ellipseData: [{ x: 20, y: 0 }, { x: 20, y: 60 }] }
       },
       {
-        tag: 'Text',
-        uuid: 'lbl-qf1',
-        name: 'QF1',
-        text: 'QF1',
-        position: [252, 230],
-        rotate: 0,
+        tag: 'Text', uuid: 'lbl-qf1', name: 'QF1', text: 'QF1', position: [252, 230], rotate: 0,
         style: { fontSize: 14, textAlign: 'left', textBaseline: 'middle' },
         userData: { anchor: { id: 'dev-qf1', dx: 32, dy: 0 } }
       }
@@ -122,14 +105,7 @@ test('EditOp.move：目标为 Text 且未显式传 gap 时默认 gap = 8px（设
     children: [
       { tag: 'Img', uuid: 'host-a', name: 'A', position: [300, 200], size: [40, 40], src: SAFE_SVG },
       { tag: 'Img', uuid: 'dev-b', name: 'B', position: [100, 100], size: [40, 40], src: SAFE_SVG },
-      {
-        tag: 'Text',
-        uuid: 'txt-free',
-        name: '说明',
-        text: '测试标签',
-        position: [100, 200],
-        style: { fontSize: 14, textAlign: 'left', textBaseline: 'top' }
-      }
+      { tag: 'Text', uuid: 'txt-free', name: '说明', text: '测试标签', position: [100, 200], style: { fontSize: 14, textAlign: 'left', textBaseline: 'top' } }
     ]
   }
   const store = createDocStore(doc, { derive: [wireEndpointSyncHook, anchorSyncHook] })
@@ -174,41 +150,21 @@ test('planSetOfMark：宿主中心距 >= 28px 密集阵列全部角标 IoU = 0�
   for (let row = 0; row < 6; row++) {
     for (let col = 0; col < 6; col++) {
       const idx = row * 6 + col + 1
-      spacedChildren.push({
-        tag: 'Img',
-        uuid: `dev-${idx}`,
-        name: `设备${idx}`,
-        position: [120 + col * 32, 120 + row * 32],
-        size: [16, 16],
-        src: SAFE_SVG
-      })
+      spacedChildren.push({ tag: 'Img', uuid: `dev-${idx}`, name: `设备${idx}`, position: [120 + col * 32, 120 + row * 32], size: [16, 16], src: SAFE_SVG })
     }
   }
   const spacedDoc: Drawing = { schemaVersion: 2, project: makeBaseProject(), children: spacedChildren }
-  const plan = planSetOfMark(spacedDoc, {
-    viewportWorld: { minX: 0, minY: 0, maxX: 640, maxY: 480 },
-    viewportWidth: 640,
-    viewportHeight: 480
-  })
+  const plan = planSetOfMark(spacedDoc, { viewportWorld: { minX: 0, minY: 0, maxX: 640, maxY: 480 }, viewportWidth: 640, viewportHeight: 480 })
   assert.ok(plan.marks.length >= 20)
   for (let i = 0; i < plan.marks.length; i++) {
     for (let j = i + 1; j < plan.marks.length; j++) {
-      assert.equal(
-        computeBoxIoU(plan.marks[i].badgeWorldBox, plan.marks[j].badgeWorldBox),
-        0,
-        `角标 ${plan.marks[i].token} 与 ${plan.marks[j].token} 严禁重叠`
-      )
+      assert.equal(computeBoxIoU(plan.marks[i].badgeWorldBox, plan.marks[j].badgeWorldBox), 0, `角标 ${plan.marks[i].token} 与 ${plan.marks[j].token} 严禁重叠`)
     }
   }
 
   // 构造 40 个完全同坐标贴死的对象：无安全空位时必须舍弃低优先角标记录 truncatedCount，保留角标仍 100% IoU = 0
   const stacked: IObject[] = Array.from({ length: 40 }, (_, i) => ({
-    tag: 'Img',
-    uuid: `stack-${i}`,
-    name: `叠放${i}`,
-    position: [200, 200],
-    size: [14, 14],
-    src: SAFE_SVG
+    tag: 'Img', uuid: `stack-${i}`, name: `叠放${i}`, position: [200, 200], size: [14, 14], src: SAFE_SVG
   }))
   const stackedPlan = planSetOfMark({ schemaVersion: 2, project: makeBaseProject(), children: stacked })
   assert.ok(stackedPlan.truncatedCount > 0, '极密贴死区无空位时应安全舍弃并计入 truncatedCount')
@@ -217,4 +173,105 @@ test('planSetOfMark：宿主中心距 >= 28px 密集阵列全部角标 IoU = 0�
       assert.equal(computeBoxIoU(stackedPlan.marks[i].badgeWorldBox, stackedPlan.marks[j].badgeWorldBox), 0)
     }
   }
+})
+
+test('moveLabel：未正立挂靠标签指定外部 near 时正立化无偏移且 4 方位间距精确 10px', () => {
+  const cases: Array<{ name: string; labelId: string; refId: string; children: IObject[] }> = [
+    {
+      name: '旋转缩放嵌套组带右底对齐与 offset', labelId: 'lbl-nested', refId: 'ext-host',
+      children: [
+        { tag: 'Img', uuid: 'ext-host', name: '外部宿主', position: [480, 260], size: [60, 80], src: SAFE_SVG },
+        {
+          tag: 'Group', uuid: 'g-outer', position: [160, 140], rotate: Math.PI / 2, scale: [1.5, 1.5],
+          children: [{
+            tag: 'Group', uuid: 'g-inner', position: [30, -20], rotate: Math.PI / 6, scale: [0.8, 1.2],
+            children: [
+              { tag: 'Img', uuid: 'h-in', name: '内宿主', position: [10, 10], size: [40, 40], src: SAFE_SVG },
+              {
+                tag: 'Text', uuid: 'lbl-nested', text: 'QF-101', position: [25, 25], offset: [5, -3], rotate: 0.3,
+                style: { fontSize: 14, textAlign: 'right', textBaseline: 'bottom' }, userData: { anchor: { id: 'h-in', dx: 15, dy: 10 } }
+              }
+            ]
+          }]
+        }
+      ]
+    },
+    {
+      name: '旋转组内 rotate=0 挂靠标签移至 ext', labelId: 'lbl-rot-grp', refId: 'ext',
+      children: [
+        { tag: 'Img', uuid: 'ext', name: '外部设备', position: [420, 220], size: [50, 50], src: SAFE_SVG },
+        {
+          tag: 'Group', uuid: 'g-rot', position: [150, 150], rotate: Math.PI / 2,
+          children: [
+            { tag: 'Img', uuid: 'h-grp', name: '组宿主', position: [0, 0], size: [40, 40], src: SAFE_SVG },
+            { tag: 'Text', uuid: 'lbl-rot-grp', text: '110kV进线间隔', position: [10, 50], rotate: 0, userData: { anchor: { id: 'h-grp', dx: 0, dy: 30 } } }
+          ]
+        }
+      ]
+    },
+    {
+      name: '顶层 rotate=π/2 挂靠标签移至 hb', labelId: 'lbl-top-rot', refId: 'hb',
+      children: [
+        { tag: 'Img', uuid: 'ha', name: 'HA', position: [120, 200], size: [40, 40], src: SAFE_SVG },
+        { tag: 'Img', uuid: 'hb', name: 'HB', position: [380, 200], size: [48, 64], src: SAFE_SVG },
+        { tag: 'Text', uuid: 'lbl-top-rot', text: '主变高压侧断路器', position: [140, 260], rotate: Math.PI / 2, userData: { anchor: { id: 'ha', dx: 0, dy: 40 } } }
+      ]
+    }
+  ]
+  const gapOf = (l: WorldAabb, r: WorldAabb, s: 'top' | 'bottom' | 'left' | 'right') =>
+    s === 'top' ? r.minY - l.maxY : s === 'bottom' ? l.minY - r.maxY : s === 'left' ? r.minX - l.maxX : l.minX - r.maxX
+
+  for (const c of cases) {
+    for (const side of ['top', 'bottom', 'left', 'right'] as const) {
+      const clonedChildren = JSON.parse(JSON.stringify(c.children)) as IObject[]
+      const store = createDocStore({ schemaVersion: 2, project: makeBaseProject(), children: clonedChildren }, { derive: [wireEndpointSyncHook, anchorSyncHook] })
+      const res = applyEditOps(store, [{ op: 'moveLabel', id: c.labelId, near: c.refId, side, gap: 10 }])
+      assert.equal(res.ok, true, `${c.name} -> ${side} 应执行成功`)
+      const lblBox = computeIndexedWorldAabb(store.index, c.labelId)!
+      const refBox = computeIndexedWorldAabb(store.index, c.refId)!
+      assert.equal(boxesOverlap(lblBox, refBox, 0), false, `${c.name} -> ${side} 严禁与参考图元重叠`)
+      assert.ok(Math.abs(gapOf(lblBox, refBox, side) - 10) < 1e-2, `${c.name} -> ${side} 实测间距 ${gapOf(lblBox, refBox, side)} 应为 10px`)
+    }
+  }
+})
+
+test('planSetOfMark：碰撞标签截断前按 priority 降序排序，严重多图元碰撞标签优先保留；缺损 position 元组不写 NaN', () => {
+  const children: IObject[] = []
+  for (let i = 0; i < 18; i++) {
+    const x = 80 + (i % 6) * 160
+    const y = 80 + Math.floor(i / 6) * 140
+    const devCount = i < 15 ? 1 : 4
+    for (let k = 0; k < devCount; k++) {
+      children.push({ tag: 'Img', uuid: `d-${i}-${k}`, name: `D${i}_${k}`, position: [x + k * 3, y + k * 2], size: [40, 40], src: SAFE_SVG })
+    }
+    children.push({
+      tag: 'Text', uuid: i < 15 ? `lbl-low-${i}` : `lbl-high-${i}`, text: `碰撞${i}`,
+      position: [x + 4, y + 12], style: { fontSize: 14, textAlign: 'left', textBaseline: 'top' }
+    })
+  }
+  const plan = planSetOfMark({ schemaVersion: 2, project: makeBaseProject(), children })
+  assert.equal(plan.collidingLabelCount, 15)
+  const kept = new Set(plan.marks.filter(m => m.kind === 'colliding-label').map(m => m.uuid))
+  assert.equal(kept.has('lbl-high-15') && kept.has('lbl-high-16') && kept.has('lbl-high-17'), true)
+
+  const badPosDoc: Drawing = {
+    schemaVersion: 2,
+    project: makeBaseProject(),
+    children: [
+      { tag: 'Img', uuid: 'h0', name: 'H0', position: [300, 200], size: [40, 40], src: SAFE_SVG },
+      { tag: 'Text', uuid: 't-mal', text: '缺省Y', position: [100] as unknown as [number, number] },
+      { tag: 'Img', uuid: 'd-mal', name: 'DM', position: [100] as unknown as [number, number], size: [30, 30], src: SAFE_SVG }
+    ]
+  }
+  const store = createDocStore(badPosDoc, { derive: [wireEndpointSyncHook, anchorSyncHook] })
+  const r = applyEditOps(store, [
+    { op: 'moveLabel', id: 't-mal', near: 'h0', side: 'right', gap: 10 },
+    { op: 'move', id: 'd-mal', near: 'h0', side: 'left', gap: 20 }
+  ])
+  assert.equal(r.ok, true)
+  for (const id of ['t-mal', 'd-mal']) {
+    const pos = store.index.byUuid.get(id)!.record.position!
+    assert.equal(Number.isFinite(pos[0]) && Number.isFinite(pos[1]), true, `${id} position 严禁出现 NaN`)
+  }
+  assert.equal(JSON.stringify(store.doc).includes('null'), false)
 })

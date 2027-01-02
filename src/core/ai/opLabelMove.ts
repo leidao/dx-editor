@@ -9,8 +9,14 @@ import {
   withLabelAnchor
 } from '#core/doc/anchor'
 import type { DocIndex, DocNodeEntry, Tx } from '#core/doc/types'
-import { computeIndexedWorldAabb, type WorldAabb } from '#core/geometry/bounds2d'
-import { applyAffineToPoint, getAnchorWorldMatrix, invertAffine } from '#core/geometry/transform2d'
+import { computeIndexedWorldAabb, computeRecordWorldAabb, type WorldAabb } from '#core/geometry/bounds2d'
+import {
+  applyAffineToPoint,
+  composeAffine,
+  getAnchorWorldMatrix,
+  invertAffine,
+  multiplyAffine
+} from '#core/geometry/transform2d'
 import { round3 } from '#core/symbol/imageSafety'
 import { isEffectiveBusbar } from '#core/topology/lineRole'
 import { isPlainObject, type IObject } from '#core/types'
@@ -19,6 +25,28 @@ const DEFAULT_LABEL_GAP = 8
 
 function clamp(val: number, lo: number, hi: number): number {
   return val < lo ? lo : val > hi ? hi : val
+}
+
+function readFiniteCoord(val: unknown, fallback = 0): number {
+  return typeof val === 'number' && Number.isFinite(val) ? val : fallback
+}
+
+function computeUprightLabelZeroBox(
+  index: DocIndex,
+  parentUuid: string | null,
+  labelRec: IObject
+): { targetRot: number; zeroBox: WorldAabb } | null {
+  const sx = Array.isArray(labelRec.scale) ? readFiniteCoord(labelRec.scale[0], 1) : 1
+  const sy = Array.isArray(labelRec.scale) ? readFiniteCoord(labelRec.scale[1], 1) : 1
+  const targetRot = computeUprightLocalRotation(index, parentUuid, sx)
+  let linearMat = composeAffine(0, 0, targetRot, sx, sy)
+  if (parentUuid !== null) {
+    const pm = getAnchorWorldMatrix(index, parentUuid)
+    if (!pm) return null
+    linearMat = multiplyAffine([pm[0], pm[1], pm[2], pm[3], 0, 0], linearMat)
+  }
+  const zeroBox = computeRecordWorldAabb(labelRec, linearMat)
+  return zeroBox ? { targetRot, zeroBox } : null
 }
 
 function resolveTextLabelInPage(
@@ -154,13 +182,16 @@ export function executeMoveLabelInTx(
     if (!nextPos) {
       return { opIndex, code: 'OP_INVALID_PAYLOAD', targetId: labelRec.uuid, message: `第 ${opIndex} 条操作：父容器变换矩阵奇异` }
     }
-    const sx = Array.isArray(labelRec.scale) && typeof labelRec.scale[0] === 'number' ? labelRec.scale[0] : 1
+    const sx = Array.isArray(labelRec.scale) ? readFiniteCoord(labelRec.scale[0], 1) : 1
     const targetRot = computeUprightLocalRotation(tx.index, labelEntry.parentUuid, sx)
-    const curRot = typeof labelRec.rotate === 'number' ? labelRec.rotate : 0
+    const rotChanged =
+      typeof labelRec.rotate === 'number' && !Number.isFinite(labelRec.rotate)
+        ? true
+        : Math.abs(readFiniteCoord(labelRec.rotate, 0) - targetRot) > 1e-6
     const prevUd = isPlainObject(labelRec.userData) ? labelRec.userData : undefined
     tx.update(labelRec.uuid, {
       position: nextPos,
-      ...(Math.abs(curRot - targetRot) > 1e-6 ? { rotate: targetRot } : {}),
+      ...(rotChanged ? { rotate: targetRot } : {}),
       userData: withLabelAnchor(prevUd, { id: hostId, dx, dy })
     })
     return null
@@ -180,49 +211,67 @@ export function executeMoveLabelInTx(
     return { opIndex, code: 'OP_INVALID_PAYLOAD', targetId: refEntry.record.uuid, message: `第 ${opIndex} 条操作：无法计算参考图元外框` }
   }
 
+  const upright = hasSamePageAnchor ? computeUprightLabelZeroBox(tx.index, labelEntry.parentUuid, labelRec) : null
+  if (hasSamePageAnchor && !upright) {
+    return { opIndex, code: 'OP_INVALID_PAYLOAD', targetId: labelRec.uuid, message: `第 ${opIndex} 条操作：无法计算正立标签外框` }
+  }
+  const boxW = upright ? upright.zeroBox.width : curBox.width
+  const boxH = upright ? upright.zeroBox.height : curBox.height
+
   const isBus = isEffectiveBusbar(refEntry.record)
   let targetCx = refBox.cx
   let targetCy = refBox.cy
   if (isBus && refBox.width >= 160 && refBox.width > refBox.height * 3 && (op.side === 'top' || op.side === 'bottom')) {
-    const lo = refBox.minX + curBox.width / 2
-    const hi = Math.max(lo, refBox.maxX - curBox.width / 2)
+    const lo = refBox.minX + boxW / 2
+    const hi = Math.max(lo, refBox.maxX - boxW / 2)
     targetCx = clamp(curBox.cx, lo, hi)
   } else if (isBus && refBox.height >= 160 && refBox.height > refBox.width * 3 && (op.side === 'left' || op.side === 'right')) {
-    const lo = refBox.minY + curBox.height / 2
-    const hi = Math.max(lo, refBox.maxY - curBox.height / 2)
+    const lo = refBox.minY + boxH / 2
+    const hi = Math.max(lo, refBox.maxY - boxH / 2)
     targetCy = clamp(curBox.cy, lo, hi)
   }
 
-  if (op.side === 'top') targetCy = refBox.minY - gap - curBox.height / 2
-  else if (op.side === 'bottom') targetCy = refBox.maxY + gap + curBox.height / 2
-  else if (op.side === 'left') targetCx = refBox.minX - gap - curBox.width / 2
-  else targetCx = refBox.maxX + gap + curBox.width / 2
+  if (op.side === 'top') targetCy = refBox.minY - gap - boxH / 2
+  else if (op.side === 'bottom') targetCy = refBox.maxY + gap + boxH / 2
+  else if (op.side === 'left') targetCx = refBox.minX - gap - boxW / 2
+  else targetCx = refBox.maxX + gap + boxW / 2
+
+  if (hasSamePageAnchor && upright) {
+    const hostId = existingAnchor!.id
+    const hostRef = getHostWorldReferencePoint(tx.index, hostId)
+    if (!hostRef) {
+      return { opIndex, code: 'OP_INVALID_PAYLOAD', targetId: hostId, message: `第 ${opIndex} 条操作：无法计算宿主 "${hostId}" 世界参考点` }
+    }
+    const nextDx = round3(targetCx - upright.zeroBox.cx - hostRef[0])
+    const nextDy = round3(targetCy - upright.zeroBox.cy - hostRef[1])
+    const nextLocalPos = worldPointToLocal(tx.index, labelEntry.parentUuid, hostRef[0] + nextDx, hostRef[1] + nextDy)
+    if (!nextLocalPos) {
+      return { opIndex, code: 'OP_INVALID_PAYLOAD', targetId: labelRec.uuid, message: `第 ${opIndex} 条操作：父容器变换矩阵奇异` }
+    }
+    const rotChanged =
+      typeof labelRec.rotate === 'number' && !Number.isFinite(labelRec.rotate)
+        ? true
+        : Math.abs(readFiniteCoord(labelRec.rotate, 0) - upright.targetRot) > 1e-6
+    const prevUd = isPlainObject(labelRec.userData) ? labelRec.userData : undefined
+    tx.update(labelRec.uuid, {
+      position: nextLocalPos,
+      ...(rotChanged ? { rotate: upright.targetRot } : {}),
+      userData: withLabelAnchor(prevUd, { id: hostId, dx: nextDx, dy: nextDy })
+    })
+    return null
+  }
 
   const localDelta = worldDeltaToParentLocalDelta(tx.index, labelEntry.parentUuid, targetCx - curBox.cx, targetCy - curBox.cy)
   if (!localDelta) {
     return { opIndex, code: 'OP_INVALID_PAYLOAD', targetId: labelRec.uuid, message: `第 ${opIndex} 条操作：父容器变换矩阵奇异` }
   }
-  const prevPos = Array.isArray(labelRec.position) ? labelRec.position : [0, 0]
+  const prevPos = labelRec.position
+  const prevX = Array.isArray(prevPos) ? readFiniteCoord(prevPos[0], 0) : 0
+  const prevY = Array.isArray(prevPos) ? readFiniteCoord(prevPos[1], 0) : 0
   const nextLocalPos: [number, number] = [
-    round3(Number(prevPos[0]) + localDelta[0]),
-    round3(Number(prevPos[1]) + localDelta[1])
+    round3(prevX + localDelta[0]),
+    round3(prevY + localDelta[1])
   ]
-
-  if (hasSamePageAnchor) {
-    const hostRef = getHostWorldReferencePoint(tx.index, existingAnchor!.id)
-    const curAnchorMat = getAnchorWorldMatrix(tx.index, labelRec.uuid)
-    if (hostRef && curAnchorMat) {
-      const [awx, awy] = applyAffineToPoint(curAnchorMat, 0, 0)
-      const nextDx = round3(awx + (targetCx - curBox.cx) - hostRef[0])
-      const nextDy = round3(awy + (targetCy - curBox.cy) - hostRef[1])
-      const prevUd = isPlainObject(labelRec.userData) ? labelRec.userData : undefined
-      tx.update(labelRec.uuid, {
-        position: nextLocalPos,
-        userData: withLabelAnchor(prevUd, { id: existingAnchor!.id, dx: nextDx, dy: nextDy })
-      })
-      return null
-    }
-  }
 
   tx.update(labelRec.uuid, { position: nextLocalPos })
   return null

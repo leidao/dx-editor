@@ -241,7 +241,9 @@ export function executeEditOpsInTx(
           message: `第 ${opIndex} 条操作：移动图元 "${targetEntry.record.uuid}" 与既有图元 "${cId}"（${cName}）外框重叠`
         }
       }
-      const prevPos = Array.isArray(targetEntry.record.position) ? targetEntry.record.position : [0, 0]
+      const rawPos = targetEntry.record.position
+      const prevX = Array.isArray(rawPos) && typeof rawPos[0] === 'number' && Number.isFinite(rawPos[0]) ? rawPos[0] : 0
+      const prevY = Array.isArray(rawPos) && typeof rawPos[1] === 'number' && Number.isFinite(rawPos[1]) ? rawPos[1] : 0
       const dx = placed.box.cx - curBox.cx
       const dy = placed.box.cy - curBox.cy
       const localDelta = worldDeltaToParentLocalDelta(tx.index, targetEntry.parentUuid, dx, dy)
@@ -254,7 +256,7 @@ export function executeEditOpsInTx(
         }
       }
       tx.update(targetEntry.record.uuid, {
-        position: [round3(Number(prevPos[0]) + localDelta[0]), round3(Number(prevPos[1]) + localDelta[1])]
+        position: [round3(prevX + localDelta[0]), round3(prevY + localDelta[1])]
       })
       syncAffectedAnchorsInTx({
         tx,
