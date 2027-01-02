@@ -1,15 +1,15 @@
 # DX-Editor 开发指南（AGENTS.md）
 
-## 1. 架构分层与单向依赖边界（DX-ENGINE-NEXT E-W1a）
+## 1. 架构分层与单向依赖边界（DX-ENGINE-NEXT E-W1 ~ E-W5）
 
 全仓实现 **0 跨层依赖历史基线、0 运行时循环依赖**，严格遵守单向 DAG：
 
-- `src/dxEditor/`（UI + 编辑器控制器）→ `src/shared/` + `src/monitor/` + `@dx/canvas`（及 `@dx/canvas/schema`）+ `#core/*`
-- `src/monitor/`（运行预览、查看器、工程校验与导出）→ `src/shared/` + `@dx/canvas`（及 `@dx/canvas/schema`）+ `#core/*`
+- `src/dxEditor/`（UI + 编辑器控制器，智能出图 `ai/AiAssistantDrawer*` 单文件 `<= 650` 行按需懒加载）→ `src/shared/` + `src/monitor/` + `@dx/canvas`（及 `@dx/canvas/schema`）+ `#core/*`
+- `src/monitor/`（运行预览 `preview/* <= 650` 行、测点台账 `manager/PointsPanel* <= 650` 行、查看器、工程校验与导出）→ `src/shared/` + `@dx/canvas`（及 `@dx/canvas/schema`）+ `#core/*`
 - `src/nodemap/`（2500+ 节点地图与 2.5D 潮流沙盘，懒加载插件）→ `src/monitor/model` + `@dx/canvas` + `#core/*`
 - `src/shared/`（跨模块轻量浏览器/画布共享层：主题存储、焦点判断、懒加载错误边界、导线场景几何）→ `@dx/canvas` + `#core/*`
 - `@dx/canvas`（`src/dxCanvas/`，独立零业务依赖 2D 画布引擎，单文件 `<= 350` 行，独立 `tsconfig.canvas.json` 严格检查，不映射任何业务路径别名）：
-  - `@dx/canvas`（`src/dxCanvas/index.ts`）：完整场景树、图元、`ViewportController`、`SceneRenderDecorator` 与 `CanvasPlugin` / `CanvasOverlayPlugin` 插件契约（`Text.ts` 测量上下文按需懒创建，无 DOM 导入不崩溃）。
+  - `@dx/canvas`（`src/dxCanvas/index.ts`）：完整场景树、图元（含矢量 `Path`、渐变/图案与表格）、`ViewportController`、脏矩形与离屏渲染表面 `createRenderSurface`、`exportAsync`、鹰眼/磁吸/临时批注/视觉编号截图 `renderSetOfMark`（`loadSetOfMarkRenderer` 按需懒加载分包）插件契约（`Text.ts` 测量上下文按需懒创建，无 DOM 导入不崩溃）。
   - `@dx/canvas/schema`（`src/dxCanvas/schema.ts`）：零 DOM、零副作用纯常量与数据结构类型入口（`MAX_CURVE_KNOTS`、`drawingNames`、`TABLE_LIMITS`、`emptyTable` 等）。
 - `scripts/dx-cli.ts`（无头 CLI）→ `#core/*` + 按需校验 `src/monitor/document.ts`（经 `@dx/canvas/schema` 零引擎耦合）
 - `src/core/`（纯数据与纯算法内核，单文件 `<= 300` 行，内部统一走 `#core/*`，可擦除 TS 语法，禁 `enum` 与构造函数参数属性，Node 24 原生直跑）
@@ -18,7 +18,7 @@
 - `doc/`：文档存储与结构化补丁引擎（`store.ts`）、增量索引、挂靠标签锚点（`anchor.ts`）、事件名常量（`events.ts`）
 - `topology/`：电气连通图、带电推导、导线端点同步与校验（`wireData.ts`）、平行车道与跨线跳弧几何
 - `geometry/`：2D 仿射变换（区分 `anchorWorldMatrix` 与 `contentWorldMatrix`）与包围盒计算
-- `ai/`：两段式读图摘要（`reader.ts`）、8 种局部改图 `EditOp` 解析/隔离预演/事务编译
+- `ai/`：两段式读图摘要（`reader.ts` 带挂靠子标签 `{ uuid, text, side }`）、9 种局部改图 `EditOp`（含标签避让 `moveLabel`）解析/隔离预演/事务编译、视觉编号截图碰撞预检与 `IoU = 0` 角标避让规划（`setOfMarkPlan.ts`）
 - `dsl/`：声明式文本出图 DSL 解析（`parser.ts`）、分层正交自动排版（`layout.ts`）、画布拓扑反导出（`serializer.ts`）与四套工业/电力预设（`presets.ts`）
 - `symbol/` & `svg/`：唯一内置工业/电力符号真源（`raw*.ts` + `catalog.ts` 共 62 个图元）、图片安全自检、`exportSvg`/`bakeSvg` 共享安全辅助（`svgSafe.ts`）
 - `theme/`：色彩数学、宋韵双主题画布调色板与白纸打印深墨转换（`printInk.ts`）
@@ -57,7 +57,7 @@
 | 改编辑器交互 / 多页 / 快捷键 | 按职责改 `src/dxEditor/` 下的 `interactionController.ts`、`pageController.ts`、`documentIo.ts`、`docRuntimeController.ts`、`keyboard/KeyboardManager.ts`（挂 `editor.keyboard`），保持 `index.ts` 轻量装配与 0 循环依赖。 |
 | 加校验规则 | 文档结构与图片安全校验（`checkImage`）改 `src/monitor/document.ts`（纯画布常量走 `@dx/canvas/schema`）；工程预检改 `src/monitor/inspection.ts`；纯拓扑/公式校验沉入 `src/core/`。 |
 | 加图元 | 内置符号唯一真源在 `src/core/symbol/`（`raw*.ts` + `catalog.ts`），`src/dxEditor/customSymbol/builtinSymbols.ts` 仅保留轻量类型适配；自定义图元模板与烘焙改 `src/dxEditor/customSymbol/`，必过 `checkImage()`。 |
-| 加命令 / AI 操作 | 编辑动作经 `src/dxEditor/commands/` 调 `DocStore.transact`；局部改图 `EditOp` 改 `src/core/ai/`，纯数据文本出图 DSL 引擎改 `src/core/dsl/`，AI 抽屉与编辑器 DSL 弹窗/提交改 `src/dxEditor/ai/` 与 `src/dxEditor/dsl/`。 |
+| 加命令 / AI 操作 | 编辑动作经 `src/dxEditor/commands/` 调 `DocStore.transact`；局部改图 9 种 `EditOp`（含 `moveLabel`）与 `Set-of-Mark` 规划改 `src/core/ai/`，离屏编号截图渲染改 `src/dxCanvas/plugin/SetOfMarkRenderer.ts`，多模态直连与免 Key 抽屉改 `src/dxEditor/ai/`。 |
 | 加懒加载插件 | 在 `src/core/plugins/` 定义纯数据契约与注册表，外层按需 `import()` 注册，避免重模块回流首屏 `App-*.js`。 |
 
 ## 4. 常用验证与无头 CLI 命令

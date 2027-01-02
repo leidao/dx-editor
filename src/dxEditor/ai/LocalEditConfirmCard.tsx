@@ -5,7 +5,7 @@ import {
   ExclamationCircleOutlined,
   ReloadOutlined
 } from '@ant-design/icons'
-import type { AiAssistantMode } from './AiAssistantDrawer'
+import type { AiAssistantMode } from './AiAssistantDrawerTypes'
 import type { StagedLocalEditState } from './localEditProtocol'
 
 export interface LocalEditConfirmCardProps {
