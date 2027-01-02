@@ -1,5 +1,9 @@
 import { clonePlainValue } from '#core/doc/valueUtils'
-import { Box, Creator, Ellipse, Group, Img, Line, Rect, Text, type IObject, type Object2D } from '@dx/canvas'
+import {
+  Box, Creator, Ellipse, Group, Img, Line, Rect, Text, VectorPath,
+  type IObject, type Object2D
+} from '@dx/canvas'
+import type { ClipSpec, FillRule, PathLabelSpec } from '@dx/canvas/schema'
 
 export interface PatchNodeOptions {
   readonly editingTextUuid?: string
@@ -160,6 +164,26 @@ export function applyChangesToCanvasNode(
       node.pickingBuffer = record.pickingBuffer
       boundsDirty = true
     }
+    if ('pathLabel' in changes) {
+      node.pathLabel = record.pathLabel ? clonePlainValue(record.pathLabel as PathLabelSpec) : undefined
+      boundsDirty = true
+    }
+  } else if (node instanceof VectorPath) {
+    if ('d' in changes) {
+      node.d = typeof record.d === 'string' ? record.d : ''
+      boundsDirty = true
+    }
+    if ('fillRule' in changes) {
+      node.fillRule = (record.fillRule as FillRule | undefined)
+    }
+    if ('pathLabel' in changes) {
+      node.pathLabel = record.pathLabel ? clonePlainValue(record.pathLabel as PathLabelSpec) : undefined
+      boundsDirty = true
+    }
+    if ('pickingBuffer' in changes && typeof record.pickingBuffer === 'number') {
+      node.pickingBuffer = record.pickingBuffer
+      boundsDirty = true
+    }
   } else if (node instanceof Rect) {
     if ('width' in changes) {
       node.width = typeof record.width === 'number' ? record.width : 0
@@ -209,6 +233,10 @@ export function applyChangesToCanvasNode(
   if (node instanceof Group) {
     if ('hitChildren' in changes) {
       node.hitChildren = record.hitChildren !== false
+    }
+    if ('clipShape' in changes) {
+      node.clipShape = record.clipShape ? clonePlainValue(record.clipShape as ClipSpec) : undefined
+      boundsDirty = true
     }
     if (node instanceof Box) {
       if ('padding' in changes) {

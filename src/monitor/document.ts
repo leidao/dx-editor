@@ -1,4 +1,14 @@
-import { MAX_CURVE_KNOTS, TABLE_LIMITS, type IObject } from '@dx/canvas/schema'
+import { isSafeSvgPaintColor } from '#core/svg/svgSafe'
+import {
+  GRADIENT_UNITS,
+  isFillPatternKind,
+  isFillRule,
+  MAX_CURVE_KNOTS,
+  parseSvgPathD,
+  TABLE_LIMITS,
+  VECTOR_LIMITS,
+  type IObject
+} from '@dx/canvas/schema'
 import { DiagnosticCollector, ImportDiagnosticError, joinPath } from './importDiagnostics'
 import {
   emptyProject,
@@ -240,6 +250,153 @@ const styleNumbers = ['shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'globalAlp
 const styleText = ['shadowColor', 'globalCompositeOperation', 'fillStyle', 'strokeStyle', 'lineCap', 'lineJoin',
   'fontStyle', 'fontFamily', 'textAlign', 'textBaseline']
 
+function checkFillGradient(grad: unknown, path: string, collector: DiagnosticCollector) {
+  if (!checkRecord(grad, '渐变填充', path, collector)) return
+  if (grad.type === 'linear') {
+    checkFields(grad, ['type', 'x0', 'y0', 'x1', 'y1', 'stops', 'units'], '线性渐变', path, collector)
+    for (const k of ['x0', 'y0', 'x1', 'y1']) {
+      if (!finite(grad[k])) collector.add(joinPath(path, k), 'INVALID_GRADIENT_COORD', `渐变坐标 ${k} 无效`)
+    }
+  } else if (grad.type === 'radial') {
+    checkFields(grad, ['type', 'cx', 'cy', 'r', 'fx', 'fy', 'r0', 'stops', 'units'], '径向渐变', path, collector)
+    if (!finite(grad.cx) || !finite(grad.cy) || !finite(grad.r) || grad.r <= 0) {
+      collector.add(path, 'INVALID_GRADIENT_COORD', '径向渐变圆心或半径无效')
+    }
+    if (grad.fx !== undefined && !finite(grad.fx)) {
+      collector.add(joinPath(path, 'fx'), 'INVALID_GRADIENT_COORD', '径向渐变焦点 fx 无效')
+    }
+    if (grad.fy !== undefined && !finite(grad.fy)) {
+      collector.add(joinPath(path, 'fy'), 'INVALID_GRADIENT_COORD', '径向渐变焦点 fy 无效')
+    }
+    if (grad.r0 !== undefined && (!finite(grad.r0) || grad.r0 < 0 || (finite(grad.r) && grad.r0 > grad.r))) {
+      collector.add(joinPath(path, 'r0'), 'INVALID_GRADIENT_COORD', '径向渐变内半径 r0 无效')
+    }
+  } else {
+    collector.add(joinPath(path, 'type'), 'INVALID_GRADIENT_TYPE', '渐变类型应为 linear 或 radial')
+  }
+  if (grad.units !== undefined && !(GRADIENT_UNITS as readonly unknown[]).includes(grad.units)) {
+    collector.add(joinPath(path, 'units'), 'INVALID_GRADIENT_UNITS', '渐变坐标单位无效')
+  }
+  if (
+    !Array.isArray(grad.stops) ||
+    grad.stops.length < VECTOR_LIMITS.minGradientStops ||
+    grad.stops.length > VECTOR_LIMITS.maxGradientStops
+  ) {
+    collector.add(joinPath(path, 'stops'), 'INVALID_GRADIENT_STOPS', '渐变色标数量应在 2 到 8 个之间')
+    return
+  }
+  for (let i = 0; i < grad.stops.length; i++) {
+    if (collector.full) break
+    const stopPath = joinPath(joinPath(path, 'stops'), i)
+    const stop = grad.stops[i]
+    if (checkFields(stop, ['offset', 'color'], '渐变色标', stopPath, collector) || isPlainRecord(stop)) {
+      const s = stop as IObject
+      if (!finite(s.offset) || s.offset < 0 || s.offset > 1) {
+        collector.add(joinPath(stopPath, 'offset'), 'INVALID_GRADIENT_OFFSET', '渐变色标位置应在 0 到 1 之间')
+      }
+      if (!isSafeSvgPaintColor(s.color, { allowNone: false })) {
+        collector.add(joinPath(stopPath, 'color'), 'INVALID_GRADIENT_COLOR', '渐变色标颜色无效')
+      }
+    }
+  }
+}
+
+function checkFillPattern(pat: unknown, path: string, collector: DiagnosticCollector) {
+  if (!checkFields(pat, ['type', 'color', 'background', 'spacing', 'strokeWidth', 'angle', 'radius'], '矢量图案填充', path, collector) && !isPlainRecord(pat)) {
+    return
+  }
+  const p = pat as IObject
+  if (!isFillPatternKind(p.type)) {
+    collector.add(joinPath(path, 'type'), 'INVALID_PATTERN_TYPE', '矢量图案类型不受支持')
+  }
+  if (!isSafeSvgPaintColor(p.color, { allowNone: false })) {
+    collector.add(joinPath(path, 'color'), 'INVALID_PATTERN_COLOR', '矢量图案颜色无效')
+  }
+  if (p.background !== undefined && !isSafeSvgPaintColor(p.background, { allowNone: true })) {
+    collector.add(joinPath(path, 'background'), 'INVALID_PATTERN_BG', '矢量图案底色无效')
+  }
+  if (!finite(p.spacing) || p.spacing < VECTOR_LIMITS.minPatternSpacing || p.spacing > VECTOR_LIMITS.maxPatternSpacing) {
+    collector.add(joinPath(path, 'spacing'), 'INVALID_PATTERN_SPACING', '矢量图案间距无效')
+  }
+  if (p.strokeWidth !== undefined && (!finite(p.strokeWidth) || p.strokeWidth <= 0 || p.strokeWidth > VECTOR_LIMITS.maxPatternStrokeWidth)) {
+    collector.add(joinPath(path, 'strokeWidth'), 'INVALID_PATTERN_STROKE', '矢量图案线宽无效')
+  }
+  if (p.angle !== undefined && (!finite(p.angle) || Math.abs(p.angle) > VECTOR_LIMITS.maxPatternAngleAbs)) {
+    collector.add(joinPath(path, 'angle'), 'INVALID_PATTERN_ANGLE', '矢量图案旋转角无效')
+  }
+  if (p.radius !== undefined && (!finite(p.radius) || p.radius <= 0 || p.radius > VECTOR_LIMITS.maxPatternRadius)) {
+    collector.add(joinPath(path, 'radius'), 'INVALID_PATTERN_RADIUS', '矢量图案圆点半径无效')
+  }
+}
+
+function checkGlow(glow: unknown, path: string, collector: DiagnosticCollector) {
+  if (!checkFields(glow, ['color', 'blur'], '外发光样式', path, collector) && !isPlainRecord(glow)) return
+  const g = glow as IObject
+  if (!isSafeSvgPaintColor(g.color, { allowNone: false })) {
+    collector.add(joinPath(path, 'color'), 'INVALID_GLOW_COLOR', '外发光颜色无效')
+  }
+  if (!finite(g.blur) || g.blur <= 0 || g.blur > VECTOR_LIMITS.maxGlowBlur) {
+    collector.add(joinPath(path, 'blur'), 'INVALID_GLOW_BLUR', '外发光半径应在 (0, 64] 之间')
+  }
+}
+
+function checkClipShape(clip: unknown, path: string, collector: DiagnosticCollector) {
+  if (!checkRecord(clip, '裁剪区域', path, collector)) return
+  if (clip.type === 'rect') {
+    checkFields(clip, ['type', 'x', 'y', 'width', 'height', 'rx'], '矩形裁剪', path, collector)
+    if (!finite(clip.x) || !finite(clip.y) || !finite(clip.width) || clip.width <= 0 || !finite(clip.height) || clip.height <= 0) {
+      collector.add(path, 'INVALID_CLIP_RECT', '矩形裁剪坐标或宽高无效')
+    }
+    if (clip.rx !== undefined && (!finite(clip.rx) || clip.rx < 0)) {
+      collector.add(joinPath(path, 'rx'), 'INVALID_CLIP_RADIUS', '矩形裁剪圆角不能为负数')
+    }
+  } else if (clip.type === 'ellipse') {
+    checkFields(clip, ['type', 'cx', 'cy', 'rx', 'ry'], '椭圆裁剪', path, collector)
+    if (!finite(clip.cx) || !finite(clip.cy) || !finite(clip.rx) || clip.rx <= 0 || !finite(clip.ry) || clip.ry <= 0) {
+      collector.add(path, 'INVALID_CLIP_ELLIPSE', '椭圆裁剪圆心或半径无效')
+    }
+  } else if (clip.type === 'path') {
+    checkFields(clip, ['type', 'd', 'fillRule'], '路径裁剪', path, collector)
+    const parsed = parseSvgPathD(clip.d)
+    if (!parsed.ok) {
+      collector.add(joinPath(path, 'd'), 'INVALID_CLIP_PATH', parsed.message)
+    }
+    if (clip.fillRule !== undefined && !isFillRule(clip.fillRule)) {
+      collector.add(joinPath(path, 'fillRule'), 'INVALID_FILL_RULE', '路径裁剪填充规则无效')
+    }
+  } else {
+    collector.add(joinPath(path, 'type'), 'INVALID_CLIP_TYPE', '裁剪区域类型无效')
+  }
+}
+
+function checkPathLabel(labelSpec: unknown, path: string, collector: DiagnosticCollector) {
+  if (!checkFields(labelSpec, ['text', 'ratio', 'offset', 'upright', 'fontSize', 'color', 'letterSpacing'], '沿线文字', path, collector) && !isPlainRecord(labelSpec)) {
+    return
+  }
+  const pl = labelSpec as IObject
+  if (typeof pl.text !== 'string' || !pl.text.trim() || pl.text.length > VECTOR_LIMITS.maxPathLabelText || hasControlChars(pl.text)) {
+    collector.add(joinPath(path, 'text'), 'INVALID_PATH_LABEL_TEXT', '沿线文字内容无效或超过长度限制')
+  }
+  if (pl.ratio !== undefined && (!finite(pl.ratio) || pl.ratio < 0 || pl.ratio > 1)) {
+    collector.add(joinPath(path, 'ratio'), 'INVALID_PATH_LABEL_RATIO', '沿线文字位置比例应在 0 到 1 之间')
+  }
+  if (pl.offset !== undefined && (!finite(pl.offset) || Math.abs(pl.offset) > VECTOR_LIMITS.maxPathLabelOffset)) {
+    collector.add(joinPath(path, 'offset'), 'INVALID_PATH_LABEL_OFFSET', '沿线文字法向偏移超出允许范围')
+  }
+  if (pl.upright !== undefined && typeof pl.upright !== 'boolean') {
+    collector.add(joinPath(path, 'upright'), 'INVALID_PATH_LABEL_UPRIGHT', '沿线文字防倒字标志应为布尔值')
+  }
+  if (pl.fontSize !== undefined && (!finite(pl.fontSize) || pl.fontSize < VECTOR_LIMITS.minPathLabelFont || pl.fontSize > VECTOR_LIMITS.maxPathLabelFont)) {
+    collector.add(joinPath(path, 'fontSize'), 'INVALID_PATH_LABEL_FONT', '沿线文字字号超出允许范围')
+  }
+  if (pl.color !== undefined && !isSafeSvgPaintColor(pl.color, { allowNone: false })) {
+    collector.add(joinPath(path, 'color'), 'INVALID_PATH_LABEL_COLOR', '沿线文字颜色无效')
+  }
+  if (pl.letterSpacing !== undefined && (!finite(pl.letterSpacing) || Math.abs(pl.letterSpacing) > VECTOR_LIMITS.maxPathLabelSpacing)) {
+    collector.add(joinPath(path, 'letterSpacing'), 'INVALID_PATH_LABEL_SPACING', '沿线文字字距超出允许范围')
+  }
+}
+
 function checkStyle(
   style: unknown,
   image: boolean,
@@ -254,6 +411,18 @@ function checkStyle(
     if (key === 'src' && image) {
       // Only external input and appended objects need to decode image data.
       if (checked) validateImage(value, checked, keyPath, collector)
+      continue
+    }
+    if (key === 'fillGradient') {
+      if (value !== undefined) checkFillGradient(value, keyPath, collector)
+      continue
+    }
+    if (key === 'fillPattern') {
+      if (value !== undefined) checkFillPattern(value, keyPath, collector)
+      continue
+    }
+    if (key === 'glow') {
+      if (value !== undefined) checkGlow(value, keyPath, collector)
       continue
     }
     const valid = styleNumbers.includes(key) ? finite(value)
@@ -273,9 +442,14 @@ function checkStyle(
 }
 
 const geometry: Record<string, string[]> = {
-  Group: ['children', 'hitChildren'], Box: ['children', 'hitChildren', 'padding', 'cornerRadius'],
-  Img: ['offset', 'size', 'src', 'view'], Text: ['offset', 'text'],
-  Line: ['points'], Rect: ['width', 'height'], Ellipse: ['width', 'height', 'innerRadius', 'startAngle', 'endAngle']
+  Group: ['children', 'hitChildren', 'clipShape'],
+  Box: ['children', 'hitChildren', 'padding', 'cornerRadius', 'clipShape'],
+  Img: ['offset', 'size', 'src', 'view'],
+  Text: ['offset', 'text'],
+  Line: ['points', 'pathLabel'],
+  Path: ['d', 'fillRule', 'pathLabel'],
+  Rect: ['width', 'height'],
+  Ellipse: ['width', 'height', 'innerRadius', 'startAngle', 'endAngle']
 }
 const flags = ['visible', 'locked', 'enableCamera', 'hittable', 'editable', 'enableBoundsBoxOptimize']
 const styles = ['style', 'hoverStyle', 'selectStyle']
@@ -307,6 +481,26 @@ function checkCoordinates(item: IObject, path: string, collector: DiagnosticColl
   }
   if ('cornerRadius' in item && finite(item.cornerRadius) && item.cornerRadius < 0) {
     collector.add(joinPath(path, 'cornerRadius'), 'NEGATIVE_RADIUS', `${label}圆角不能为负数`)
+  }
+  if (item.tag === 'Path') {
+    const parsed = parseSvgPathD(item.d)
+    if (!parsed.ok) {
+      collector.add(joinPath(path, 'd'), 'INVALID_PATH_D', `${label}路径无效：${parsed.message}`)
+    }
+    if ('fillRule' in item) {
+      if (item.fillRule === undefined) delete item.fillRule
+      else if (!isFillRule(item.fillRule)) {
+        collector.add(joinPath(path, 'fillRule'), 'INVALID_FILL_RULE', `${label}填充规则应为 nonzero 或 evenodd`)
+      }
+    }
+  }
+  if ('clipShape' in item) {
+    if (item.clipShape === undefined) delete item.clipShape
+    else checkClipShape(item.clipShape, joinPath(path, 'clipShape'), collector)
+  }
+  if ('pathLabel' in item) {
+    if (item.pathLabel === undefined) delete item.pathLabel
+    else checkPathLabel(item.pathLabel, joinPath(path, 'pathLabel'), collector)
   }
   if (item.tag === 'Line') {
     const validPoints = Array.isArray(item.points) && item.points.length >= 2 && item.points.every(pair)

@@ -117,6 +117,43 @@ function transformLocalBox(mat: Affine2D, box: LocalBox): WorldAabb | null {
   return aabbFromPoints(corners)
 }
 
+function estimatePathControlWorldAabb(d: string, mat: Affine2D, pad: number): WorldAabb | null {
+  const tokens = d.match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)
+  if (!tokens) return null
+  const pts: [number, number][] = []
+  let cx = 0, cy = 0, sx = 0, sy = 0, cmd = 'M', i = 0
+  const num = () => Number(tokens[i++])
+  while (i < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[i])) {
+      cmd = tokens[i++]
+      if (cmd === 'Z' || cmd === 'z') { cx = sx; cy = sy }
+      continue
+    }
+    const rel = cmd >= 'a' && cmd <= 'z', up = cmd.toUpperCase()
+    if (up === 'M' || up === 'L') {
+      cx = (rel ? cx : 0) + num(); cy = (rel ? cy : 0) + num()
+      if (up === 'M') { sx = cx; sy = cy; cmd = rel ? 'l' : 'L' }
+      pts.push(applyAffineToPoint(mat, cx, cy))
+    } else if (up === 'H') { cx = (rel ? cx : 0) + num(); pts.push(applyAffineToPoint(mat, cx, cy)) }
+    else if (up === 'V') { cy = (rel ? cy : 0) + num(); pts.push(applyAffineToPoint(mat, cx, cy)) }
+    else if (up === 'C') {
+      const ox = rel ? cx : 0, oy = rel ? cy : 0
+      pts.push(applyAffineToPoint(mat, ox + num(), oy + num()), applyAffineToPoint(mat, ox + num(), oy + num()))
+      cx = ox + num(); cy = oy + num(); pts.push(applyAffineToPoint(mat, cx, cy))
+    } else if (up === 'Q') {
+      const ox = rel ? cx : 0, oy = rel ? cy : 0
+      pts.push(applyAffineToPoint(mat, ox + num(), oy + num()))
+      cx = ox + num(); cy = oy + num(); pts.push(applyAffineToPoint(mat, cx, cy))
+    } else if (up === 'A') {
+      const rx = Math.abs(num()), ry = Math.abs(num()); i += 3
+      const nx = (rel ? cx : 0) + num(), ny = (rel ? cy : 0) + num(), r = Math.max(rx, ry)
+      pts.push(applyAffineToPoint(mat, nx - r, ny - r), applyAffineToPoint(mat, nx + r, ny + r))
+      cx = nx; cy = ny
+    } else break
+  }
+  return aabbFromPoints(pts, pad)
+}
+
 /**
  * 计算单条纯数据图元记录在给定 anchorWorldMatrix 下的世界轴对齐包围盒。
  * 严格遵守硬规矩第 4 条：Img / Text 包围盒走 contentWorldMatrix，Rect / Ellipse / Line 走 anchorWorldMatrix。
@@ -168,6 +205,12 @@ export function computeRecordWorldAabb(
       const rawLw = record.style?.lineWidth
       const pad = includeLineStroke && typeof rawLw === 'number' && rawLw > 0 ? rawLw / 2 : 0
       return aabbFromPoints(worldPts, pad)
+    }
+    case 'Path': {
+      if (typeof record.d !== 'string' || !record.d) return null
+      const rawLw = record.style?.lineWidth
+      const pad = includeLineStroke && typeof rawLw === 'number' && rawLw > 0 ? rawLw / 2 : 0
+      return estimatePathControlWorldAabb(record.d, anchorMat, pad)
     }
     case 'Group':
     case 'Box': {

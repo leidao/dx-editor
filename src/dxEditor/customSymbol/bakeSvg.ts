@@ -24,8 +24,13 @@ import {
   Rect,
   Text,
   Vector2,
+  VectorPath,
   alignRatio,
   baselineRatio,
+  computeClipLocalBox,
+  computePathBounds,
+  formatNormalizedPathD,
+  layoutPathLabelGlyphs,
   type BasicStyleType,
   type IObject,
   type Object2D,
@@ -35,6 +40,13 @@ import {
 import type { DrawingTable } from '@dx/canvas/schema'
 import { checkImage } from '@/monitor/document'
 import { hasInk } from '@/monitor/ink'
+import {
+  bakeClipShapeDef,
+  bakeGradientDef,
+  bakePathLabelSvg,
+  bakePatternFilledShape,
+  buildBakedGlowHaloAttrs
+} from './bakeVectorHelpers'
 import { MAX_BASE_SIZE, MAX_SYMBOL_SVG_BYTES } from './schema'
 import {
   inspectSelectionForSymbol,
@@ -214,12 +226,17 @@ function measureSelectionBounds(
     if (nextAlpha < 1e-6) return
 
     const style: StandStyleType = { ...node._style, ...node.style }
-    const hasFill = typeof style.fillStyle === 'string' && hasInk(style.fillStyle)
+    const hasFill =
+      (typeof style.fillStyle === 'string' && hasInk(style.fillStyle)) ||
+      Boolean(style.fillGradient) ||
+      Boolean(style.fillPattern)
     const hasStroke = typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle)
+    const hasGlow = Boolean(style.glow && style.glow.blur > 0 && hasInk(style.glow.color))
     const strokeWidth = hasStroke ? (style.lineWidth && style.lineWidth > 0 ? style.lineWidth : 1) : 0
-    const halfStroke = strokeWidth / 2
+    const glowPad = hasGlow ? Math.max(1.5, Math.min(12, style.glow!.blur * 0.4)) : 0
+    const halfStroke = strokeWidth / 2 + glowPad
 
-    const addLocalRect = (x: number, y: number, w: number, h: number, pad = 0) => {
+    const addLocalRect = (x: number, y: number, w: number, h: number, pad = 0, targetBounds = bounds) => {
       const corners: [number, number][] = [
         [x - pad, y - pad],
         [x + w + pad, y - pad],
@@ -227,26 +244,87 @@ function measureSelectionBounds(
         [x + w + pad, y + h + pad]
       ]
       for (const [cx, cy] of corners) {
-        bounds.expand(new Vector2(cx, cy).applyMatrix3(baseMat))
+        targetBounds.expand(new Vector2(cx, cy).applyMatrix3(baseMat))
       }
     }
 
     if (node instanceof Group) {
+      const subBounds = node.clipShape ? new Bounds() : bounds
       if (node instanceof Box) {
         const { minX, minY, width, height } = node.localBounds
-        if ((hasFill || hasStroke) && Number.isFinite(width) && Number.isFinite(height)) {
-          addLocalRect(minX, minY, width, height, halfStroke)
+        if ((hasFill || hasStroke || hasGlow) && Number.isFinite(width) && Number.isFinite(height)) {
+          addLocalRect(minX, minY, width, height, halfStroke, subBounds)
         }
       }
+      const prevTarget = bounds
       const sorted = [...node.children].sort((a, b) => a.index - b.index)
       for (const child of sorted) {
-        walk(child, baseMat.clone().multiply(child.matrix), nextAlpha)
+        if (node.clipShape) {
+          const childB = measureSelectionBounds([child], ctx)
+          if (Number.isFinite(childB.minX) && childB.minX <= childB.maxX) {
+            const invChildBase = getBaseWorldMatrix(child).clone().invert()
+            const relMat = baseMat.clone().multiply(child.matrix).multiply(invChildBase)
+            for (const [cx, cy] of [
+              [childB.minX, childB.minY],
+              [childB.maxX, childB.minY],
+              [childB.minX, childB.maxY],
+              [childB.maxX, childB.maxY]
+            ]) {
+              subBounds.expand(new Vector2(cx, cy).applyMatrix3(relMat))
+            }
+          }
+        } else {
+          walk(child, baseMat.clone().multiply(child.matrix), nextAlpha)
+        }
+      }
+      if (node.clipShape) {
+        const cBox = computeClipLocalBox(node.clipShape)
+        if (cBox && Number.isFinite(subBounds.minX) && subBounds.minX <= subBounds.maxX) {
+          const clipWorld = new Bounds()
+          addLocalRect(cBox.minX, cBox.minY, cBox.maxX - cBox.minX, cBox.maxY - cBox.minY, 0, clipWorld)
+          const ix0 = Math.max(subBounds.minX, clipWorld.minX)
+          const iy0 = Math.max(subBounds.minY, clipWorld.minY)
+          const ix1 = Math.min(subBounds.maxX, clipWorld.maxX)
+          const iy1 = Math.min(subBounds.maxY, clipWorld.maxY)
+          if (ix0 <= ix1 && iy0 <= iy1) {
+            prevTarget.expand(new Vector2(ix0, iy0), new Vector2(ix1, iy1))
+          } else {
+            prevTarget.include(clipWorld)
+          }
+        } else {
+          prevTarget.include(subBounds)
+        }
+      }
+      return
+    }
+
+    if (node instanceof VectorPath) {
+      const hasLabel = Boolean(node.pathLabel?.text)
+      if (!hasFill && !hasStroke && !hasGlow && !hasLabel) return
+      const cmds = node.commands
+      if (cmds.length === 0) return
+      const wBox = computePathBounds(cmds, baseMat.elements)
+      if (Number.isFinite(wBox.minX) && wBox.minX <= wBox.maxX) {
+        const [a, b, , c, d] = baseMat.elements
+        const padX = halfStroke * Math.hypot(a, c)
+        const padY = halfStroke * Math.hypot(b, d)
+        bounds.expand(
+          new Vector2(wBox.minX - padX, wBox.minY - padY),
+          new Vector2(wBox.maxX + padX, wBox.maxY + padY)
+        )
+      }
+      if (hasLabel) {
+        const pl = layoutPathLabelGlyphs(node.arcTable, node.pathLabel!, undefined, baseMat.elements)
+        if (pl) {
+          addLocalRect(pl.bounds.minX, pl.bounds.minY, pl.bounds.maxX - pl.bounds.minX, pl.bounds.maxY - pl.bounds.minY, 0)
+        }
       }
       return
     }
 
     if (node instanceof Line) {
-      if (!hasFill && !hasStroke) return
+      const hasLabel = Boolean(node.pathLabel?.text)
+      if (!hasFill && !hasStroke && !hasGlow && !hasLabel) return
       const [a, b, , c, d] = baseMat.elements
       const padX = halfStroke * Math.hypot(a, c)
       const padY = halfStroke * Math.hypot(b, d)
@@ -254,12 +332,18 @@ function measureSelectionBounds(
         const pt = new Vector2(x, y).applyMatrix3(baseMat)
         bounds.expand(new Vector2(pt.x - padX, pt.y - padY), new Vector2(pt.x + padX, pt.y + padY))
       })
+      if (hasLabel) {
+        const pl = layoutPathLabelGlyphs(node.arcTable, node.pathLabel!, undefined, baseMat.elements)
+        if (pl) {
+          addLocalRect(pl.bounds.minX, pl.bounds.minY, pl.bounds.maxX - pl.bounds.minX, pl.bounds.maxY - pl.bounds.minY, 0)
+        }
+      }
       return
     }
 
     if (node instanceof Rect) {
       const hasTable = Boolean(node.userData?.table && node.width && node.height)
-      if (!hasFill && !hasStroke && !hasTable) return
+      if (!hasFill && !hasStroke && !hasGlow && !hasTable) return
       addLocalRect(
         Math.min(0, node.width),
         Math.min(0, node.height),
@@ -271,7 +355,7 @@ function measureSelectionBounds(
     }
 
     if (node instanceof Ellipse) {
-      if (!hasFill && !hasStroke) return
+      if (!hasFill && !hasStroke && !hasGlow) return
       const [a, b, , c, d, , tx, ty] = baseMat.elements
       const rx = Math.hypot(a * node.width, c * node.height) / 2
       const ry = Math.hypot(b * node.width, d * node.height) / 2
@@ -330,36 +414,44 @@ function shouldMarkSurfaceRole(fillColor: string, localW: number, localH: number
   return Boolean(parsed && relativeLuminance(parsed) >= 0.45)
 }
 
-function buildPaintAttrs(
-  style: StandStyleType,
-  alpha: number,
-  options: { defaultLineWidth?: number; surfaceRole?: boolean } = {}
-): string {
-  const fill =
-    typeof style.fillStyle === 'string' && hasInk(style.fillStyle)
-      ? sanitizeSvgPaintColor(style.fillStyle, 'none')
-      : 'none'
+function buildStrokeOnlyAttrs(style: StandStyleType, defaultLineWidth = 1): string {
   const stroke =
     typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle)
       ? sanitizeSvgPaintColor(style.strokeStyle, 'none')
       : 'none'
+  if (stroke === 'none') return ''
+  let out = attr('stroke', stroke)
+  const lw = style.lineWidth !== undefined && style.lineWidth > 0 ? style.lineWidth : defaultLineWidth
+  out += attr('stroke-width', lw)
+  if (style.lineCap && style.lineCap !== 'butt') out += attr('stroke-linecap', style.lineCap)
+  if (style.lineJoin && style.lineJoin !== 'miter') out += attr('stroke-linejoin', style.lineJoin)
+  if (style.miterLimit !== undefined && style.miterLimit !== 10) out += attr('stroke-miterlimit', style.miterLimit)
+  if (Array.isArray(style.lineDash) && style.lineDash.length) {
+    out += attr('stroke-dasharray', style.lineDash.map(fmt).join(' '))
+    if (style.lineDashOffset) out += attr('stroke-dashoffset', style.lineDashOffset)
+  }
+  return out
+}
+
+function buildPaintAttrs(
+  style: StandStyleType,
+  alpha: number,
+  options: { defaultLineWidth?: number; surfaceRole?: boolean; bctx?: BakeContext } = {}
+): string {
+  let fill = 'none'
+  if (style.fillGradient && options.bctx) {
+    fill = bakeGradientDef(style.fillGradient, options.bctx) ?? 'none'
+  } else if (typeof style.fillStyle === 'string' && hasInk(style.fillStyle)) {
+    fill = sanitizeSvgPaintColor(style.fillStyle, 'none')
+  }
+  const strokeOnly = buildStrokeOnlyAttrs(style, options.defaultLineWidth ?? 1)
   let out = ''
   if (options.surfaceRole && fill !== 'none') {
     out += ' data-fill-role="surface"'
   }
-  out += attr('fill', fill) + attr('stroke', stroke)
-  if (stroke !== 'none') {
-    const lw = style.lineWidth !== undefined && style.lineWidth > 0 ? style.lineWidth : (options.defaultLineWidth ?? 1)
-    out += attr('stroke-width', lw)
-    if (style.lineCap && style.lineCap !== 'butt') out += attr('stroke-linecap', style.lineCap)
-    if (style.lineJoin && style.lineJoin !== 'miter') out += attr('stroke-linejoin', style.lineJoin)
-    if (style.miterLimit !== undefined && style.miterLimit !== 10) out += attr('stroke-miterlimit', style.miterLimit)
-    if (Array.isArray(style.lineDash) && style.lineDash.length) {
-      out += attr('stroke-dasharray', style.lineDash.map(fmt).join(' '))
-      if (style.lineDashOffset) out += attr('stroke-dashoffset', style.lineDashOffset)
-    }
-  }
-  if (style.order === 0 && fill !== 'none' && stroke !== 'none') {
+  out += fill.startsWith('url(#') ? ` fill="${fill}"` : attr('fill', fill)
+  out += strokeOnly || ' stroke="none"'
+  if (style.order === 0 && fill !== 'none' && strokeOnly) {
     out += ' paint-order="stroke fill"'
   }
   if (alpha > 0 && alpha < 1 - 1e-6) {
@@ -619,31 +711,114 @@ function bakeNode(
   if (nextAlpha < 1e-6) return ''
 
   const style: StandStyleType = { ...node._style, ...node.style }
-  const hasFill = typeof style.fillStyle === 'string' && hasInk(style.fillStyle)
+  const hasFill =
+    (typeof style.fillStyle === 'string' && hasInk(style.fillStyle)) ||
+    Boolean(style.fillGradient) ||
+    Boolean(style.fillPattern)
   const hasStroke = typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle)
+  const glowAttrs = buildBakedGlowHaloAttrs(style, nextAlpha)
 
   if (node instanceof Group) {
+    const clipId = node.clipShape ? bakeClipShapeDef(node.clipShape, bctx) : undefined
+    const childBaseMat = clipId ? new Matrix3() : normMat
+    const childAlpha = clipId ? 1 : nextAlpha
     const parts: string[] = []
     if (node instanceof Box) {
       const { minX, minY, width, height } = node.localBounds
-      if ((hasFill || hasStroke) && Number.isFinite(width) && Number.isFinite(height) && (width > 0 || height > 0)) {
+      if ((hasFill || hasStroke || glowAttrs) && Number.isFinite(width) && Number.isFinite(height) && (width > 0 || height > 0)) {
         const r = Math.max(0, Math.min(node.cornerRadius || 0, width / 2, height / 2))
         const radiusAttrs = r > 0 ? ` rx="${fmt(r)}" ry="${fmt(r)}"` : ''
-        parts.push(
-          `<rect${matrixTransformAttr(normMat)} x="${fmt(minX)}" y="${fmt(minY)}" width="${fmt(width)}" height="${fmt(height)}"${radiusAttrs}${buildPaintAttrs(style, nextAlpha, { surfaceRole: hasFill })}/>`
-        )
+        const boxTf = matrixTransformAttr(childBaseMat)
+        const geomAttrs = `x="${fmt(minX)}" y="${fmt(minY)}" width="${fmt(width)}" height="${fmt(height)}"${radiusAttrs}`
+        if (style.fillPattern) {
+          const halo = glowAttrs ? `<rect ${geomAttrs}${glowAttrs}/>` : ''
+          parts.push(
+            bakePatternFilledShape(
+              style.fillPattern,
+              { minX, minY, maxX: minX + width, maxY: minY + height },
+              `<rect ${geomAttrs}/>`,
+              p => `<rect ${geomAttrs}${p}/>`,
+              buildStrokeOnlyAttrs(style),
+              childAlpha,
+              true,
+              boxTf,
+              halo,
+              bctx
+            )
+          )
+        } else {
+          if (glowAttrs) parts.push(`<rect${boxTf} ${geomAttrs}${glowAttrs}/>`)
+          parts.push(`<rect${boxTf} ${geomAttrs}${buildPaintAttrs(style, childAlpha, { surfaceRole: hasFill, bctx })}/>`)
+        }
       }
     }
     const sorted = [...node.children].sort((a, b) => a.index - b.index)
     for (const child of sorted) {
-      const childSvg = bakeNode(child, normMat.clone().multiply(child.matrix), nextAlpha, bctx)
+      const childSvg = bakeNode(child, childBaseMat.clone().multiply(child.matrix), childAlpha, bctx)
       if (childSvg) parts.push(childSvg)
+    }
+    if (!parts.length) return ''
+    if (clipId) {
+      const opAttr =
+        nextAlpha > 0 && nextAlpha < 1 - 1e-6 && fmt(nextAlpha) !== '1'
+          ? ` opacity="${fmt(nextAlpha)}"`
+          : ''
+      return `<g${matrixTransformAttr(normMat)}${opAttr} clip-path="url(#${clipId})">${parts.join('')}</g>`
+    }
+    return parts.join('')
+  }
+
+  if (node instanceof VectorPath) {
+    const cmds = node.commands
+    if (cmds.length === 0) return ''
+    const hasLabel = Boolean(node.pathLabel?.text)
+    if (!hasFill && !hasStroke && !glowAttrs && !hasLabel) return ''
+    const dStr = formatNormalizedPathD(cmds)
+    const ruleAttr = node.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : ''
+    const clipRuleAttr = node.fillRule === 'evenodd' ? ' clip-rule="evenodd"' : ''
+    const local = node.getLocalContentBounds()
+    const tf = matrixTransformAttr(normMat)
+    const surfaceRole =
+      hasFill &&
+      typeof style.fillStyle === 'string' &&
+      shouldMarkSurfaceRole(style.fillStyle, local.width, local.height, normMat, false)
+    const parts: string[] = []
+    if (style.fillPattern && Number.isFinite(local.minX) && local.minX <= local.maxX) {
+      const halo = glowAttrs ? `<path d="${dStr}"${glowAttrs}/>` : ''
+      const surfBg =
+        Boolean(style.fillPattern.background) &&
+        shouldMarkSurfaceRole(style.fillPattern.background!, local.width, local.height, normMat, false)
+      parts.push(
+        bakePatternFilledShape(
+          style.fillPattern,
+          { minX: local.minX, minY: local.minY, maxX: local.maxX, maxY: local.maxY },
+          `<path d="${dStr}"${clipRuleAttr}/>`,
+          p => `<path d="${dStr}"${ruleAttr}${p}/>`,
+          buildStrokeOnlyAttrs(style),
+          nextAlpha,
+          surfBg,
+          tf,
+          halo,
+          bctx
+        )
+      )
+    } else if (hasFill || hasStroke || glowAttrs) {
+      if (glowAttrs) parts.push(`<path${tf} d="${dStr}"${glowAttrs}/>`)
+      if (hasFill || hasStroke) {
+        parts.push(`<path${tf} d="${dStr}"${ruleAttr}${buildPaintAttrs(style, nextAlpha, { surfaceRole: surfaceRole || Boolean(style.fillGradient && local.width >= 24 && local.height >= 24), bctx })}/>`)
+      }
+    }
+    if (hasLabel) {
+      const fallback = typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle) ? style.strokeStyle : '#254F82'
+      const labelXml = bakePathLabelSvg(node.arcTable, node.pathLabel, fallback, normMat, bctx)
+      if (labelXml) parts.push(`<g${tf}>${labelXml}</g>`)
     }
     return parts.join('')
   }
 
   if (node instanceof Line) {
-    if (!hasFill && !hasStroke) return ''
+    const hasLabel = Boolean(node.pathLabel?.text)
+    if (!hasFill && !hasStroke && !glowAttrs && !hasLabel) return ''
     const coords: string[] = []
     let count = 0
     node.forEachPathPoint((x, y) => {
@@ -651,7 +826,19 @@ function bakeNode(
       count++
     })
     if (count < 2) return ''
-    return `<path${matrixTransformAttr(normMat)} d="${coords.join(' ')}"${buildPaintAttrs(style, nextAlpha)}/>`
+    const tf = matrixTransformAttr(normMat)
+    const dStr = coords.join(' ')
+    const parts: string[] = []
+    if (glowAttrs) parts.push(`<path${tf} d="${dStr}"${glowAttrs}/>`)
+    if (hasFill || hasStroke) {
+      parts.push(`<path${tf} d="${dStr}"${buildPaintAttrs(style, nextAlpha, { bctx })}/>`)
+    }
+    if (hasLabel) {
+      const fallback = typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle) ? style.strokeStyle : '#254F82'
+      const labelXml = bakePathLabelSvg(node.arcTable, node.pathLabel, fallback, normMat, bctx)
+      if (labelXml) parts.push(`<g${tf}>${labelXml}</g>`)
+    }
+    return parts.join('')
   }
 
   if (node instanceof Rect) {
@@ -666,38 +853,89 @@ function bakeNode(
       ? Math.min(rawCorner, w / 2, h / 2)
       : 0
     const radiusAttrs = r > 0 ? ` rx="${fmt(r)}" ry="${fmt(r)}"` : ''
+    const tf = matrixTransformAttr(normMat)
+    const geomAttrs = `x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}"${radiusAttrs}`
 
     if (!table || !node.width || !node.height) {
-      if (!hasFill && !hasStroke) return ''
-      const surfaceRole = hasFill && shouldMarkSurfaceRole(style.fillStyle as string, w, h, normMat, false)
-      return `<rect${matrixTransformAttr(normMat)} x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}"${radiusAttrs}${buildPaintAttrs(style, nextAlpha, { surfaceRole })}/>`
+      if (!hasFill && !hasStroke && !glowAttrs) return ''
+      if (style.fillPattern) {
+        const halo = glowAttrs ? `<rect ${geomAttrs}${glowAttrs}/>` : ''
+        const surfBg =
+          Boolean(style.fillPattern.background) &&
+          shouldMarkSurfaceRole(style.fillPattern.background!, w, h, normMat, false)
+        return bakePatternFilledShape(
+          style.fillPattern,
+          { minX: x, minY: y, maxX: x + w, maxY: y + h },
+          `<rect ${geomAttrs}/>`,
+          p => `<rect ${geomAttrs}${p}/>`,
+          buildStrokeOnlyAttrs(style),
+          nextAlpha,
+          surfBg,
+          tf,
+          halo,
+          bctx
+        )
+      }
+      const surfaceRole =
+        (typeof style.fillStyle === 'string' && hasInk(style.fillStyle) && shouldMarkSurfaceRole(style.fillStyle, w, h, normMat, false)) ||
+        Boolean(style.fillGradient && Math.min(w, h) >= 8)
+      const halo = glowAttrs ? `<rect${tf} ${geomAttrs}${glowAttrs}/>` : ''
+      const body = (hasFill || hasStroke)
+        ? `<rect${tf} ${geomAttrs}${buildPaintAttrs(style, nextAlpha, { surfaceRole, bctx })}/>`
+        : ''
+      return halo + body
     }
 
     const strokeColor = typeof style.strokeStyle === 'string' ? style.strokeStyle : undefined
     const lw = style.lineWidth && style.lineWidth > 0 ? style.lineWidth : 1
     const tableSvg = bakeTable(table, node.width, node.height, strokeColor, lw, bctx)
     const frameStyle: StandStyleType = { ...style, globalAlpha: undefined }
+    const halo = glowAttrs ? `<rect ${geomAttrs}${glowAttrs}/>` : ''
     const baseRect = (hasFill || hasStroke)
-      ? `<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}"${radiusAttrs}${buildPaintAttrs(frameStyle, 1, { surfaceRole: hasFill })}/>`
+      ? `<rect ${geomAttrs}${buildPaintAttrs(frameStyle, 1, { surfaceRole: hasFill, bctx })}/>`
       : ''
-    if (!baseRect && !tableSvg) return ''
+    if (!halo && !baseRect && !tableSvg) return ''
     const opacityAttr = nextAlpha < 1 - 1e-6 && fmt(nextAlpha) !== '1' ? ` opacity="${fmt(nextAlpha)}"` : ''
-    return `<g${matrixTransformAttr(normMat)}${opacityAttr}>${baseRect}${tableSvg}</g>`
+    return `<g${tf}${opacityAttr}>${halo}${baseRect}${tableSvg}</g>`
   }
 
   if (node instanceof Ellipse) {
-    if (!hasFill && !hasStroke) return ''
+    if (!hasFill && !hasStroke && !glowAttrs) return ''
     const rx = Math.abs(node.width) / 2
     const ry = Math.abs(node.height) / 2
     if (rx <= 0 || ry <= 0) return ''
     const span = Math.abs(node.endAngle - node.startAngle)
-    const surfaceRole = hasFill && shouldMarkSurfaceRole(style.fillStyle as string, rx * 2, ry * 2, normMat, false) &&
+    const tf = matrixTransformAttr(normMat)
+    const surfaceRole =
+      typeof style.fillStyle === 'string' &&
+      hasInk(style.fillStyle) &&
+      shouldMarkSurfaceRole(style.fillStyle, rx * 2, ry * 2, normMat, false) &&
       (() => {
         const parsed = parseCssColor(style.fillStyle as string)
         return Boolean(parsed && relativeLuminance(parsed) >= 0.85)
       })()
     if (span >= 360 - 1e-6) {
-      return `<ellipse${matrixTransformAttr(normMat)} cx="0" cy="0" rx="${fmt(rx)}" ry="${fmt(ry)}"${buildPaintAttrs(style, nextAlpha, { surfaceRole })}/>`
+      const geomAttrs = `cx="0" cy="0" rx="${fmt(rx)}" ry="${fmt(ry)}"`
+      if (style.fillPattern) {
+        const halo = glowAttrs ? `<ellipse ${geomAttrs}${glowAttrs}/>` : ''
+        return bakePatternFilledShape(
+          style.fillPattern,
+          { minX: -rx, minY: -ry, maxX: rx, maxY: ry },
+          `<ellipse ${geomAttrs}/>`,
+          p => `<ellipse ${geomAttrs}${p}/>`,
+          buildStrokeOnlyAttrs(style),
+          nextAlpha,
+          false,
+          tf,
+          halo,
+          bctx
+        )
+      }
+      const halo = glowAttrs ? `<ellipse${tf} ${geomAttrs}${glowAttrs}/>` : ''
+      const body = (hasFill || hasStroke)
+        ? `<ellipse${tf} ${geomAttrs}${buildPaintAttrs(style, nextAlpha, { surfaceRole, bctx })}/>`
+        : ''
+      return halo + body
     }
     const startRad = (node.startAngle * Math.PI) / 180
     const endRad = (node.endAngle * Math.PI) / 180
@@ -708,7 +946,26 @@ function bakeNode(
     const sweepDeg = ((node.endAngle - node.startAngle) % 360 + 360) % 360
     const largeArc = sweepDeg > 180 ? 1 : 0
     const d = `M0 0 L${fmt(sx)} ${fmt(sy)} A${fmt(rx)} ${fmt(ry)} 0 ${largeArc} 1 ${fmt(ex)} ${fmt(ey)} Z`
-    return `<path${matrixTransformAttr(normMat)} d="${d}"${buildPaintAttrs(style, nextAlpha, { surfaceRole })}/>`
+    if (style.fillPattern) {
+      const halo = glowAttrs ? `<path d="${d}"${glowAttrs}/>` : ''
+      return bakePatternFilledShape(
+        style.fillPattern,
+        { minX: -rx, minY: -ry, maxX: rx, maxY: ry },
+        `<path d="${d}"/>`,
+        p => `<path d="${d}"${p}/>`,
+        buildStrokeOnlyAttrs(style),
+        nextAlpha,
+        false,
+        tf,
+        halo,
+        bctx
+      )
+    }
+    const halo = glowAttrs ? `<path${tf} d="${d}"${glowAttrs}/>` : ''
+    const body = (hasFill || hasStroke)
+      ? `<path${tf} d="${d}"${buildPaintAttrs(style, nextAlpha, { surfaceRole, bctx })}/>`
+      : ''
+    return halo + body
   }
 
   if (node instanceof Text) {

@@ -1,5 +1,6 @@
 import {
-  Bounds, Box, Camera, Creator, Ellipse, Group, Img, Line, Rect, Text, Vector2, alignRatio, baselineRatio,
+  Bounds, Box, Camera, Creator, Ellipse, Group, Img, Line, Rect, Text, Vector2, VectorPath,
+  alignRatio, baselineRatio, layoutPathLabelGlyphs,
   type IObject, type Object2D, type StandStyleType
 } from '@dx/canvas'
 import type { PartialRoutingConfig } from '#core/topology/parallelLanes'
@@ -155,8 +156,13 @@ export function measureInkBounds(
     }
     const ordinary = !style.globalCompositeOperation || style.globalCompositeOperation === 'source-over'
     const stroke = ordinary ? hasInk(style.strokeStyle) : !!style.strokeStyle
-    const fill = ordinary ? hasInk(style.fillStyle) : !!style.fillStyle
-    if (!(node instanceof Img) && !fill && !stroke && !node.userData.table) return
+    const fill =
+      (ordinary ? hasInk(style.fillStyle) : !!style.fillStyle) ||
+      Boolean(style.fillGradient) ||
+      Boolean(style.fillPattern)
+    const hasPathLabel =
+      (node instanceof Line || node instanceof VectorPath) && Boolean(node.pathLabel?.text)
+    if (!(node instanceof Img) && !fill && !stroke && !node.userData.table && !hasPathLabel) return
 
     const matrix = node.worldMatrix
     const [a, b, , c, d, , tx, ty] = matrix.elements
@@ -177,6 +183,12 @@ export function measureInkBounds(
       const rx = Math.hypot(a * node.width, c * node.height) / 2
       const ry = Math.hypot(b * node.width, d * node.height) / 2
       ink.expand(new Vector2(tx - rx, ty - ry), new Vector2(tx + rx, ty + ry))
+    } else if (node instanceof VectorPath) {
+      const local = node.getLocalContentBounds()
+      if (Number.isFinite(local.width) && Number.isFinite(local.height) && local.minX <= local.maxX) {
+        rect(local.minX - radius, local.minY - radius, local.width + strokeWidth, local.height + strokeWidth)
+      }
+      radius = 0
     } else if (node instanceof Rect || node instanceof Box || node instanceof Img) {
       const local = node.getLocalContentBounds()
       if (!Number.isFinite(local.width) || !Number.isFinite(local.height) || local.minX > local.maxX) return
@@ -188,6 +200,12 @@ export function measureInkBounds(
       textBounds(node, ctx, rect)
       if (strokeWidth && ink.minX !== Infinity && ctx) measureTextStroke(node, ink, strokeWidth, probeBudget)
       radius = 0
+    }
+    if (hasPathLabel) {
+      const pl = layoutPathLabelGlyphs(node.arcTable, node.pathLabel!, undefined, matrix.elements)
+      if (pl) {
+        rect(pl.bounds.minX, pl.bounds.minY, pl.bounds.maxX - pl.bounds.minX, pl.bounds.maxY - pl.bounds.minY)
+      }
     }
     if (ink.minX === Infinity) return
     const dx = radius * Math.hypot(a, c)
@@ -203,6 +221,10 @@ export function measureInkBounds(
     const max = new Vector2(ink.maxX + dx, ink.maxY + dy)
     drawing.expand(min, max)
     if (sx || sy || blur) shadows.push({ min, max, sx, sy, blur })
+    const rawGlow = style.glow
+    if (rawGlow && rawGlow.blur > 0 && hasInk(rawGlow.color)) {
+      shadows.push({ min, max, sx: 0, sy: 0, blur: 2 * rawGlow.blur })
+    }
   }
 
   for (const node of nodes) include(node)

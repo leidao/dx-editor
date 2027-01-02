@@ -6,6 +6,7 @@ import {
   Line,
   Rect,
   Text,
+  VectorPath,
   type BasicStyleType,
   type Object2D,
   type StandStyleType
@@ -77,24 +78,33 @@ export function readImgSrc(node: Img): string {
 function hasRenderablePrimitive(node: Object2D): boolean {
   if (!node.visible || isHiddenByOpacity(node.style)) return false
   const style: StandStyleType = { ...node._style, ...node.style }
-  const hasFill = typeof style.fillStyle === 'string' && hasInk(style.fillStyle)
+  const hasFill =
+    (typeof style.fillStyle === 'string' && hasInk(style.fillStyle)) ||
+    Boolean(style.fillGradient) ||
+    Boolean(style.fillPattern)
   const hasStroke = typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle)
+  const hasGlow = Boolean(style.glow && style.glow.blur > 0 && hasInk(style.glow.color))
 
+  if (node instanceof VectorPath) {
+    const hasLabel = Boolean(node.pathLabel?.text?.trim())
+    return (hasFill || hasStroke || hasGlow || hasLabel) && node.commands.length > 0
+  }
   if (node instanceof Line) {
-    if (!hasFill && !hasStroke) return false
+    const hasLabel = Boolean(node.pathLabel?.text?.trim())
+    if (!hasFill && !hasStroke && !hasGlow && !hasLabel) return false
     let count = 0
     node.forEachPathPoint(() => { count++ })
     return count >= 2
   }
   if (node instanceof Rect) {
     const hasTable = Boolean(node.userData?.table && node.width && node.height)
-    return (hasFill || hasStroke || hasTable) && (Math.abs(node.width) > 0 || Math.abs(node.height) > 0)
+    return (hasFill || hasStroke || hasGlow || hasTable) && (Math.abs(node.width) > 0 || Math.abs(node.height) > 0)
   }
   if (node instanceof Ellipse) {
-    return (hasFill || hasStroke) && Math.abs(node.width) > 0 && Math.abs(node.height) > 0
+    return (hasFill || hasStroke || hasGlow) && Math.abs(node.width) > 0 && Math.abs(node.height) > 0
   }
   if (node instanceof Text) {
-    return (hasFill || hasStroke) && node.getText().length > 0
+    return (hasFill || hasStroke || hasGlow) && node.getText().length > 0
   }
   if (node instanceof Img) {
     return Boolean(readImgSrc(node)) && Math.abs(node.size.x) > 0 && Math.abs(node.size.y) > 0
@@ -177,7 +187,10 @@ export function inspectSelectionForSymbol(nodes: readonly Object2D[]): Selection
         const style: StandStyleType = { ...node._style, ...node.style }
         const hasBoxInk =
           (typeof style.fillStyle === 'string' && hasInk(style.fillStyle)) ||
-          (typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle))
+          Boolean(style.fillGradient) ||
+          Boolean(style.fillPattern) ||
+          (typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle)) ||
+          Boolean(style.glow && style.glow.blur > 0 && hasInk(style.glow.color))
         if (
           hasBoxInk &&
           Number.isFinite(node.localBounds.width) &&
