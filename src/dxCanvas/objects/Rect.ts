@@ -61,7 +61,19 @@ export class Rect extends Object2D {
       }
     }
     if (width && height && this.userData.table) {
-      drawTable(ctx, this.userData.table, width, height, !!_style.strokeStyle, this.getScene()?.themePalette)
+      const sc = this.getScene()
+      const screenScale =
+        sc && this.isEnableCamera ? Math.abs(this.worldScale.y * sc.camera.zoom) : 1
+      drawTable(
+        ctx,
+        this.userData.table,
+        width,
+        height,
+        !!_style.strokeStyle,
+        sc?.themePalette,
+        sc?.renderPassState.lod ?? 0,
+        screenScale
+      )
     }
   }
 

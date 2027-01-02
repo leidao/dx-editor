@@ -1,3 +1,4 @@
+import { shouldSkipJumpArcsForLod } from '../core/LodPolicy'
 import { Bounds, generateUUID, type Matrix3 } from '../math'
 import { Vector2 } from '../math/Vector2'
 import { StandStyle, type StandStyleType } from '../style/StandStyle'
@@ -187,7 +188,11 @@ export class Line extends Object2D {
 
   tracePath(ctx: CanvasRenderingContext2D) {
     ctx.beginPath()
-    const points = this.pathPoints
+    const sc = this.getScene()
+    const points =
+      sc && shouldSkipJumpArcsForLod(sc.renderPassState.lod) && this.userData.role !== 'drawing'
+        ? this.basePoints
+        : this.pathPoints
     if (!points.length) return
     ctx.moveTo(points[0][0], points[0][1])
     for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1])

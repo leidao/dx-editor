@@ -1,3 +1,4 @@
+import { shouldSkipTextForLod, type LodLevel } from '../core/LodPolicy'
 import type { ThemePaletteService } from '../core/ThemePaletteService'
 import { emptyTable, TABLE_LIMITS, type DrawingTable } from '../schema'
 
@@ -56,7 +57,9 @@ export function drawTable(
   width: number,
   height: number,
   grid: boolean,
-  palette?: ThemePaletteService
+  palette?: ThemePaletteService,
+  lod: LodLevel = 0,
+  screenScale = 1
 ) {
   const { cells, header, color, fontSize } = table
   const rows = cells.length
@@ -84,18 +87,20 @@ export function drawTable(
     }
     ctx.stroke()
   }
-  ctx.fillStyle = palette?.enabled ? palette.resolve(color, 'text') : color
-  ctx.textBaseline = 'middle'
-  ctx.textAlign = 'center'
   const size = Math.min(fontSize, Math.abs(h) * 0.72)
-  const available = Math.abs(w) - Math.min(12, Math.abs(w) / 5)
-  for (let i = 0; i < rows; i++) {
-    ctx.font = (i === 0 && header ? '600 ' : '') + size + 'px "PingFang SC", "Microsoft YaHei", sans-serif'
-    for (let j = 0; j < cols; j++) {
-      const value = cells[i][j]
-      if (!value) continue
-      const text = fitText(ctx, value.replace(/[\r\n\t]+/g, ' '), available)
-      if (text) ctx.fillText(text, (j + 0.5) * w, (i + 0.5) * h, available)
+  if (!shouldSkipTextForLod(lod, size * (screenScale > 0 ? screenScale : 1))) {
+    ctx.fillStyle = palette?.enabled ? palette.resolve(color, 'text') : color
+    ctx.textBaseline = 'middle'
+    ctx.textAlign = 'center'
+    const available = Math.abs(w) - Math.min(12, Math.abs(w) / 5)
+    for (let i = 0; i < rows; i++) {
+      ctx.font = (i === 0 && header ? '600 ' : '') + size + 'px "PingFang SC", "Microsoft YaHei", sans-serif'
+      for (let j = 0; j < cols; j++) {
+        const value = cells[i][j]
+        if (!value) continue
+        const text = fitText(ctx, value.replace(/[\r\n\t]+/g, ' '), available)
+        if (text) ctx.fillText(text, (j + 0.5) * w, (i + 0.5) * h, available)
+      }
     }
   }
   ctx.restore()

@@ -1,3 +1,4 @@
+import { intersectsAnyWorldRect, shouldSkipShadowForLod } from '../core/LodPolicy'
 import { runDetachedNodePainter } from '../core/RenderDecorator'
 import { applyThemedStyle } from '../core/ThemePaletteService'
 import { EventDispatcher } from '../event/EventDispatcher'
@@ -23,6 +24,8 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
   private _position = new Vector2()
   private _rotate = 0
   private _scale = new Vector2(1, 1)
+  private _visible = true
+  private _state = 'none'
   protected _bounds = new Bounds()
   protected readonly _localMatrix = new Matrix3()
   protected readonly _worldMatrix = new Matrix3()
@@ -35,7 +38,6 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
   _gridSpan: [number, number, number, number, number] | null = null
   private _boundStyleRef?: BasicStyle
 
-  visible = true
   locked = false
   index = 0
   abstract name: string
@@ -47,7 +49,6 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
   enableBoundsBoxOptimize = true
   uuid = generateUUID()
   userData: TUserData = {} as TUserData
-  state = 'none'
   style: BasicStyleType = {}
   hoverStyle: BasicStyleType = {}
   selectStyle: BasicStyleType = {}
@@ -70,6 +71,16 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
   static setEditOuter(toolName: string): void { registerEditToolName('outer', this, toolName) }
   static setEditInner(toolName: string): void { registerEditToolName('inner', this, toolName) }
 
+  get visible(): boolean { return this._visible }
+  set visible(v: boolean) {
+    const next = Boolean(v)
+    if (this._visible === next) return
+    this._visible = next
+    const sc = this.getScene()
+    if (!next) sc?._notifyNodeRemoved?.(this); else sc?._notifyNodePaintDirty?.(this)
+  }
+  get state(): string { return this._state }
+  set state(v: string) { if (this._state !== v) { this._state = v; this._notifyPaintDirty() } }
   get position(): Vector2 { return this._position }
   set position(v: Vector2) {
     if (this._position === v) return
@@ -80,13 +91,8 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
     if (this._scale === v) return
     this._scale.unbindChange(this._onTransformChange); this._scale = v; v?.bindChange?.(this._onTransformChange); this.markTransformDirty()
   }
-
   get rotate(): number { return this._rotate }
-  set rotate(v: number) {
-    if (this._rotate === v || (Number.isNaN(this._rotate) && Number.isNaN(v))) return
-    this._rotate = v
-    this.markTransformDirty()
-  }
+  set rotate(v: number) { if (this._rotate !== v && !(Number.isNaN(this._rotate) && Number.isNaN(v))) { this._rotate = v; this.markTransformDirty() } }
 
   get bounds(): Bounds {
     if (this.tag !== 'Scene') {
@@ -101,6 +107,7 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
   set bounds(v: Bounds) { this._bounds = v }
 
   _notifySpatialDirty(): void { this.getScene()?._notifySpatialNodeDirty?.(this) }
+  _notifyPaintDirty(): void { this.getScene()?._notifyNodePaintDirty?.(this) }
 
   protected _propagateBoundsDirtyUp(): void {
     let p = this.parent as IParentNode | undefined
@@ -120,11 +127,8 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
     if (Array.isArray(children)) {
       for (let i = 0; i < children.length; i++) {
         const child = children[i]
-        if ((child._dirtyFlags & (DIRTY_WORLD_MATRIX | DIRTY_BOUNDS)) !== (DIRTY_WORLD_MATRIX | DIRTY_BOUNDS)) {
-          child._markWorldAndSubtreeDirty()
-        } else {
-          child._notifySpatialDirty()
-        }
+        if ((child._dirtyFlags & (DIRTY_WORLD_MATRIX | DIRTY_BOUNDS)) !== (DIRTY_WORLD_MATRIX | DIRTY_BOUNDS)) child._markWorldAndSubtreeDirty()
+        else child._notifySpatialDirty()
       }
     }
   }
@@ -133,9 +137,7 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
     this._dirtyFlags |= DIRTY_LOCAL_MATRIX | DIRTY_WORLD_MATRIX | DIRTY_BOUNDS
     this._notifySpatialDirty()
     const children = (this as unknown as { children?: Object2D[] }).children
-    if (Array.isArray(children)) {
-      for (let i = 0; i < children.length; i++) children[i]._markWorldAndSubtreeDirty()
-    }
+    if (Array.isArray(children)) for (let i = 0; i < children.length; i++) children[i]._markWorldAndSubtreeDirty()
     this._propagateBoundsDirtyUp()
   }
 
@@ -160,16 +162,12 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
     if (p && pMat?.elements) {
       const pVer = typeof p._worldVersion === 'number' ? p._worldVersion : 0
       if ((this._dirtyFlags & DIRTY_WORLD_MATRIX) !== 0 || this._parentWorldVersion !== pVer || this._worldVersion === 0) {
-        this._worldMatrix.multiplyMatrices(pMat, local)
-        this._parentWorldVersion = pVer
-        this._worldVersion = ++_matrixEpoch
-        this._dirtyFlags &= ~DIRTY_WORLD_MATRIX
+        this._worldMatrix.multiplyMatrices(pMat, local); this._parentWorldVersion = pVer
+        this._worldVersion = ++_matrixEpoch; this._dirtyFlags &= ~DIRTY_WORLD_MATRIX
       }
     } else if ((this._dirtyFlags & DIRTY_WORLD_MATRIX) !== 0 || this._parentWorldVersion !== 0 || this._worldVersion === 0) {
-      this._worldMatrix.copy(local)
-      this._parentWorldVersion = 0
-      this._worldVersion = ++_matrixEpoch
-      this._dirtyFlags &= ~DIRTY_WORLD_MATRIX
+      this._worldMatrix.copy(local); this._parentWorldVersion = 0
+      this._worldVersion = ++_matrixEpoch; this._dirtyFlags &= ~DIRTY_WORLD_MATRIX
     }
     return this._worldMatrix
   }
@@ -182,16 +180,13 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
   get worldMatrix(): Matrix3 { return this.worldMatrixRef.clone() }
 
   get pvmMatrix(): Matrix3 {
-    const scene = this.getScene()
-    const pv = scene?.camera?.pvMatrixRef ?? scene?.camera?.pvMatrix
+    const scene = this.getScene(), pv = scene?.camera?.pvMatrixRef ?? scene?.camera?.pvMatrix
     return pv ? new Matrix3().multiplyMatrices(pv, this.worldMatrixRef) : this.worldMatrix
   }
-
   get worldScale(): Vector2 {
     const { scale, parent } = this
     return parent && parent instanceof Object2D ? scale.clone().multiply(parent.worldScale) : scale
   }
-
   get isEnableCamera(): boolean { return Boolean(this.enableCamera && this.parent?.isEnableCamera) }
   get isHitBounds(): boolean { return Boolean(this.hitBounds && this.enableBoundsBoxOptimize && this.parent?.isHitBounds && this.enableCamera) }
 
@@ -201,12 +196,12 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
     for (const [key, val] of Object.entries(attr)) {
       if (isUnsafeOptionKey(key)) continue
       if (key === 'position' || key === 'scale') this[key].fromArray(val)
-      else if (key === 'style') { this.style = val ?? {}; this._style.syncFrom(this.style) }
+      else if (key === 'style') { this.style = val ?? {}; this._style.syncFrom(this.style); this._notifyPaintDirty() }
       else target[key] = val
     }
   }
 
-  updateStateStyle(): this['_style'] { this._bindStyle(); this._style.syncFrom(this.style); return this._style }
+  updateStateStyle(): this['_style'] { this._bindStyle(); this._style.syncFrom(this.style); this._notifyPaintDirty(); return this._style }
 
   applyStyle(ctx: CanvasRenderingContext2D): this['_style'] {
     this._bindStyle()
@@ -214,8 +209,11 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
     _style.syncFrom(style)
     const override = state === 'hoverEnter' ? hoverStyle : state === 'select' ? selectStyle : undefined
     const paint = override && Object.keys(override).length ? Object.assign(Object.create(_style), override) : _style
-    const palette = this.getScene()?.themePalette
+    const sc = this.getScene(), palette = sc?.themePalette
     if (palette?.enabled) applyThemedStyle(this, paint, ctx, palette); else paint.apply(ctx)
+    if (sc && shouldSkipShadowForLod(sc.renderPassState.lod)) {
+      ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0; ctx.shadowColor = 'transparent'
+    }
     return paint
   }
 
@@ -228,25 +226,29 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
   }
   transformByMatrix(ctx: CanvasRenderingContext2D, matrix: Matrix3) {
     const { position, rotate, scale } = matrix.decompose()
-    ctx.translate(position.x, position.y); ctx.rotate(rotate); ctx.scale(scale.x, scale.y)
-    return this
+    ctx.translate(position.x, position.y); ctx.rotate(rotate); ctx.scale(scale.x, scale.y); return this
   }
   decomposeModelMatrix(m: Matrix3) { m.decompose(this); return this }
 
   draw(ctx: CanvasRenderingContext2D) {
-    if (!this.visible) return
+    if (!this._visible) return
+    const sc = this.getScene()
     if (this.isEnableCamera && this.isHitBounds) {
-      const scene = this.getScene()
-      if (!scene) return
-      const cull = scene.cullBounds ?? scene.bounds
-      const b = this.bounds
+      if (!sc) return
+      const cull = sc.cullBounds ?? sc.bounds, b = this.bounds
+      const absZoom = Math.abs(sc.camera.zoom)
+      let pad = -1
       if (b.max.x < cull.min.x || b.min.x > cull.max.x || b.max.y < cull.min.y || b.min.y > cull.max.y) {
-        const absZoom = Math.abs(scene.camera.zoom)
-        const pad = computeVisualOverflowPad(this, absZoom > 0 && absZoom < 1 ? 1 / absZoom : 1)
+        pad = computeVisualOverflowPad(this, absZoom > 0 && absZoom < 1 ? 1 / absZoom : 1)
         if (b.max.x + pad < cull.min.x || b.min.x - pad > cull.max.x || b.max.y + pad < cull.min.y || b.min.y - pad > cull.max.y) return
       }
+      const dirtyRects = sc.renderPassState?.dirtyWorldRects
+      if (dirtyRects) {
+        if (pad < 0) pad = computeVisualOverflowPad(this, absZoom > 0 && absZoom < 1 ? 1 / absZoom : 1)
+        if (!intersectsAnyWorldRect(b.min.x - pad, b.min.y - pad, b.max.x + pad, b.max.y + pad, dirtyRects)) return
+      }
     }
-    const sc = this.getScene()
+    sc?._recordPaintedNode?.(this)
     ctx.save()
     try {
       this.transform(ctx)
@@ -283,8 +285,7 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
     this._bounds.clear()
     const local = this.getLocalContentBounds(_scratchLocalBounds)
     if (local.min.x > local.max.x || local.min.y > local.max.y) return
-    const e = this.anchorWorldMatrixRef.elements
-    const m0 = e[0], m1 = e[1], m3 = e[3], m4 = e[4], m6 = e[6], m7 = e[7]
+    const e = this.anchorWorldMatrixRef.elements, m0 = e[0], m1 = e[1], m3 = e[3], m4 = e[4], m6 = e[6], m7 = e[7]
     const x0 = local.min.x, y0 = local.min.y, x1 = local.max.x, y1 = local.max.y
     const px0 = m0 * x0 + m3 * y0 + m6, py0 = m1 * x0 + m4 * y0 + m7
     const px1 = m0 * x1 + m3 * y0 + m6, py1 = m1 * x1 + m4 * y0 + m7
@@ -313,9 +314,7 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
     if (x0 !== this._bounds.min.x || y0 !== this._bounds.min.y || x1 !== this._bounds.max.x || y1 !== this._bounds.max.y) {
       this._propagateBoundsDirtyUp()
     }
-    if (updateParentBoundsBox && !p.updatingChildren && typeof p.computeBoundsBox === 'function') {
-      p.computeBoundsBox()
-    }
+    if (updateParentBoundsBox && !p.updatingChildren && typeof p.computeBoundsBox === 'function') p.computeBoundsBox()
   }
 
   toJSON() {
@@ -327,7 +326,7 @@ abstract class Object2D<TUserData extends Record<string, unknown> = NodeUserData
       hoverStyle: cloneJsonObject(this.hoverStyle as Record<string, unknown>),
       selectStyle: cloneJsonObject(this.selectStyle as Record<string, unknown>)
     }
-    if (!this.visible) object.visible = this.visible
+    if (!this._visible) object.visible = this._visible
     if (this.locked) object.locked = this.locked
     if (!this.enableCamera) object.enableCamera = this.enableCamera
     if (!this.hittable) object.hittable = this.hittable

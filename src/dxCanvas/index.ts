@@ -7,6 +7,7 @@ export {
   type PathKind,
   type PathPoint
 } from './schema'
+export * from './animation'
 export * from './controls'
 export * from './core'
 export * from './math'

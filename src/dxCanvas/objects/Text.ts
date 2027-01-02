@@ -1,3 +1,4 @@
+import { shouldSkipTextForLod } from '../core/LodPolicy'
 import { Bounds, generateUUID, Matrix3, Vector2 } from '../math'
 import { TextStyle, type TextStyleType } from '../style'
 import { type IObject, Object2D, type Object2DType } from './Object2D'
@@ -268,28 +269,19 @@ export class Text extends Object2D {
   }
 
   drawGeometry(ctx: CanvasRenderingContext2D) {
-    const text = this._text
-    const { x, y } = this._offset
-    const maxWidth = this._maxWidth
-    const _style = this.applyStyle(ctx)
-    const textBaseline = _style.textBaseline
-    const lines = text.split('\n')
-    let n = 0
-    switch (textBaseline) {
-      case 'top':
-        n = 0
-        break
-      case 'bottom':
-        n = lines.length - 1
-        break
-      default:
-        n = (lines.length - 1) / 2
-        break
+    const sc = this.getScene()
+    if (sc && sc.renderPassState.lod > 0 && this.isEnableCamera) {
+      this._syncTypographyFromStyle()
+      const ws = this.worldScale
+      const screenPx = (this._style.fontSize || 12) * Math.max(Math.abs(ws.x), Math.abs(ws.y)) * Math.abs(sc.camera.zoom)
+      if (shouldSkipTextForLod(sc.renderPassState.lod, screenPx)) return
     }
-
+    const text = this._text, { x, y } = this._offset, maxWidth = this._maxWidth
+    const _style = this.applyStyle(ctx)
+    const lines = text.split('\n')
+    const n = _style.textBaseline === 'top' ? 0 : _style.textBaseline === 'bottom' ? lines.length - 1 : (lines.length - 1) / 2
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]
-      const lineY = y - (n - i) * (_style.fontSize || 12) + 1
+      const line = lines[i], lineY = y - (n - i) * (_style.fontSize || 12) + 1
       for (const method of _style.drawOrder) {
         if (_style[`${method}Style`]) ctx[`${method}Text`](line, x, lineY, maxWidth)
       }

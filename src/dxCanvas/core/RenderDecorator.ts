@@ -5,6 +5,8 @@ export interface SceneRenderDecorator {
   readonly id?: string
   /** 确定性优先级：数值越小越在外层优先执行；相同 priority 按 id 或挂载次序稳定排序（默认 0） */
   readonly priority?: number
+  /** 标记是否需要整帧重绘（默认：定义了 afterFrame 时视为 true，显式设为 false 可豁免局部脏矩形回退） */
+  readonly fullFrame?: boolean
   onAttach?(scene: Scene): void
   onDetach?(scene: Scene): void
   beforeFrame?(scene: Scene, ctx: CanvasRenderingContext2D): void
@@ -61,6 +63,7 @@ export class RenderDecoratorPipeline {
   private _afterFrameList: SceneRenderDecorator[] = []
   private _seq = 0
   hasNodeHooks = false
+  hasFullFrameHooks = false
 
   get list(): readonly SceneRenderDecorator[] {
     return this._ordered
@@ -115,6 +118,9 @@ export class RenderDecoratorPipeline {
       this._beforeNodeList.length > 0 ||
       this._paintNodeList.length > 0 ||
       this._afterNodeList.length > 0
+    this.hasFullFrameHooks = this._ordered.some(
+      d => d.fullFrame === true || (typeof d.afterFrame === 'function' && d.fullFrame !== false)
+    )
   }
 
   runBeforeFrame(scene: Scene, ctx: CanvasRenderingContext2D): void {

@@ -2,25 +2,91 @@ import { Matrix3 } from '../math/Matrix3'
 import { Vector2 } from '../math/Vector2'
 import type { BasicStyleType, StandStyleType } from '../style'
 
-type VisualOverflowNode = {
+export type VisualOverflowNode = {
   readonly visible: boolean
   readonly state: string
   readonly style?: BasicStyleType & StandStyleType
   readonly hoverStyle?: BasicStyleType & StandStyleType
   readonly selectStyle?: BasicStyleType & StandStyleType
+  readonly userData?: Record<string, unknown>
   readonly scale: { readonly x: number; readonly y: number }
   readonly parent?: { readonly tag: string; readonly scale: { readonly x: number; readonly y: number }; readonly parent?: any }
   readonly children?: readonly VisualOverflowNode[]
 }
 
-function computeSingleVisualOverflowPad(node: VisualOverflowNode, shadowWorldScale: number): number {
+export interface StyleOverflowParams {
+  lineWidth?: number
+  lineJoin?: CanvasLineJoin
+  lineCap?: CanvasLineCap
+  miterLimit?: number
+  miterFactor?: number
+  shadowBlur?: number
+  shadowOffsetX?: number
+  shadowOffsetY?: number
+  maxShadowOffset?: number
+  glowPad?: number
+  zoom?: number
+}
+
+export function resolveMiterFactor(
+  lineWidth: number,
+  lineJoin: CanvasLineJoin = 'miter',
+  miterLimit = 10,
+  lineCap: CanvasLineCap = 'butt'
+): number {
+  if (!(lineWidth > 0)) return 0
+  if (lineJoin === 'miter') {
+    const safeLimit = Number.isFinite(miterLimit) && miterLimit > 0 ? miterLimit : 10
+    return Math.max(1, safeLimit)
+  }
+  return lineCap === 'square' ? Math.SQRT2 : 1
+}
+
+/**
+ * 按真实描边斜接、高斯阴影与外发光动态计算屏幕像素视觉溢出外扩量（严禁固定 2px）：
+ * Math.ceil((lineWidth * 0.5 * miterFactor + shadowBlur * 2 + maxShadowOffset + glowPad) * zoom) + 2
+ */
+export function computeStyleOverflowScreenPx(params: StyleOverflowParams): number {
+  const lw = Math.max(0, Number(params.lineWidth) || 0)
+  const mf =
+    typeof params.miterFactor === 'number' && Number.isFinite(params.miterFactor)
+      ? Math.max(0, params.miterFactor)
+      : resolveMiterFactor(lw, params.lineJoin, params.miterLimit, params.lineCap)
+  const sb = Math.max(0, Number(params.shadowBlur) || 0)
+  const maxOffset =
+    typeof params.maxShadowOffset === 'number' && Number.isFinite(params.maxShadowOffset)
+      ? Math.abs(params.maxShadowOffset)
+      : Math.max(
+          Math.abs(Number(params.shadowOffsetX) || 0),
+          Math.abs(Number(params.shadowOffsetY) || 0)
+        )
+  const glow = Math.max(0, Number(params.glowPad) || 0)
+  const safeZoom =
+    typeof params.zoom === 'number' && Number.isFinite(params.zoom) && Math.abs(params.zoom) > 0
+      ? Math.abs(params.zoom)
+      : 1
+  return Math.ceil((lw * 0.5 * mf + sb * 2 + maxOffset + glow) * safeZoom) + 2
+}
+
+function readNodeOverflowComponents(
+  node: VisualOverflowNode,
+  extraGlowPad = 0
+): { strokeWorld: number; shadowRaw: number; glowWorld: number } {
   const st = node.style
   const ov = node.state === 'hoverEnter' ? node.hoverStyle : node.state === 'select' ? node.selectStyle : undefined
-  const lw = Number(ov?.lineWidth ?? st?.lineWidth) || 0
-  const sb = Number(ov?.shadowBlur ?? st?.shadowBlur) || 0
+  const rawLw = ov?.lineWidth ?? st?.lineWidth
+  const hasStroke =
+    Boolean(ov?.strokeStyle ?? st?.strokeStyle) || (typeof rawLw === 'number' && rawLw > 0)
+  const lw = hasStroke ? Math.max(0, Number(rawLw) || 1) : 0
+  const sb = Math.max(0, Number(ov?.shadowBlur ?? st?.shadowBlur) || 0)
   const sox = Math.abs(Number(ov?.shadowOffsetX ?? st?.shadowOffsetX) || 0)
   const soy = Math.abs(Number(ov?.shadowOffsetY ?? st?.shadowOffsetY) || 0)
-  if (lw <= 0 && sb <= 0 && sox <= 0 && soy <= 0) return 0
+  const maxShadowOffset = sox > soy ? sox : soy
+  const glowWorld = Math.max(0, Number(node.userData?.glowPad) || 0, extraGlowPad)
+
+  if (lw <= 0 && sb <= 0 && maxShadowOffset <= 0 && glowWorld <= 0) {
+    return { strokeWorld: 0, shadowRaw: 0, glowWorld: 0 }
+  }
 
   let sx = Math.abs(node.scale.x)
   let sy = Math.abs(node.scale.y)
@@ -31,23 +97,53 @@ function computeSingleVisualOverflowPad(node: VisualOverflowNode, shadowWorldSca
     p = p.parent
   }
   const maxScale = sx > sy ? sx : sy
-  const strokePad = lw > 0 ? lw * 0.5 * maxScale : 0
-  const shadowPad = (sb > 0 || sox > 0 || soy > 0 ? sb + (sox > soy ? sox : soy) : 0) * shadowWorldScale
-  return strokePad + shadowPad
+  const effectiveLw = lw * maxScale
+  const mf = resolveMiterFactor(
+    effectiveLw,
+    ov?.lineJoin ?? st?.lineJoin ?? 'miter',
+    Number(ov?.miterLimit ?? st?.miterLimit) || 10,
+    ov?.lineCap ?? st?.lineCap ?? 'butt'
+  )
+  const strokeWorld = effectiveLw > 0 ? effectiveLw * 0.5 * mf : 0
+  const shadowRaw = sb > 0 || maxShadowOffset > 0 ? sb * 2 + maxShadowOffset : 0
+  return { strokeWorld, shadowRaw, glowWorld }
 }
 
-export function computeVisualOverflowPad(node: VisualOverflowNode, shadowWorldScale: number): number {
-  let maxPad = computeSingleVisualOverflowPad(node, shadowWorldScale)
+function computeSingleVisualOverflowPad(
+  node: VisualOverflowNode,
+  shadowWorldScale: number,
+  extraGlowPad = 0
+): number {
+  const { strokeWorld, shadowRaw, glowWorld } = readNodeOverflowComponents(node, extraGlowPad)
+  return strokeWorld + shadowRaw * shadowWorldScale + glowWorld
+}
+
+export function computeVisualOverflowPad(
+  node: VisualOverflowNode,
+  shadowWorldScale = 1,
+  extraGlowPad = 0
+): number {
+  let maxPad = computeSingleVisualOverflowPad(node, shadowWorldScale, extraGlowPad)
   const children = node.children
   if (Array.isArray(children)) {
     for (let i = 0; i < children.length; i++) {
       const child = children[i]
       if (!child.visible) continue
-      const childPad = computeVisualOverflowPad(child, shadowWorldScale)
+      const childPad = computeVisualOverflowPad(child, shadowWorldScale, extraGlowPad)
       if (childPad > maxPad) maxPad = childPad
     }
   }
   return maxPad
+}
+
+export function computeVisualOverflowScreenPx(
+  node: VisualOverflowNode,
+  zoom = 1,
+  extraGlowPad = 0
+): number {
+  const safeZoom = Number.isFinite(zoom) && Math.abs(zoom) > 0 ? Math.abs(zoom) : 1
+  const worldPad = computeVisualOverflowPad(node, 1, extraGlowPad)
+  return Math.ceil(worldPad * safeZoom) + 2
 }
 
 /** 根据矩阵绘制路径 */

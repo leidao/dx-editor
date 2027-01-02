@@ -1,3 +1,4 @@
+import { shouldReplaceImageWithBlockForLod } from '../core/LodPolicy'
 import { ImgEvent } from '../event'
 import { Bounds, generateUUID } from '../math'
 import { Matrix3 } from '../math/Matrix3'
@@ -62,6 +63,7 @@ export class Img extends Object2D {
     this._bindStyle()
     this.setOption(attr)
     this.image.onload = event => {
+      this._notifyPaintDirty()
       const scene = this.getScene()
       if (scene) (scene.scheduleRender ?? scene.render)()
       this.dispatchEvent(ImgEvent.LOAD, new ImgEvent('load', event))
@@ -125,6 +127,7 @@ export class Img extends Object2D {
       delete clean.src
       this.style = clean
     }
+    this._notifyPaintDirty()
     return this
   }
 
@@ -132,6 +135,7 @@ export class Img extends Object2D {
   showTransientSrc(url?: string): void {
     const target = typeof url === 'string' && url ? url : this._designSrc
     setImageElementSrc(this.image, target)
+    this._notifyPaintDirty()
   }
 
   private _ingestStyle(rawStyle: BasicStyleType | undefined): string | undefined {
@@ -225,9 +229,31 @@ export class Img extends Object2D {
 
   drawGeometry(ctx: CanvasRenderingContext2D) {
     const { image, _offset: offset, _size: size, _view: view } = this
+    const scene = this.getScene()
+    if (scene && scene.renderPassState.lod >= 2 && this.isEnableCamera) {
+      const ws = this.worldScale
+      const z = Math.abs(scene.camera?.zoom) || 1
+      if (
+        shouldReplaceImageWithBlockForLod(
+          scene.renderPassState.lod,
+          Math.abs(size.x * ws.x) * z,
+          Math.abs(size.y * ws.y) * z
+        )
+      ) {
+        this.applyStyle(ctx)
+        const st = this.style as Record<string, unknown> | undefined
+        const rawColor =
+          (typeof st?.fillStyle === 'string' && st.fillStyle) ||
+          (typeof st?.strokeStyle === 'string' && st.strokeStyle) ||
+          (typeof this.userData?.tintColor === 'string' && this.userData.tintColor) ||
+          (scene.themePalette?.theme === 'dark' ? '#7EB8AE' : '#3B5B56')
+        ctx.fillStyle = scene.themePalette?.enabled ? scene.themePalette.resolve(rawColor, 'ink') : rawColor
+        ctx.fillRect(offset.x, offset.y, size.x, size.y)
+        return
+      }
+    }
     if (!this.loaded) return
     this.applyStyle(ctx)
-    const scene = this.getScene()
     const raster = scene?.svgRasterService
     const palette = scene?.themePalette
     if (view) {

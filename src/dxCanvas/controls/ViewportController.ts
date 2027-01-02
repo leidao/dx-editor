@@ -17,6 +17,7 @@ export interface ViewportSceneHost {
   viewPort: { viewportWidth: number; viewportHeight: number }
   getPageByClient?(clientX: number, clientY: number): Vector2
   getWorldByPage?(x: number, y: number): Vector2
+  setInteractive?(active: boolean): void
 }
 
 export interface ViewportControllerOptions {
@@ -77,7 +78,13 @@ export class ViewportController extends EventDispatcher {
       desktopDragThreshold: () => this.desktopDragThreshold,
       touchDragThreshold: () => this.touchDragThreshold,
       windowPointerTracking: () => this.windowPointerTracking,
-      hooks: () => this.hooks,
+      hooks: () => ({
+        ...this.hooks,
+        onGestureStateChange: active => {
+          this.scene.setInteractive?.(active)
+          this.hooks.onGestureStateChange?.(active)
+        }
+      }),
       getPagePoint: (cx, cy) => this.getPagePoint(cx, cy),
       getWorldByPage: (px, py) => this.getWorldByPage(px, py),
       cancelFly: () => this.cancelFly(),

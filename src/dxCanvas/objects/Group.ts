@@ -73,6 +73,7 @@ class Group extends Object2D {
     for (const obj of objs) {
       const index = children.indexOf(obj)
       if (index !== -1) {
+        scene?._notifyNodeRemoved?.(obj)
         obj.parent = undefined
         obj._markWorldAndSubtreeDirty()
         this.children.splice(index, 1)
@@ -101,6 +102,7 @@ class Group extends Object2D {
   clear() {
     const scene = this.getScene()
     for (const obj of this.children) {
+      scene?._notifyNodeRemoved?.(obj)
       obj.parent = undefined
       obj._markWorldAndSubtreeDirty()
     }
