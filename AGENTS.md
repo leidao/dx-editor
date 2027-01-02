@@ -67,9 +67,9 @@ pnpm run test:core   # Node 24 直跑 src/core 纯内核单测（< 1s）
 pnpm typecheck       # 同时检查 tsconfig.canvas.json、tsconfig.core.json 与主 tsconfig.json
 pnpm lint            # ESLint 静态检查（要求 0 错误 0 警告）
 pnpm test            # 全量单元与集成测试（含 src/core/**/*.test.ts）
-pnpm run dx -- validate <file.dx.json>                       # 无头校验 Schema / 端口 / 导线一致性
-pnpm run dx -- summary <file.dx.json> [--page <id>] [--json] # 输出零 SVG 泄漏的紧凑拓扑摘要
-pnpm run dx -- apply-ops <file.dx.json> --ops <ops.json> [--dry-run] [-o <out.dx.json>]
+pnpm run dx validate <file.dx.json> [--json]                  # 无头校验 Schema / 端口 / 导线一致性
+pnpm run dx summary <file.dx.json> [--page <id>] [--json]     # 输出零 SVG 泄漏的紧凑拓扑摘要
+pnpm run dx apply-ops <file.dx.json> <ops.json> --dry-run [--page <id>] [--json]
 ```
 
 > 构建验证请输出到临时目录（如 `npx vite build --outDir /tmp/dx-e-w1a-build`）并在验证后清理，未获发版指令前严禁覆盖 `docs/`。

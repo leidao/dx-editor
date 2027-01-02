@@ -157,12 +157,17 @@ test('dx apply-ops --dry-run：合法包退出码 0、非法包退出码非 0，
     assert.notEqual(noDryRun.status, 0)
     assert.deepEqual(fileSignature(targetDocPath), sigBefore)
 
-    // 4. 验证 package.json 中 pnpm run dx 入口可用
+    // 4. 验证 package.json 中 pnpm run dx 入口（无 -- 与带 -- 透传）均可用
     const viaNpmScript = execFileSync('pnpm', ['--silent', 'run', 'dx', 'validate', CHENGJIANG_PATH], {
       cwd: REPO_ROOT,
       encoding: 'utf8'
     })
     assert.ok(viaNpmScript.includes('[OK]'))
+    const viaNpmDashDash = execFileSync('pnpm', ['--silent', 'run', 'dx', '--', 'validate', CHENGJIANG_PATH], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8'
+    })
+    assert.ok(viaNpmDashDash.includes('[OK]'))
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true })
   }

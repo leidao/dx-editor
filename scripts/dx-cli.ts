@@ -409,7 +409,9 @@ async function runApplyOpsCommand(args: readonly string[]): Promise<number> {
 }
 
 async function main(): Promise<void> {
-  const [subcmd, ...rest] = process.argv.slice(2)
+  const rawArgs = process.argv.slice(2)
+  while (rawArgs[0] === '--') rawArgs.shift()
+  const [subcmd, ...rest] = rawArgs
   if (!subcmd || subcmd === '--help' || subcmd === '-h') {
     printUsage()
     process.exitCode = subcmd ? 0 : 2

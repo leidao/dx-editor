@@ -79,12 +79,13 @@ class Scene extends Group {
   override get isEnableCamera() { return true }
   override get isHitBounds() { return true }
 
-  addDecorator(decorator: SceneRenderDecorator): () => void { return this._decorators.add(decorator, this) }
+  get isDisposed(): boolean { return this.disposed }
+  addDecorator(decorator: SceneRenderDecorator): () => void { return this.disposed ? () => {} : this._decorators.add(decorator, this) }
   removeDecorator(decorator: SceneRenderDecorator): boolean { return this._decorators.remove(decorator, this) }
   getDecorators(): readonly SceneRenderDecorator[] { return this._decorators.list }
-  usePlugin(plugin: CanvasPlugin): () => void { return this._plugins.use(this, plugin) }
-  mountOverlay(overlay: CanvasOverlayPlugin): () => void { return this._plugins.mountOverlay(this, overlay) }
-  hasPlugin(pluginId: string): boolean { return this._plugins.has(pluginId) }
+  usePlugin(plugin: CanvasPlugin): () => void { return this.disposed ? () => {} : this._plugins.use(this, plugin) }
+  mountOverlay(overlay: CanvasOverlayPlugin): () => void { return this.disposed ? () => {} : this._plugins.mountOverlay(this, overlay) }
+  hasPlugin(pluginId: string): boolean { return !this.disposed && this._plugins.has(pluginId) }
 
   _notifySpatialNodeDirty(node: unknown): void { this._spatialGrid?.markNodeDirty(node as Object2D) }
   _markSpatialStructureDirty(): void { this._spatialGrid?.markStructureDirty() }

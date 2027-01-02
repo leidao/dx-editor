@@ -381,8 +381,8 @@ test('ViewportController：世界边界限位与撞边回拖零死区、非对�
     domElement: dom,
     clampWorldBounds: { minX: 0, minY: 0, maxX: 1000, maxY: 800 }
   })
-  assert.equal(vp instanceof ViewportController, true, 'OrbitControler 薄兼容适配器必须继承 ViewportController')
-  assert.equal('OrbitControler' in dx, false, 'OrbitControler 历史兼容类已彻底移除')
+  assert.equal(vp instanceof ViewportController, true, 'ViewportController 实例类型校验')
+  assert.equal('OrbitControler' in dx, false, '历史兼容视口控制器类名已移除')
   assert.ok(globalThis.window.listenerCount() > baseWinListeners)
   assert.ok(dom.listenerCount() > baseDomListeners)
 

@@ -22,18 +22,61 @@ export interface CanvasPlugin {
   uninstall?(scene: Scene): void
 }
 
-/** 注册自定义图形工厂并返回幂等注销函数（若注销时未覆盖同 tag，自动还原先前工厂或移除） */
+const noopDispose = () => {}
+
+function safeRun(fn: (() => void) | undefined): void {
+  if (typeof fn !== 'function') return
+  try {
+    fn()
+  } catch {
+    // 隔离单个清理函数异常，确保其余图元、装饰器、覆盖层及 Scene.destroy() 完整释放
+  }
+}
+
+interface ActiveShapeEntry {
+  readonly token: symbol
+  readonly factory: Object2DFactory
+}
+
+interface ShapeTagStack {
+  readonly base: Object2DFactory | undefined
+  readonly entries: ActiveShapeEntry[]
+}
+
+const shapeTagStacks = new Map<string, ShapeTagStack>()
+
+/** 注册自定义图形工厂并返回幂等注销函数（按 tag 维护活跃注册栈，防止乱序卸载复活已注销工厂） */
 export function registerCanvasShape(factory: Object2DFactory): () => void {
   const tag = factory.prototype.tag
-  const previous = Creator.list[tag]
+  let stack = shapeTagStacks.get(tag)
+  if (!stack) {
+    stack = { base: Creator.get(tag), entries: [] }
+    shapeTagStacks.set(tag, stack)
+  }
+  const token = Symbol(tag)
+  stack.entries.push({ token, factory })
   Creator.register(factory)
+
   let disposed = false
   return () => {
     if (disposed) return
     disposed = true
-    if (Creator.list[tag] === factory) {
-      if (previous) Creator.list[tag] = previous
-      else delete Creator.list[tag]
+    const curStack = shapeTagStacks.get(tag)
+    if (!curStack) return
+    const idx = curStack.entries.findIndex(item => item.token === token)
+    if (idx === -1) return
+    const wasTop = idx === curStack.entries.length - 1
+    curStack.entries.splice(idx, 1)
+
+    if (curStack.entries.length === 0) {
+      shapeTagStacks.delete(tag)
+      if (wasTop && Creator.list[tag] === factory) {
+        if (curStack.base) Creator.list[tag] = curStack.base
+        else delete Creator.list[tag]
+      }
+    } else if (wasTop && Creator.list[tag] === factory) {
+      const nextTop = curStack.entries[curStack.entries.length - 1].factory
+      Creator.register(nextTop)
     }
   }
 }
@@ -66,11 +109,13 @@ export class CanvasPluginManager {
   }
 
   mountOverlay(scene: Scene, overlay: CanvasOverlayPlugin): () => void {
+    if (scene.isDisposed) return noopDispose
     const existing = this._overlays.get(overlay.id)
     if (existing) {
       if (existing.overlay === overlay) return existing.dispose
-      existing.dispose()
+      safeRun(existing.dispose)
     }
+    if (scene.isDisposed) return noopDispose
 
     const cleanup = overlay.mount(scene, scene.container)
     let disposed = false
@@ -82,8 +127,13 @@ export class CanvasPluginManager {
         this._overlays.delete(overlay.id)
         this._rebuildSyncList()
       }
-      if (typeof cleanup === 'function') cleanup()
-      overlay.unmount?.(scene)
+      safeRun(typeof cleanup === 'function' ? cleanup : undefined)
+      safeRun(overlay.unmount ? () => overlay.unmount!(scene) : undefined)
+    }
+
+    if (scene.isDisposed) {
+      dispose()
+      return noopDispose
     }
 
     this._overlays.set(overlay.id, { overlay, dispose })
@@ -92,11 +142,13 @@ export class CanvasPluginManager {
   }
 
   use(scene: Scene, plugin: CanvasPlugin): () => void {
+    if (scene.isDisposed) return noopDispose
     const existing = this._plugins.get(plugin.id)
     if (existing) {
       if (existing.plugin === plugin) return existing.dispose
-      existing.dispose()
+      safeRun(existing.dispose)
     }
+    if (scene.isDisposed) return noopDispose
 
     const childDisposers: Array<() => void> = []
     const track = (fn: () => void): (() => void) => {
@@ -113,15 +165,15 @@ export class CanvasPluginManager {
     const context: CanvasPluginContext = {
       scene,
       registerShape: factory => track(registerCanvasShape(factory)),
-      addDecorator: decorator => track(scene.addDecorator(decorator)),
-      mountOverlay: overlay => track(this.mountOverlay(scene, overlay))
+      addDecorator: decorator => (scene.isDisposed ? noopDispose : track(scene.addDecorator(decorator))),
+      mountOverlay: overlay => (scene.isDisposed ? noopDispose : track(this.mountOverlay(scene, overlay)))
     }
 
     let installCleanup: (() => void) | void
     try {
       installCleanup = plugin.install(context)
     } catch (err) {
-      for (let i = childDisposers.length - 1; i >= 0; i--) childDisposers[i]()
+      for (let i = childDisposers.length - 1; i >= 0; i--) safeRun(childDisposers[i])
       throw err
     }
 
@@ -133,9 +185,14 @@ export class CanvasPluginManager {
       if (cur && cur.plugin === plugin) {
         this._plugins.delete(plugin.id)
       }
-      if (typeof installCleanup === 'function') installCleanup()
-      for (let i = childDisposers.length - 1; i >= 0; i--) childDisposers[i]()
-      plugin.uninstall?.(scene)
+      safeRun(typeof installCleanup === 'function' ? installCleanup : undefined)
+      for (let i = childDisposers.length - 1; i >= 0; i--) safeRun(childDisposers[i])
+      safeRun(plugin.uninstall ? () => plugin.uninstall!(scene) : undefined)
+    }
+
+    if (scene.isDisposed) {
+      dispose()
+      return noopDispose
     }
 
     this._plugins.set(plugin.id, { plugin, dispose })
@@ -151,12 +208,12 @@ export class CanvasPluginManager {
   clear(scene: Scene): void {
     const pluginSlots = [...this._plugins.values()].reverse()
     this._plugins.clear()
-    for (const slot of pluginSlots) slot.dispose()
+    for (const slot of pluginSlots) safeRun(slot.dispose)
 
     const overlaySlots = [...this._overlays.values()].reverse()
     this._overlays.clear()
     this._syncOverlays = []
-    for (const slot of overlaySlots) slot.dispose()
+    for (const slot of overlaySlots) safeRun(slot.dispose)
     void scene
   }
 
