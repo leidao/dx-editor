@@ -17,6 +17,7 @@ import {
   type DslTargetMode
 } from '@/dxEditor/dsl/commitDrawing'
 import { DslLiveSvgPreview } from '@/dxEditor/dsl/DslGeneratorModal'
+import { normalizeDocument } from '@/monitor/document'
 import { MAX_PAGES } from '@/monitor/model'
 
 const PRESET_CAPSULE_LABELS: Record<string, string> = {
@@ -99,7 +100,11 @@ export default function DslCodeTabPanel({
   }, [isCurrentPageEmpty, atPageLimit])
 
   const compiled = useMemo(
-    () => compileDslToDrawing(source, editor.project, { customSymbols }),
+    () =>
+      compileDslToDrawing(source, editor.project, {
+        customSymbols,
+        validateDrawing: normalizeDocument
+      }),
     [source, editor.project, customSymbols]
   )
 
@@ -160,7 +165,10 @@ export default function DslCodeTabPanel({
 
   const executeCommit = () => {
     setCommitError(null)
-    const latest = compileDslToDrawing(source, editor.project, { customSymbols })
+    const latest = compileDslToDrawing(source, editor.project, {
+      customSymbols,
+      validateDrawing: normalizeDocument
+    })
     if (!latest.ok) {
       setCommitError(latest.issues[0]?.message ?? 'DSL 校验未通过')
       return

@@ -18,6 +18,7 @@ import type { EditorView } from '@/dxEditor'
 import { BUILTIN_SYMBOL_IDS_SET } from '@/dxEditor/customSymbol/schema'
 import { listCustomSymbols, subscribeCustomSymbols } from '@/dxEditor/customSymbol/store'
 import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/shared/themeStore'
+import { normalizeDocument } from '@/monitor/document'
 import { MAX_PAGES } from '@/monitor/model'
 import {
   collectMergedCustomSymbols,
@@ -260,7 +261,10 @@ export default function DslGeneratorModal({
   const compiled = useMemo(
     () =>
       previewReady
-        ? compileDslToDrawing(source, editor.project, { customSymbols })
+        ? compileDslToDrawing(source, editor.project, {
+            customSymbols,
+            validateDrawing: normalizeDocument
+          })
         : null,
     [previewReady, source, editor.project, customSymbols]
   )
@@ -328,7 +332,10 @@ export default function DslGeneratorModal({
 
   const executeCommit = () => {
     setCommitError(null)
-    const latestCompiled = compileDslToDrawing(source, editor.project, { customSymbols })
+    const latestCompiled = compileDslToDrawing(source, editor.project, {
+      customSymbols,
+      validateDrawing: normalizeDocument
+    })
     if (!latestCompiled.ok) {
       setCommitError(latestCompiled.issues[0]?.message ?? 'DSL 校验未通过')
       return

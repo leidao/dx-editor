@@ -50,6 +50,7 @@ import {
 import { DslLiveSvgPreview } from '@/dxEditor/dsl/DslGeneratorModal'
 import { EditorEvent } from '@/dxEditor/event'
 import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/shared/themeStore'
+import { normalizeDocument } from '@/monitor/document'
 import { MAX_PAGES } from '@/monitor/model'
 import {
   AI_PROVIDER_PRESETS,
@@ -934,7 +935,8 @@ export default function AiAssistantDrawer({
     if (!stageResult?.ok || !stageResult.dslSource) return null
     const combined = [...stageResult.stagedSymbols, ...mergedCustomSymbols]
     const res = compileDslToDrawing(stageResult.dslSource, editor.project, {
-      customSymbols: combined
+      customSymbols: combined,
+      validateDrawing: normalizeDocument
     })
     return res.ok ? res : null
   }, [stageResult, mergedCustomSymbols, editor.project])

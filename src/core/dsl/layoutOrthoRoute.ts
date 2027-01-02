@@ -88,9 +88,10 @@ export function createOrthoRoutingContext(
       used.push(tapCross)
     }
 
-    const totalSpan = Math.max(1, bus.spanEnd - bus.spanStart)
+    const spanLen = round3(bus.spanEnd - bus.spanStart)
+    const totalSpan = Math.max(1, spanLen)
     const ratio = round6(Math.max(0, Math.min(1, (tapCross - bus.spanStart) / totalSpan)))
-    const exactCross = round3(bus.spanStart + ratio * totalSpan)
+    const exactCross = bus.spanStart + ratio * spanLen
     const point: [number, number] =
       dir === 'tb' ? [exactCross, bus.fixedCoord] : [bus.fixedCoord, exactCross]
     return {

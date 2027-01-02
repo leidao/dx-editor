@@ -1026,7 +1026,8 @@ export function stageAiArtifacts(
       : emptyProject('AI 生成图纸')
 
     const compiled = compileDslToDrawing(extracted.dslBlock, sandboxProject, {
-      customSymbols: combinedSymbols
+      customSymbols: combinedSymbols,
+      validateDrawing: normalizeDocument
     })
 
     if (!compiled.ok) {

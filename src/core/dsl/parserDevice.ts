@@ -6,6 +6,7 @@ import {
 } from '#core/dsl/attrParser'
 import type { LexToken } from '#core/dsl/lexer'
 import type { IssuePusher } from '#core/dsl/parserBusAndLines'
+import { validateDslSymbolDef } from '#core/dsl/symbolValidator'
 import { isValidDslNodeId, resolveDslSymbolDef, sanitizeDslLabel } from '#core/dsl/textSanitizer'
 import {
   MAX_DSL_NODES,
@@ -101,6 +102,12 @@ export function parseDeviceDeclarationTokens(
       'UNKNOWN_SYMBOL',
       `第 ${lineNo} 行：未知图元类型「${rawSymbolType}」，请使用内置 62 种图元名称、标准别名或已注册的自定义图元`
     )
+    return null
+  }
+
+  const symErr = validateDslSymbolDef(symbolDef)
+  if (symErr !== null) {
+    pushIssue(lineNo, 'UNKNOWN_SYMBOL', `第 ${lineNo} 行：${symErr}`)
     return null
   }
 

@@ -10,7 +10,10 @@ import {
 import { getBuiltinSymbolById, type CoreSymbolDef } from '#core/symbol/catalog'
 import { wrapPureCoreSvg } from '#core/symbol/imageSafety'
 import { DisjointSet } from '#core/topology/topologyCore'
-import { validateDrawingWireEndpoints } from '#core/topology/wireValidation'
+import {
+  DEFAULT_WIRE_ENDPOINT_TOLERANCE,
+  validateDrawingWireEndpoints
+} from '#core/topology/wireValidation'
 import { emptyProject, type IObject } from '#core/types'
 
 function conductiveSignatureOf(children: readonly IObject[]): {
@@ -82,7 +85,7 @@ test('core/dsl serializer：全部 4 套内置预设 serialize -> parse -> layou
 
     const second = layoutDslAst(reparsed.ast, emptyProject(preset.name))
     assert.deepEqual(
-      validateDrawingWireEndpoints(second.drawing, 2e-3),
+      validateDrawingWireEndpoints(second.drawing, DEFAULT_WIRE_ENDPOINT_TOLERANCE),
       []
     )
     assert.deepEqual(conductiveSignatureOf(second.children), conductiveSignatureOf(first.children))

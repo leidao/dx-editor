@@ -224,12 +224,13 @@ export function computeObjectAabb(item: IObject): AabbBox | null {
 
 export function simplifyOrthogonalPoints(raw: [number, number][]): [number, number][] {
   const dedup: [number, number][] = []
-  for (const [x, y] of raw) {
-    const rx = round3(x)
-    const ry = round3(y)
+  for (let i = 0; i < raw.length; i++) {
+    const [x, y] = raw[i]
     const last = dedup[dedup.length - 1]
-    if (!last || Math.abs(last[0] - rx) > 1e-4 || Math.abs(last[1] - ry) > 1e-4) {
-      dedup.push([rx, ry])
+    if (!last || Math.abs(last[0] - x) > 1e-4 || Math.abs(last[1] - y) > 1e-4) {
+      dedup.push([x, y])
+    } else if (i === raw.length - 1) {
+      dedup[dedup.length - 1] = [x, y]
     }
   }
   if (dedup.length <= 2) return dedup

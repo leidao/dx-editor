@@ -191,13 +191,22 @@ export function instantiateWires(
 
     if (worldPoints.length < 2) {
       worldPoints = [startPt, endPt]
+    } else {
+      worldPoints[0] = startPt
+      worldPoints[worldPoints.length - 1] = endPt
     }
 
-    const [originX, originY] = worldPoints[0]
-    const localPoints: [number, number][] = worldPoints.map(([wx, wy]) => [
-      round3(wx - originX),
-      round3(wy - originY)
-    ])
+    const [originX, originY] = startPt
+    const lastIdx = worldPoints.length - 1
+    const localPoints: [number, number][] = worldPoints.map(([wx, wy], idx) => {
+      if (idx === 0) return [0, 0]
+      if (idx === lastIdx) return [wx - originX, wy - originY]
+      const lx =
+        wx === originX ? 0 : wx === endPt[0] ? endPt[0] - originX : round3(wx - originX)
+      const ly =
+        wy === originY ? 0 : wy === endPt[1] ? endPt[1] - originY : round3(wy - originY)
+      return [lx, ly]
+    })
 
     const wireUuid = makeDeterministicUuid('dsl-wire', uuidSeq, `${uId}-${vId}`)
     uuidSeq++

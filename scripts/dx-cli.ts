@@ -419,7 +419,7 @@ async function runApplyOpsCommand(args: readonly string[]): Promise<number> {
   return 0
 }
 
-function runCompileDslCommand(args: readonly string[]): number {
+async function runCompileDslCommand(args: readonly string[]): Promise<number> {
   const { positionals, json, dryRun, outFile, pageId, unknownFlags } = parseFlags(args)
   if (unknownFlags.length > 0 || pageId !== undefined || positionals.length !== 1) {
     printUsage()
@@ -444,7 +444,10 @@ function runCompileDslCommand(args: readonly string[]): number {
     return 1
   }
 
-  const compiled = compileDslToDrawing(readRes.content)
+  const api = await loadMonitorDocApi()
+  const compiled = compileDslToDrawing(readRes.content, undefined, {
+    validateDrawing: api.normalizeDocument
+  })
   if (!compiled.ok) {
     if (json) {
       writeOut(
@@ -476,7 +479,7 @@ function runCompileDslCommand(args: readonly string[]): number {
   const errors: Array<{ readonly line: number; readonly code: string; readonly message: string }> = []
   const warnings: CliValidationIssue[] = []
 
-  for (const d of validateDrawingWireEndpoints(compiled.drawing, 2e-3)) {
+  for (const d of validateDrawingWireEndpoints(compiled.drawing, DEFAULT_WIRE_ENDPOINT_TOLERANCE)) {
     errors.push({ line: 1, code: d.code, message: d.message })
   }
   for (const page of pages) {
@@ -491,11 +494,30 @@ function runCompileDslCommand(args: readonly string[]): number {
     }
   }
 
+  let serializedJson = ''
+  try {
+    const normalizedDoc = api.normalizeDocument(compiled.drawing)
+    serializedJson = JSON.stringify(normalizedDoc, null, 2) + '\n'
+    api.assertFileSize(serializedJson)
+  } catch (err) {
+    if (api.isImportDiagnosticError(err)) {
+      for (const it of err.issues) {
+        errors.push({ line: 1, code: it.code, message: it.message })
+      }
+    } else {
+      errors.push({
+        line: 1,
+        code: 'SCHEMA_VALIDATION_ERROR',
+        message: err instanceof Error ? err.message : '编译产物文档校验失败'
+      })
+    }
+  }
+
   if (errors.length > 0) {
     if (json) {
       writeOut(JSON.stringify({ ok: false, file: dslFile, dryRun, errors, warnings }, null, 2))
     } else {
-      writeErr(`[FAIL] ${dslFile} 编译产物拓扑复核未通过：`)
+      writeErr(`[FAIL] ${dslFile} 编译产物校验未通过：`)
       for (const e of errors) writeErr(`  [${e.code}] 第 ${e.line} 行：${e.message}`)
     }
     return 1
@@ -505,7 +527,7 @@ function runCompileDslCommand(args: readonly string[]): number {
   if (outFile && !dryRun) {
     try {
       fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true })
-      fs.writeFileSync(outFile, JSON.stringify(compiled.drawing, null, 2) + '\n', 'utf8')
+      fs.writeFileSync(outFile, serializedJson, 'utf8')
       written = true
     } catch (err) {
       const writeErrItem = {
@@ -590,7 +612,7 @@ async function main(): Promise<void> {
     return
   }
   if (subcmd === 'compile-dsl') {
-    process.exitCode = runCompileDslCommand(rest)
+    process.exitCode = await runCompileDslCommand(rest)
     return
   }
   writeErr(`未知子命令 "${subcmd}"`)

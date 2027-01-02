@@ -211,8 +211,8 @@ test('normalizeDocument：不含 anchor 的历史示例工程打开->保存->再
   }
 })
 
-test('dx compile-dsl：纯 Node 24 编译文本 DSL、--out 写盘并通过 Schema/CLI 校验、--dry-run 不写盘、非法输入精准报行号', async () => {
-  const { PRESET_10KV_DUAL_BUS_DSL, PRESET_WATER_HEAT_EXCHANGE_DSL } = await import('#core/dsl/index')
+test('dx compile-dsl：纯 Node 24 编译全部 4 套官方预设、--out 写盘均 100% 通过 dx validate（0 漂移）、--dry-run 不写盘、非法输入精准报行号', async () => {
+  const { ALL_DSL_PRESETS, PRESET_10KV_DUAL_BUS_DSL } = await import('#core/dsl/index')
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dx-cli-compile-dsl-'))
   try {
     const dslPath = path.join(tmpDir, 'dual-bus.dsl')
@@ -245,13 +245,21 @@ test('dx compile-dsl：纯 Node 24 编译文本 DSL、--out 写盘并通过 Sche
     assert.equal(sumPayload.devices.length, 13)
     assert.equal(sumPayload.wires.length, 14)
 
-    const waterDslPath = path.join(tmpDir, 'water-hx.dsl')
-    const waterOutPath = path.join(tmpDir, 'out', 'water-hx.dx.json')
-    fs.writeFileSync(waterDslPath, PRESET_WATER_HEAT_EXCHANGE_DSL, 'utf8')
-    assert.equal(runDx(['compile-dsl', waterDslPath, '--out', waterOutPath]).status, 0)
-    const valRes = runDx(['validate', waterOutPath, '--json'])
-    assert.equal(valRes.status, 0, valRes.stderr)
-    assert.equal(JSON.parse(valRes.stdout).ok, true)
+    // 2b. 全部 4 套官方预设（dual-bus-10kv / pv-ess-station / water-dual-pump-hx / interlock-10kv-bay）
+    // 执行 compile-dsl --out 后串联 dx validate --json，4/4 必须返回退出码 0 且 0 处 WIRE_ENDPOINT_DRIFT
+    assert.equal(ALL_DSL_PRESETS.length, 4)
+    for (const preset of ALL_DSL_PRESETS) {
+      const presetDslPath = path.join(tmpDir, `${preset.id}.dsl`)
+      const presetOutPath = path.join(tmpDir, 'out', `${preset.id}.dx.json`)
+      fs.writeFileSync(presetDslPath, preset.source, 'utf8')
+      const compRes = runDx(['compile-dsl', presetDslPath, '--out', presetOutPath])
+      assert.equal(compRes.status, 0, `${preset.id} compile-dsl 应成功: ${compRes.stderr}`)
+      const valRes = runDx(['validate', presetOutPath, '--json'])
+      assert.equal(valRes.status, 0, `${preset.id} dx validate 应退出码 0: ${valRes.stdout} ${valRes.stderr}`)
+      const valPayload = JSON.parse(valRes.stdout)
+      assert.equal(valPayload.ok, true, `${preset.id} validate ok 应为 true`)
+      assert.deepEqual(valPayload.errors, [], `${preset.id} 应 0 处 WIRE_ENDPOINT_DRIFT 或其他错误`)
+    }
 
     // 3. --json 输出格式及前置 -- 兼容
     const jsonRes = runDx(['--', 'compile-dsl', dslPath, '--dry-run', '--json'])

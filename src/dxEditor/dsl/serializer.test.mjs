@@ -621,3 +621,12 @@ test('DSL 实时拓扑预览分桶：旧存档 hittable=false 且 role=busbar �
     '旧存档 hittable=false, role=busbar 的装饰线不得被当成导线画进 DSL 预览'
   )
 })
+
+test('validateDrawing 接入 normalizeDocument：拦截含未知字段的脏 project 并返回结构化 issues', () => {
+  const dirtyProject = { ...emptyProject('非法字段测试'), rogueField: 'not-allowed' }
+  const res = compileDslToDrawing('电源 S1 "进线"\n负荷 L1 "负荷"\nS1 -> L1', dirtyProject, {
+    validateDrawing: normalizeDocument
+  })
+  assert.equal(res.ok, false)
+  assert.ok(res.issues.some(i => i.message.includes('rogueField')))
+})

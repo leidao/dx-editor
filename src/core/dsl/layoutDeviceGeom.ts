@@ -1,11 +1,12 @@
 import type { PlacedDevice, PlacedPort } from '#core/dsl/layoutModel'
+import { assertValidDslSymbolDef } from '#core/dsl/symbolValidator'
 import type { DslDeviceDecl, DslDirection, PortDir, QuarterTurns } from '#core/dsl/types'
 import {
   getBuiltinSymbolById,
   isLegacyCoreBuiltinSymbolId,
   type CoreSymbolDef
 } from '#core/symbol/catalog'
-import { isSafeEmbeddedImageSrc, round3 } from '#core/symbol/imageSafety'
+import { round3 } from '#core/symbol/imageSafety'
 
 const CLOCKWISE_DIRS: readonly PortDir[] = ['up', 'right', 'down', 'left']
 
@@ -198,18 +199,7 @@ export function precomputeDeviceGeometry(
     if (!def) {
       throw new Error(`未找到图元定义「${dev.symbolId}」`)
     }
-    if (!isSafeEmbeddedImageSrc(def.svgSrc)) {
-      throw new Error(`图元「${dev.symbolId}」图片未通过安全检查`)
-    }
-    if (
-      !Array.isArray(def.baseSize) ||
-      !(def.baseSize[0] > 0) ||
-      !(def.baseSize[1] > 0) ||
-      !Number.isFinite(def.baseSize[0]) ||
-      !Number.isFinite(def.baseSize[1])
-    ) {
-      throw new Error(`图元「${dev.symbolId}」基准尺寸无效`)
-    }
+    assertValidDslSymbolDef(def)
     const isCoupler = couplerIds.has(dev.id)
     const turns = decideSymbolQuarterTurns(def, dir, isCoupler)
     turnsByDeviceId.set(dev.id, turns)
