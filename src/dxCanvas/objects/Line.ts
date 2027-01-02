@@ -3,7 +3,7 @@ import { Bounds, generateUUID, type Matrix3 } from '../math'
 import { Vector2 } from '../math/Vector2'
 import { StandStyle, type StandStyleType } from '../style/StandStyle'
 import { buildPolylineArcTable, type PathArcTable } from '../vector/pathGeometry'
-import { drawPathLabelOnCanvas, layoutPathLabelGlyphs } from '../vector/pathLabelLayout'
+import { computeMaxPathLabelLocalPad, drawPathLabelOnCanvas } from '../vector/pathLabelLayout'
 import type { PathLabelSpec } from '../vector/vectorSchema'
 import { drawingPath, type PathPoint } from './drawingPath'
 import { cloneJsonObject, type IObject, Object2D, type Object2DType } from './Object2D'
@@ -193,11 +193,10 @@ export class Line extends Object2D {
   getPathLabelLocalPad(): number {
     if (!this._pathLabel?.text) return 0
     if (this._labelPad !== undefined) return this._labelPad
-    const layout = layoutPathLabelGlyphs(this.arcTable, this._pathLabel, undefined, this.anchorWorldMatrixRef.elements)
     const base = this.getLocalContentBounds()
-    if (!layout || base.minX > base.maxX) return (this._labelPad = 0)
-    const lb = layout.bounds
-    return (this._labelPad = Math.max(0, base.minX - lb.minX, lb.maxX - base.maxX, base.minY - lb.minY, lb.maxY - base.maxY))
+    return (this._labelPad = computeMaxPathLabelLocalPad(this.arcTable, this._pathLabel, {
+      minX: base.min.x, minY: base.min.y, maxX: base.max.x, maxY: base.max.y
+    }))
   }
 
   setPoints(points: [number, number][]) {

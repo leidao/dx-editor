@@ -56,7 +56,8 @@ export function bakeGradientDef(spec: GradientSpec, bctx: BakeDefsHost): string 
   const id = `dxg_${++bctx.seq}`
   const units = spec.units === 'objectBoundingBox' ? 'objectBoundingBox' : 'userSpaceOnUse'
   const stopsXml = spec.stops.map(s => {
-    const off = fmt(Math.max(0, Math.min(1, Number(s.offset) || 0)))
+    const offVal = Number(s.offset)
+    const off = fmt(Number.isFinite(offVal) ? Math.max(0, Math.min(1, offVal)) : 0)
     const { color, opacity } = sanitizeBakedStopColor(s.color)
     return `<stop offset="${off}" stop-color="${color}"${opacity ? ` stop-opacity="${opacity}"` : ''}/>`
   }).join('')
@@ -68,12 +69,13 @@ export function bakeGradientDef(spec: GradientSpec, bctx: BakeDefsHost): string 
       `${stopsXml}</linearGradient>`
     )
   } else {
-    const fxAttr = spec.fx !== undefined ? ` fx="${fmt(spec.fx)}"` : ''
-    const fyAttr = spec.fy !== undefined ? ` fy="${fmt(spec.fy)}"` : ''
-    const frAttr = spec.r0 && spec.r0 > 0 ? ` fr="${fmt(spec.r0)}"` : ''
+    const safeR = Number.isFinite(spec.r) ? Math.max(0, spec.r) : 0
+    const fxAttr = typeof spec.fx === 'number' && Number.isFinite(spec.fx) ? ` fx="${fmt(spec.fx)}"` : ''
+    const fyAttr = typeof spec.fy === 'number' && Number.isFinite(spec.fy) ? ` fy="${fmt(spec.fy)}"` : ''
+    const frAttr = typeof spec.r0 === 'number' && Number.isFinite(spec.r0) && spec.r0 > 0 ? ` fr="${fmt(spec.r0)}"` : ''
     bctx.defs.push(
       `<radialGradient id="${id}" gradientUnits="${units}"` +
-      ` cx="${fmt(spec.cx)}" cy="${fmt(spec.cy)}" r="${fmt(spec.r)}"${fxAttr}${fyAttr}${frAttr}>` +
+      ` cx="${fmt(spec.cx)}" cy="${fmt(spec.cy)}" r="${fmt(safeR)}"${fxAttr}${fyAttr}${frAttr}>` +
       `${stopsXml}</radialGradient>`
     )
   }
@@ -84,14 +86,19 @@ export function bakeGradientDef(spec: GradientSpec, bctx: BakeDefsHost): string 
 export function bakeClipShapeDef(clip: ClipSpec, bctx: BakeDefsHost): string | undefined {
   let inner = ''
   if (clip.type === 'rect') {
-    const r = Math.max(0, Math.min(clip.rx ?? 0, clip.width * 0.5, clip.height * 0.5))
+    const w = Number.isFinite(clip.width) ? Math.max(0, clip.width) : 0
+    const h = Number.isFinite(clip.height) ? Math.max(0, clip.height) : 0
+    const rawRx = typeof clip.rx === 'number' && Number.isFinite(clip.rx) ? clip.rx : 0
+    const r = Math.max(0, Math.min(rawRx, w * 0.5, h * 0.5))
     inner =
-      `<rect x="${fmt(clip.x)}" y="${fmt(clip.y)}" width="${fmt(clip.width)}" height="${fmt(clip.height)}"` +
+      `<rect x="${fmt(clip.x)}" y="${fmt(clip.y)}" width="${fmt(w)}" height="${fmt(h)}"` +
       `${r > 0 ? ` rx="${fmt(r)}" ry="${fmt(r)}"` : ''}/>`
   } else if (clip.type === 'ellipse') {
+    const rx = Number.isFinite(clip.rx) ? Math.max(0, Math.abs(clip.rx)) : 0
+    const ry = Number.isFinite(clip.ry) ? Math.max(0, Math.abs(clip.ry)) : 0
     inner =
       `<ellipse cx="${fmt(clip.cx)}" cy="${fmt(clip.cy)}"` +
-      ` rx="${fmt(Math.abs(clip.rx))}" ry="${fmt(Math.abs(clip.ry))}"/>`
+      ` rx="${fmt(rx)}" ry="${fmt(ry)}"/>`
   } else if (clip.type === 'path') {
     const parsed = parseSvgPathD(clip.d)
     if (!parsed.ok || parsed.commands.length === 0) return undefined

@@ -320,3 +320,147 @@ test('DX-ENGINE-W3 编辑器全链路 E2E：载入六原语工程、DOMParser �
   expect(savedAfterPlace.children).toHaveLength(1)
   expect(savedAfterPlace.children[0].tag).toBe('Img')
 })
+
+test('DX-ENGINE-W3 R1 浏览器像素级回归：[Major-3] 旋转 180° pathLabel 局部重绘与移动/隐藏 0 残影 + [Major-4] 导出 SVG glow 不裁切 -40px 偏置沿线红字', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await blank(page)
+
+  const pixelAudit = await page.evaluate(async () => {
+    const dxUrl = new URL('./src/dxCanvas/index.ts', window.location.href).href
+    const exportUrl = new URL('./src/monitor/exportSvg.ts', window.location.href).href
+    const modelUrl = new URL('./src/monitor/model.ts', window.location.href).href
+    const [dx, exportMod, modelMod] = await Promise.all([
+      import(/* @vite-ignore */ dxUrl),
+      import(/* @vite-ignore */ exportUrl),
+      import(/* @vite-ignore */ modelUrl)
+    ])
+    const { Scene, VectorPath } = dx
+
+    // (1) [Major-3] 拱形路径初始 rotate=0 时 offset:+24 位于拱内，旋转 180° 后防倒字翻出拱外 y=+104，随后右移与隐藏均 0 幽灵像素
+    const host = document.createElement('div')
+    host.style.cssText = 'position:fixed;left:0;top:0;width:900px;height:600px;pointer-events:none;z-index:9999;'
+    document.body.appendChild(host)
+    const scene = new Scene({ container: host, maxDpr: 1 })
+    let rotatePartial = false
+    let rotatedRedTextPixels = 0
+    let movePartial = false
+    let maxGhostAfterMove = 0
+    let movedRedTextPixels = 0
+    let hidePartial = false
+    let maxGhostAfterHide = 0
+
+    try {
+      const arch = new VectorPath({
+        uuid: 'r1-rot-arch',
+        position: [240, 260],
+        d: 'M -80 0 A 80 80 0 0 1 80 0',
+        pathLabel: { text: '110kV旁路母线', offset: 24, upright: true, fontSize: 18, color: '#FF0000' },
+        style: { strokeStyle: '#00AAFF', lineWidth: 2 }
+      })
+      scene.add(arch)
+      scene.flushRender()
+
+      const ctx = scene._canvas.getContext('2d')!
+      // 旋转 180° -> 局部脏重绘后拱外下方 [170..310, 346..390] 必须完整绘出红色正立文字
+      arch.rotate = Math.PI
+      scene.flushRender()
+      rotatePartial = scene.lastPassWasPartial
+      const rotLabelData = ctx.getImageData(170, 346, 140, 44).data
+      for (let i = 0; i < rotLabelData.length; i += 4) {
+        if (rotLabelData[i] > 180 && rotLabelData[i + 1] < 80 && rotLabelData[i + 3] > 120) {
+          rotatedRedTextPixels++
+        }
+      }
+
+      // 右移 280px 至 x=520 -> 局部脏重绘后原完整区域 [120..360, 150..410] 必须 0 残影
+      arch.position.set(520, 260)
+      scene.flushRender()
+      movePartial = scene.lastPassWasPartial
+      const oldBoxData = ctx.getImageData(120, 150, 240, 260).data
+      for (let i = 3; i < oldBoxData.length; i += 4) {
+        if (oldBoxData[i] > maxGhostAfterMove) maxGhostAfterMove = oldBoxData[i]
+      }
+      const movedLabelData = ctx.getImageData(450, 346, 140, 44).data
+      for (let i = 0; i < movedLabelData.length; i += 4) {
+        if (movedLabelData[i] > 180 && movedLabelData[i + 1] < 80 && movedLabelData[i + 3] > 120) {
+          movedRedTextPixels++
+        }
+      }
+
+      // 隐藏节点 -> 局部脏重绘后新位置 [400..640, 150..410] 同样 0 残影
+      arch.visible = false
+      scene.flushRender()
+      hidePartial = scene.lastPassWasPartial
+      const hiddenBoxData = ctx.getImageData(400, 150, 240, 260).data
+      for (let i = 3; i < hiddenBoxData.length; i += 4) {
+        if (hiddenBoxData[i] > maxGhostAfterHide) maxGhostAfterHide = hiddenBoxData[i]
+      }
+    } finally {
+      scene.destroy()
+      host.remove()
+    }
+
+    // (2) [Major-4] 导出含 glow + offset:-40 红色沿线文字的 SVG，经 Chromium Image 栅格化验证红字未被 <filter> 裁切
+    const svgRes = await exportMod.exportSvg({
+      schemaVersion: 2,
+      project: { ...modelMod.emptyProject('SVG滤镜光栅核验'), background: '#FFFFFF' },
+      children: [
+        {
+          uuid: 'svg-glow-offset-path',
+          tag: 'Path',
+          position: [40, 110],
+          d: 'M 0 0 L 220 0',
+          pathLabel: { text: '110kV母线', offset: -40, fontSize: 20, color: '#FF0000' },
+          style: { strokeStyle: '#0077CC', lineWidth: 4, glow: { color: '#00AAFF', blur: 10 } }
+        }
+      ]
+    })
+
+    const img = new Image()
+    const blob = new Blob([svgRes.svg], { type: 'image/svg+xml;charset=utf-8' })
+    const blobUrl = URL.createObjectURL(blob)
+    let svgRedGlyphPixels = 0
+    try {
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve()
+        img.onerror = () => reject(new Error('SVG 图像解码失败'))
+        img.src = blobUrl
+      })
+      const off = document.createElement('canvas')
+      off.width = Math.max(320, Math.ceil(svgRes.width))
+      off.height = Math.max(200, Math.ceil(svgRes.height))
+      const octx = off.getContext('2d')!
+      octx.drawImage(img, 0, 0)
+      const allPx = octx.getImageData(0, 0, off.width, off.height).data
+      for (let i = 0; i < allPx.length; i += 4) {
+        if (allPx[i] > 200 && allPx[i + 1] < 70 && allPx[i + 2] < 70 && allPx[i + 3] > 180) {
+          svgRedGlyphPixels++
+        }
+      }
+    } finally {
+      URL.revokeObjectURL(blobUrl)
+    }
+
+    return {
+      rotatePartial,
+      rotatedRedTextPixels,
+      movePartial,
+      maxGhostAfterMove,
+      movedRedTextPixels,
+      hidePartial,
+      maxGhostAfterHide,
+      svgRedGlyphPixels
+    }
+  })
+
+  expect(pixelAudit.rotatePartial).toBe(true)
+  expect(pixelAudit.rotatedRedTextPixels).toBeGreaterThan(40)
+  expect(pixelAudit.movePartial).toBe(true)
+  expect(pixelAudit.maxGhostAfterMove).toBe(0)
+  expect(pixelAudit.movedRedTextPixels).toBeGreaterThan(40)
+  expect(pixelAudit.hidePartial).toBe(true)
+  expect(pixelAudit.maxGhostAfterHide).toBe(0)
+  expect(pixelAudit.svgRedGlyphPixels).toBeGreaterThan(40)
+})

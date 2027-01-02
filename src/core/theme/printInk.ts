@@ -108,44 +108,45 @@ export function mapDarkProjectColorForWhitePrint(
   return rawColor
 }
 
-function isPhotorealSymbolIllustration(svg: string): boolean {
-  if (/<image\b[^>]*\b(?:xlink:)?href\s*=\s*["']data:image\/(?:png|jpe?g|webp|gif)/i.test(svg)) return true
+function isPhotorealMetallicSvg(svg: string): boolean {
   const t = svg.trim()
   return /<(?:linear|radial)Gradient\b/i.test(t) &&
-    /^<svg\b(?![^>]*\bwidth\s*=)[^>]*\bfill\s*=\s*["']none["']/i.test(t) &&
-    /\b(?:fill|stop)-opacity\s*=/i.test(t)
+    /^<svg\b(?![^>]*\bwidth\s*=)[^>]*\bfill\s*=\s*["']none["']/i.test(t)
+}
+
+function isPhotorealSymbolIllustration(svg: string): boolean {
+  return /<image\b[^>]*\b(?:xlink:)?href\s*=\s*["']data:image\/(?:png|jpe?g|webp|gif)/i.test(svg) ||
+    isPhotorealMetallicSvg(svg)
 }
 
 function collectSurfaceGradientIds(svg: string, includeRectRefs: boolean): Set<string> {
-  const ids = new Set<string>()
+  const refIds = new Set<string>()
   const tagRe = /<([a-zA-Z][\w:-]*)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g
   let m: RegExpExecArray | null
   while ((m = tagRe.exec(svg)) !== null) {
-    const tag = m[0]
-    const name = m[1].toLowerCase()
-    const isSurfElem =
-      /\bdata-fill-role\s*=\s*["']surface["']/i.test(tag) || (includeRectRefs && name === 'rect')
-    if (isSurfElem) {
+    const tag = m[0], name = m[1].toLowerCase()
+    if (/\bdata-fill-role\s*=\s*["']surface["']/i.test(tag) || (includeRectRefs && name === 'rect')) {
       const ref = /\bfill\s*=\s*["']url\(\s*#([\w:.-]+)\s*\)["']/i.exec(tag)
-      if (ref) ids.add(ref[1])
+      if (ref) refIds.add(ref[1])
     }
   }
+  const ids = new Set<string>()
   const gradBlockRe = /<(?:linear|radial)Gradient\b[^>]*\bid\s*=\s*["']([\w:.-]+)["'][^>]*>([\s\S]*?)<\/(?:linear|radial)Gradient>/gi
   while ((m = gradBlockRe.exec(svg)) !== null) {
-    const gid = m[1]
-    const body = m[2]
+    const gid = m[1], body = m[2]
+    const stops: { chroma: number; lightness: number }[] = []
     const stopRe = /\bstop-color\s*=\s*["']([^"']+)["']|\bstop-color\s*:\s*([^;"']+)/gi
     let sm: RegExpExecArray | null
     while ((sm = stopRe.exec(body)) !== null) {
       const parsed = parseCssColor((sm[1] || sm[2] || '').trim())
       if (!parsed) continue
-      const max = Math.max(parsed.r, parsed.g, parsed.b)
-      const min = Math.min(parsed.r, parsed.g, parsed.b)
-      if ((max - min) / 255 <= 0.36 && (max + min) / 510 < 0.45) {
-        ids.add(gid)
-        break
-      }
+      const hi = Math.max(parsed.r, parsed.g, parsed.b), lo = Math.min(parsed.r, parsed.g, parsed.b)
+      stops.push({ chroma: (hi - lo) / 255, lightness: (hi + lo) / 510 })
     }
+    if (stops.length === 0) continue
+    const allDarkCard = stops.every(s => s.chroma <= 0.36 && s.lightness < 0.48)
+    const allLightCard = stops.every(s => s.chroma <= 0.28 && s.lightness >= 0.72)
+    if (allDarkCard || (refIds.has(gid) && allLightCard)) ids.add(gid)
   }
   return ids
 }
@@ -231,7 +232,7 @@ function rewriteEmbeddedSymbolSvgForPrint(symbolSvg: string): string {
  * - 若原工程底色为深色，自动将过浅纯白/浅灰线条、文字、渐变色标及内嵌 SVG 符号转换为深墨，同时保留彩色语义色。
  */
 export function adaptSvgForWhitePaperPrint(svg: string, sourceBackground?: string): string {
-  if (!svg) return svg
+  if (!svg || isPhotorealMetallicSvg(svg)) return svg
   let output = svg.replace(
     /(<rect\b[^>]*\bdata-role="background"[^>]*\bfill=")([^"]*)(")/gi,
     `$1${PRINT_WHITE_PAPER}$3`

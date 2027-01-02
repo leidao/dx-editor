@@ -89,6 +89,7 @@ export function parseSvgPathD(d: unknown): PathParseResult {
     }
     return true
   }
+  const okCoord = (v: number): boolean => Number.isFinite(v) && Math.abs(v) <= VECTOR_LIMITS.maxCoordAbs
   const numBuf = [0, 0, 0, 0, 0, 0]
 
   while (!scanner.eof()) {
@@ -124,6 +125,9 @@ export function parseSvgPathD(d: unknown): PathParseResult {
         if (!readN(2, numBuf)) return { ok: false, code: 'INVALID_NUMBER', message: 'M 指令坐标无效' }
         const nx = (rel ? curX : 0) + numBuf[0]
         const ny = (rel ? curY : 0) + numBuf[1]
+        if (!okCoord(nx) || !okCoord(ny)) {
+          return { ok: false, code: 'INVALID_NUMBER', message: 'M 指令累加坐标超出上限' }
+        }
         commands.push({ op: 'M', x: nx, y: ny })
         curX = startX = nx
         curY = startY = ny
@@ -132,20 +136,34 @@ export function parseSvgPathD(d: unknown): PathParseResult {
         if (!readN(2, numBuf)) return { ok: false, code: 'INVALID_NUMBER', message: 'L 指令坐标无效' }
         curX = (rel ? curX : 0) + numBuf[0]
         curY = (rel ? curY : 0) + numBuf[1]
+        if (!okCoord(curX) || !okCoord(curY)) {
+          return { ok: false, code: 'INVALID_NUMBER', message: 'L 指令累加坐标超出上限' }
+        }
         commands.push({ op: 'L', x: curX, y: curY })
       } else if (upper === 'H') {
         if (!readN(1, numBuf)) return { ok: false, code: 'INVALID_NUMBER', message: 'H 指令坐标无效' }
         curX = (rel ? curX : 0) + numBuf[0]
+        if (!okCoord(curX)) {
+          return { ok: false, code: 'INVALID_NUMBER', message: 'H 指令累加坐标超出上限' }
+        }
         commands.push({ op: 'L', x: curX, y: curY })
       } else if (upper === 'V') {
         if (!readN(1, numBuf)) return { ok: false, code: 'INVALID_NUMBER', message: 'V 指令坐标无效' }
         curY = (rel ? curY : 0) + numBuf[0]
+        if (!okCoord(curY)) {
+          return { ok: false, code: 'INVALID_NUMBER', message: 'V 指令累加坐标超出上限' }
+        }
         commands.push({ op: 'L', x: curX, y: curY })
       } else if (upper === 'C') {
         if (!readN(6, numBuf)) return { ok: false, code: 'INVALID_NUMBER', message: 'C 指令控制点无效' }
         const ox = rel ? curX : 0, oy = rel ? curY : 0
+        const x1 = ox + numBuf[0], y1 = oy + numBuf[1]
+        const x2 = ox + numBuf[2], y2 = oy + numBuf[3]
         const nx = ox + numBuf[4], ny = oy + numBuf[5]
-        commands.push({ op: 'C', x1: ox + numBuf[0], y1: oy + numBuf[1], x2: ox + numBuf[2], y2: oy + numBuf[3], x: nx, y: ny })
+        if (!okCoord(x1) || !okCoord(y1) || !okCoord(x2) || !okCoord(y2) || !okCoord(nx) || !okCoord(ny)) {
+          return { ok: false, code: 'INVALID_NUMBER', message: 'C 指令累加坐标超出上限' }
+        }
+        commands.push({ op: 'C', x1, y1, x2, y2, x: nx, y: ny })
         curX = nx
         curY = ny
       } else if (upper === 'Q') {
@@ -153,6 +171,9 @@ export function parseSvgPathD(d: unknown): PathParseResult {
         const ox = rel ? curX : 0, oy = rel ? curY : 0
         const qx = ox + numBuf[0], qy = oy + numBuf[1]
         const nx = ox + numBuf[2], ny = oy + numBuf[3]
+        if (!okCoord(qx) || !okCoord(qy) || !okCoord(nx) || !okCoord(ny)) {
+          return { ok: false, code: 'INVALID_NUMBER', message: 'Q 指令累加坐标超出上限' }
+        }
         commands.push({
           op: 'C',
           x1: curX + (2 / 3) * (qx - curX),
@@ -175,7 +196,7 @@ export function parseSvgPathD(d: unknown): PathParseResult {
         const ey = scanner.readNumber()
         if (ex === null || ey === null) return { ok: false, code: 'INVALID_NUMBER', message: 'A 指令终点坐标无效' }
         const nx = (rel ? curX : 0) + ex, ny = (rel ? curY : 0) + ey
-        if (Math.abs(nx) > VECTOR_LIMITS.maxCoordAbs || Math.abs(ny) > VECTOR_LIMITS.maxCoordAbs) {
+        if (!okCoord(nx) || !okCoord(ny)) {
           return { ok: false, code: 'INVALID_NUMBER', message: 'A 指令终点坐标超出上限' }
         }
         arcToCubicCommands(curX, curY, numBuf[0], numBuf[1], numBuf[2], largeArc, sweep, nx, ny, commands)

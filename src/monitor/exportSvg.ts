@@ -429,14 +429,18 @@ function measureFilterRegion(
     maxX = 64
     maxY = 64
   }
-  const padX = Math.ceil(4 * stdX + 8)
-  const padY = Math.ceil(4 * stdY + 8)
+  const safeDx = Number.isFinite(dx) ? dx : 0
+  const safeDy = Number.isFinite(dy) ? dy : 0
+  const safeStdX = Number.isFinite(stdX) && stdX > 0 ? stdX : 0
+  const safeStdY = Number.isFinite(stdY) && stdY > 0 ? stdY : 0
+  const padX = Math.ceil(4 * safeStdX + 8)
+  const padY = Math.ceil(4 * safeStdY + 8)
   const snapDown = (v: number) => Math.floor(v / 8) * 8
   const snapUp = (v: number) => Math.ceil(v / 8) * 8
-  const x = snapDown(Math.min(minX, minX + dx) - padX)
-  const y = snapDown(Math.min(minY, minY + dy) - padY)
-  const right = snapUp(Math.max(maxX, maxX + dx) + padX)
-  const bottom = snapUp(Math.max(maxY, maxY + dy) + padY)
+  const x = snapDown(Math.min(minX, minX + safeDx) - padX)
+  const y = snapDown(Math.min(minY, minY + safeDy) - padY)
+  const right = snapUp(Math.max(maxX, maxX + safeDx) + padX)
+  const bottom = snapUp(Math.max(maxY, maxY + safeDy) + padY)
   return { x, y, w: Math.max(8, right - x), h: Math.max(8, bottom - y) }
 }
 
@@ -450,8 +454,12 @@ function registerShadow(node: Object2D, style: StandStyleType, rctx: RenderConte
   const sy = shadowParsed && typeof rawSy === 'number' && Number.isFinite(rawSy) ? rawSy : 0
   const hasDrop = Boolean(shadowParsed && (blur || sx || sy))
 
-  const glowParsed = style.glow && style.glow.blur > 0 ? parseShadowColor(style.glow.color) : undefined
-  const glowBlur = glowParsed ? style.glow!.blur : 0
+  const rawGlowBlur = style.glow?.blur
+  const glowParsed =
+    style.glow && typeof rawGlowBlur === 'number' && Number.isFinite(rawGlowBlur) && rawGlowBlur > 0
+      ? parseShadowColor(style.glow.color)
+      : undefined
+  const glowBlur = glowParsed ? Math.min(64, Math.max(0, rawGlowBlur!)) : 0
   const hasGlow = Boolean(glowParsed && glowBlur > 0)
   if (!hasDrop && !hasGlow) return undefined
 
@@ -520,15 +528,17 @@ function registerGradient(spec: GradientSpec, rctx: RenderContext): string | und
   const stopsXml = spec.stops.map(s => {
     const safe = sanitizeSvgPaintColor(s.color, '#000000', { allowNone: false })
     const split = parseShadowColor(safe) ?? { color: safe }
-    const off = fmt(Math.max(0, Math.min(1, s.offset)))
+    const offVal = Number(s.offset)
+    const off = fmt(Number.isFinite(offVal) ? Math.max(0, Math.min(1, offVal)) : 0)
     return `<stop offset="${off}"${attr('stop-color', split.color)}${attr('stop-opacity', split.opacity)}/>`
   }).join('')
+  const safeR = spec.type === 'radial' && Number.isFinite(spec.r) ? Math.max(0, spec.r) : 0
   const geomXml = spec.type === 'linear'
     ? `<linearGradient gradientUnits="${units}" x1="${fmt(spec.x0)}" y1="${fmt(spec.y0)}" x2="${fmt(spec.x1)}" y2="${fmt(spec.y1)}">${stopsXml}</linearGradient>`
-    : `<radialGradient gradientUnits="${units}" cx="${fmt(spec.cx)}" cy="${fmt(spec.cy)}" r="${fmt(spec.r)}"` +
-      `${spec.fx !== undefined ? ` fx="${fmt(spec.fx)}"` : ''}` +
-      `${spec.fy !== undefined ? ` fy="${fmt(spec.fy)}"` : ''}` +
-      `${spec.r0 && spec.r0 > 0 ? ` fr="${fmt(spec.r0)}"` : ''}>${stopsXml}</radialGradient>`
+    : `<radialGradient gradientUnits="${units}" cx="${fmt(spec.cx)}" cy="${fmt(spec.cy)}" r="${fmt(safeR)}"` +
+      `${typeof spec.fx === 'number' && Number.isFinite(spec.fx) ? ` fx="${fmt(spec.fx)}"` : ''}` +
+      `${typeof spec.fy === 'number' && Number.isFinite(spec.fy) ? ` fy="${fmt(spec.fy)}"` : ''}` +
+      `${typeof spec.r0 === 'number' && Number.isFinite(spec.r0) && spec.r0 > 0 ? ` fr="${fmt(spec.r0)}"` : ''}>${stopsXml}</radialGradient>`
   const hit = rctx.gradIds.get(geomXml)
   if (hit) return `url(#${hit})`
   const id = allocDefId(rctx, 'grad', rctx.gradIds.size + 1)
@@ -542,13 +552,16 @@ function registerPattern(spec: PatternSpec, rctx: RenderContext): string | undef
   const safeBg = spec.background && hasInk(spec.background)
     ? sanitizeSvgPaintColor(spec.background, 'none')
     : 'none'
-  const spacing = Math.max(2, spec.spacing)
+  const rawSpacing = Number(spec.spacing)
+  const spacing = Number.isFinite(rawSpacing) ? Math.max(2, rawSpacing) : 12
   const s = fmt(spacing)
   const half = fmt(spacing * 0.5)
-  const sw = fmt(spec.strokeWidth && spec.strokeWidth > 0 ? spec.strokeWidth : 1.5)
-  const r = fmt(spec.radius && spec.radius > 0 ? spec.radius : Math.min(2.5, spacing * 0.16))
+  const rawSw = Number(spec.strokeWidth)
+  const sw = fmt(Number.isFinite(rawSw) && rawSw > 0 ? rawSw : 1.5)
+  const rawRad = Number(spec.radius)
+  const r = fmt(Number.isFinite(rawRad) && rawRad > 0 ? rawRad : Math.min(2.5, spacing * 0.16))
   const defAngle = spec.type === 'hatch-45' ? -45 : spec.type === 'hatch-cross' ? 45 : 0
-  const angle = spec.angle !== undefined ? spec.angle : defAngle
+  const angle = typeof spec.angle === 'number' && Number.isFinite(spec.angle) ? spec.angle : defAngle
   const tf = Math.abs(angle) > 1e-6 ? ` patternTransform="rotate(${fmt(angle)})"` : ''
   const bgXml = safeBg !== 'none' ? `<rect width="${s}" height="${s}"${attr('fill', safeBg)} stroke="none"/>` : ''
   let fgXml = ''
@@ -571,10 +584,15 @@ function registerPattern(spec: PatternSpec, rctx: RenderContext): string | undef
 function registerClipShape(clip: ClipSpec, rctx: RenderContext): string | undefined {
   let inner = ''
   if (clip.type === 'rect') {
-    const r = Math.max(0, Math.min(clip.rx ?? 0, clip.width * 0.5, clip.height * 0.5))
-    inner = `<rect x="${fmt(clip.x)}" y="${fmt(clip.y)}" width="${fmt(clip.width)}" height="${fmt(clip.height)}"${r > 0 ? ` rx="${fmt(r)}" ry="${fmt(r)}"` : ''}/>`
+    const w = Number.isFinite(clip.width) ? Math.max(0, clip.width) : 0
+    const h = Number.isFinite(clip.height) ? Math.max(0, clip.height) : 0
+    const rawRx = typeof clip.rx === 'number' && Number.isFinite(clip.rx) ? clip.rx : 0
+    const r = Math.max(0, Math.min(rawRx, w * 0.5, h * 0.5))
+    inner = `<rect x="${fmt(clip.x)}" y="${fmt(clip.y)}" width="${fmt(w)}" height="${fmt(h)}"${r > 0 ? ` rx="${fmt(r)}" ry="${fmt(r)}"` : ''}/>`
   } else if (clip.type === 'ellipse') {
-    inner = `<ellipse cx="${fmt(clip.cx)}" cy="${fmt(clip.cy)}" rx="${fmt(Math.abs(clip.rx))}" ry="${fmt(Math.abs(clip.ry))}"/>`
+    const rx = Number.isFinite(clip.rx) ? Math.max(0, Math.abs(clip.rx)) : 0
+    const ry = Number.isFinite(clip.ry) ? Math.max(0, Math.abs(clip.ry)) : 0
+    inner = `<ellipse cx="${fmt(clip.cx)}" cy="${fmt(clip.cy)}" rx="${fmt(rx)}" ry="${fmt(ry)}"/>`
   } else if (clip.type === 'path') {
     const parsed = parseSvgPathD(clip.d)
     if (!parsed.ok || parsed.commands.length === 0) return undefined
@@ -670,8 +688,9 @@ function renderLine(node: Line, rctx: RenderContext): string {
   const style: StandStyleType = { ...node._style, ...node.style }
   const hasFill = hasAnyFillInk(style)
   const hasStroke = typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle)
+  const hasPaint = hasFill || hasStroke
   const hasLabel = Boolean(node.pathLabel?.text)
-  if (!hasFill && !hasStroke && !hasLabel) return ''
+  if (!hasPaint && !hasLabel) return ''
   const coords: string[] = []
   let count = 0
   node.forEachPathPoint((x, y) => {
@@ -679,23 +698,27 @@ function renderLine(node: Line, rctx: RenderContext): string {
     count++
   })
   if (count < 2) return ''
-  const shadowId = registerShadow(node, style, rctx)
+  const shadowId = hasPaint ? registerShadow(node, style, rctx) : undefined
   const innerTransform = shadowId ? nodeLinearTransform(node) : nodeTransform(node)
   const fallbackColor = typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle) ? style.strokeStyle : '#183452'
   const labelSvg = renderPathLabelSvg(node.arcTable, node.pathLabel, fallbackColor, node.anchorWorldMatrixRef.elements, rctx)
   if (!labelSvg) {
+    if (!hasPaint) return ''
     return wrapShadow(
       node,
       shadowId,
       `<path${attr('transform', innerTransform)}${semanticAttrs(node)}${attr('d', coords.join(' '))}${paintAttrs(style, rctx)}/>`
     )
   }
-  const pathBody = (hasFill || hasStroke) ? `<path${attr('d', coords.join(' '))}${paintAttrs(style, rctx)}/>` : ''
-  return wrapShadow(
-    node,
-    shadowId,
-    `<g${attr('transform', innerTransform)}${semanticAttrs(node)}>${pathBody}${labelSvg}</g>`
-  )
+  if (!shadowId) {
+    const pathBody = hasPaint ? `<path${attr('d', coords.join(' '))}${paintAttrs(style, rctx)}/>` : ''
+    return `<g${attr('transform', nodeTransform(node))}${semanticAttrs(node)}>${pathBody}${labelSvg}</g>`
+  }
+  const wrappedPath = hasPaint
+    ? wrapShadow(node, shadowId, `<path${attr('transform', innerTransform)}${attr('d', coords.join(' '))}${paintAttrs(style, rctx)}/>`)
+    : ''
+  const labelGroup = `<g${attr('transform', nodeTransform(node))}>${labelSvg}</g>`
+  return `<g${semanticAttrs(node)}>${wrappedPath}${labelGroup}</g>`
 }
 
 function renderVectorPath(node: VectorPath, rctx: RenderContext): string {
@@ -704,27 +727,32 @@ function renderVectorPath(node: VectorPath, rctx: RenderContext): string {
   const style: StandStyleType = { ...node._style, ...node.style }
   const hasFill = hasAnyFillInk(style)
   const hasStroke = typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle)
+  const hasPaint = hasFill || hasStroke
   const hasLabel = Boolean(node.pathLabel?.text)
-  if (!hasFill && !hasStroke && !hasLabel) return ''
-  const shadowId = registerShadow(node, style, rctx)
+  if (!hasPaint && !hasLabel) return ''
+  const shadowId = hasPaint ? registerShadow(node, style, rctx) : undefined
   const innerTransform = shadowId ? nodeLinearTransform(node) : nodeTransform(node)
   const dStr = formatNormalizedPathD(cmds)
   const ruleAttr = node.fillRule ? attr('fill-rule', node.fillRule) : ''
   const fallbackColor = typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle) ? style.strokeStyle : '#183452'
   const labelSvg = renderPathLabelSvg(node.arcTable, node.pathLabel, fallbackColor, node.anchorWorldMatrixRef.elements, rctx)
   if (!labelSvg) {
+    if (!hasPaint) return ''
     return wrapShadow(
       node,
       shadowId,
       `<path${attr('transform', innerTransform)}${semanticAttrs(node)}${attr('d', dStr)}${ruleAttr}${paintAttrs(style, rctx)}/>`
     )
   }
-  const pathBody = (hasFill || hasStroke) ? `<path${attr('d', dStr)}${ruleAttr}${paintAttrs(style, rctx)}/>` : ''
-  return wrapShadow(
-    node,
-    shadowId,
-    `<g${attr('transform', innerTransform)}${semanticAttrs(node)}>${pathBody}${labelSvg}</g>`
-  )
+  if (!shadowId) {
+    const pathBody = hasPaint ? `<path${attr('d', dStr)}${ruleAttr}${paintAttrs(style, rctx)}/>` : ''
+    return `<g${attr('transform', nodeTransform(node))}${semanticAttrs(node)}>${pathBody}${labelSvg}</g>`
+  }
+  const wrappedPath = hasPaint
+    ? wrapShadow(node, shadowId, `<path${attr('transform', innerTransform)}${attr('d', dStr)}${ruleAttr}${paintAttrs(style, rctx)}/>`)
+    : ''
+  const labelGroup = `<g${attr('transform', nodeTransform(node))}>${labelSvg}</g>`
+  return `<g${semanticAttrs(node)}>${wrappedPath}${labelGroup}</g>`
 }
 
 function renderTable(

@@ -245,8 +245,8 @@ test('E-W3 椭圆弧 A 全部 6 类边界与受控 d 解析门禁：紧贴标志
   // 6. 整圆与 35° 旋转椭圆：三次贝塞尔解析极值包围盒误差 < 1e-6，弧长与采样点误差 < 1e-3 px
   const fullCircle = parseSvgPathD('M150 50 A100 100 0 1 1 -50 50 A100 100 0 1 1 150 50 Z')
   assert.equal(fullCircle.ok, true)
-  // 每个 180° 半圆按 30° (<=45°) 拆 6 段 C，共 12 段 C
-  assert.equal(fullCircle.commands.filter(c => c.op === 'C').length, 12)
+  // 每个 180° 半圆按 15° (π/12) 拆 12 段 C，共 24 段 C
+  assert.equal(fullCircle.commands.filter(c => c.op === 'C').length, 24)
   const circleBox = computePathBounds(fullCircle.commands)
   assert.ok(Math.abs(circleBox.minX - -50) < 1e-6)
   assert.ok(Math.abs(circleBox.minY - -50) < 1e-6)
@@ -274,16 +274,22 @@ test('E-W3 椭圆弧 A 全部 6 类边界与受控 d 解析门禁：紧贴标志
   const rotBox = computePathBounds(rotEllipse.commands)
   const exactHalfW = Math.hypot(rx * Math.cos(phi), ry * Math.sin(phi))
   const exactHalfH = Math.hypot(rx * Math.sin(phi), ry * Math.cos(phi))
-  assert.ok(Math.abs(rotBox.maxX - exactHalfW) < 1e-4 && Math.abs(rotBox.minX + exactHalfW) < 1e-4)
-  assert.ok(Math.abs(rotBox.maxY - exactHalfH) < 1e-4 && Math.abs(rotBox.minY + exactHalfH) < 1e-4)
+  assert.ok(Math.abs(rotBox.maxX - exactHalfW) < 1e-6 && Math.abs(rotBox.minX + exactHalfW) < 1e-6)
+  assert.ok(Math.abs(rotBox.maxY - exactHalfH) < 1e-6 && Math.abs(rotBox.minY + exactHalfH) < 1e-6)
 
-  // 受控安全边界：拒绝 >16KB、>1024 段、未授权指令 S/T、非法标志位、控制字符
+  // 受控安全边界：拒绝 >16KB、>1024 段、未授权指令 S/T、非法标志位、控制字符与相对累加坐标越界 (Minor-2)
   assert.equal(parseSvgPathD('').ok, false)
   assert.equal(parseSvgPathD('L10 10').ok, false)
   assert.equal(parseSvgPathD('M0 0 S10 10 20 20').ok, false)
   assert.equal(parseSvgPathD('M0 0 T20 20').ok, false)
   assert.equal(parseSvgPathD('M0 0 A10 10 0 2 1 20 20').code, 'INVALID_FLAG')
   assert.equal(parseSvgPathD('M0 0 L10 10\x07').code, 'CONTROL_CHAR')
+  assert.equal(parseSvgPathD('M0 0 h600000000 h600000000').code, 'INVALID_NUMBER')
+  assert.equal(parseSvgPathD('M0 0 v-600000000 v-600000000').code, 'INVALID_NUMBER')
+  assert.equal(parseSvgPathD('M0 0 l600000000 0 l600000000 0').code, 'INVALID_NUMBER')
+  assert.equal(parseSvgPathD('M0 0 c600000000 0 600000000 0 600000000 0 c600000000 0 0 0 0 0').code, 'INVALID_NUMBER')
+  assert.equal(parseSvgPathD('M0 0 q600000000 0 600000000 0 q600000000 0 0 0').code, 'INVALID_NUMBER')
+  assert.equal(parseSvgPathD('M600000000 0 m600000000 0').code, 'INVALID_NUMBER')
   const over16kb = 'M0 0 ' + 'L100 200 '.repeat(2000)
   assert.ok(Buffer.byteLength(over16kb, 'utf8') > VECTOR_LIMITS.maxPathDBytes)
   assert.equal(parseSvgPathD(over16kb).code, 'PATH_TOO_LARGE')
@@ -517,6 +523,88 @@ test('E-W3 pathLabel 防倒字切向翻转、LOD 跳过外发光与 glow / pathL
     scene.drawFrame()
     const lod1GlowHits = scene.ctx.ops.filter(op => op[0] === 'fillRect' && op[6] > 0)
     assert.equal(lod1GlowHits.length, 0, 'LOD 1/2 必须自动跳过 glow 外发光')
+  } finally {
+    scene.destroy()
+  }
+})
+
+test('E-W3 R1 防回归 [Major-2 & Major-3]：水平/垂直粗描边路径场景拾取、fillStyle=none 空心矩形不误命中及旋转 180° pathLabel 脏区缓存不变性', () => {
+  const { Line, Scene, Vector2, VectorPath, computeVisualOverflowPhysicalPx } = dx
+  const container = makeMockContainer(900, 700)
+  const scene = new Scene({ container })
+  try {
+    // 1. [Major-2] 水平粗描边路径 M 0 200 L 200 200 (lineWidth=8) 经 SpatialHashGrid 在 (100, 202) 准确点中
+    const horizStrokePath = new VectorPath({
+      uuid: 'horiz-stroke',
+      d: 'M 0 200 L 200 200',
+      style: { strokeStyle: '#254F82', lineWidth: 8 }
+    })
+    const vertStrokePath = new VectorPath({
+      uuid: 'vert-stroke',
+      d: 'M 320 50 L 320 250',
+      style: { strokeStyle: '#254F82', lineWidth: 2 }
+    })
+    // 2. [Major-2] fillStyle: 'none' 与 'transparent' 空心闭合矩形：点击内部中心 (50, 50) 必须返回 null，点击边框 (50, 1) 命中
+    const hollowNoneRect = new VectorPath({
+      uuid: 'hollow-none',
+      d: 'M 0 0 H 100 V 100 H 0 Z',
+      style: { fillStyle: 'none', strokeStyle: '#183452', lineWidth: 4 }
+    })
+    const hollowTransparentRect = new VectorPath({
+      uuid: 'hollow-trans',
+      position: [400, 0],
+      d: 'M 0 0 H 100 V 100 H 0 Z',
+      style: { fillStyle: 'transparent', strokeStyle: '#183452', lineWidth: 4 }
+    })
+
+    scene.add(horizStrokePath, vertStrokePath, hollowNoneRect, hollowTransparentRect)
+    scene.drawFrame()
+
+    assert.equal(scene.isPointInGraph(new Vector2(100, 202)), horizStrokePath, '水平粗描边路径 (100, 202) 必须命中')
+    assert.equal(scene.isPointInGraph(new Vector2(100, 203.8)), horizStrokePath, '粗描边外沿 (100, 203.8) 必须命中')
+    assert.equal(scene.isPointInGraph(new Vector2(322, 150)), vertStrokePath, '垂直开放描边路径 (322, 150) 必须命中')
+
+    assert.equal(hollowNoneRect.isPointInGraph(new Vector2(50, 50)), false)
+    assert.equal(scene.isPointInGraph(new Vector2(50, 50)), null, 'fillStyle: none 空心矩形中心 (50, 50) 严禁误命中')
+    assert.equal(scene.isPointInGraph(new Vector2(50, 1.5)), hollowNoneRect, '空心矩形描边上 (50, 1.5) 应正常命中')
+    assert.equal(scene.isPointInGraph(new Vector2(450, 50)), null, 'fillStyle: transparent 空心矩形中心严禁误命中')
+
+    // 3. [Major-3] 拱形路径在 rotate=0 时 offset:+24 落于拱内，旋转 180° 后防倒字翻至拱外，_labelPadCache 一次性覆盖双方向
+    const archPath = new VectorPath({
+      uuid: 'rot-arch-label',
+      position: [500, 420],
+      d: 'M -80 0 A 80 80 0 0 1 80 0',
+      pathLabel: { text: '110kV旁路母线', offset: 24, upright: true, fontSize: 16 },
+      style: { strokeStyle: '#C9362B', lineWidth: 2 }
+    })
+    const asymLine = new Line({
+      uuid: 'rot-line-label',
+      position: [500, 540],
+      points: [[0, 0], [120, 0], [120, 60]],
+      pathLabel: { text: '母联分段', ratio: 0.25, offset: 22, upright: true, fontSize: 14 },
+      style: { strokeStyle: '#254F82', lineWidth: 2 }
+    })
+    scene.add(archPath, asymLine)
+    scene.markFullRedraw()
+    scene.drawFrame()
+
+    const padAtZero = archPath.getPathLabelLocalPad()
+    assert.ok(padAtZero >= 34, `rotate=0 时即应缓存包含翻转方向的最大外扩 (>=34)，实测 ${padAtZero}`)
+    assert.ok(asymLine.getPathLabelLocalPad() >= 30)
+
+    archPath.rotate = Math.PI
+    assert.equal(archPath.getPathLabelLocalPad(), padAtZero, '旋转 180° 后局部外扩上界保持稳定且充分')
+    assert.ok(computeVisualOverflowPhysicalPx(archPath, 1, 2) >= 70)
+
+    // 4. [Major-1] VectorPath.bounds 与 core/geometry 四组圆弧反例完全一致
+    const vp1 = new VectorPath({ d: 'M0 20 A20 20 0 0120 0 H140 A20 20 0 01160 20 V90 H0 Z' })
+    assert.deepEqual([vp1.bounds.min.x, vp1.bounds.min.y, vp1.bounds.max.x, vp1.bounds.max.y].map(v => Math.round(v * 1e4) / 1e4), [0, 0, 160, 90])
+    const vp2 = new VectorPath({ d: 'M 0 0 A 10 10 0 0 1 100 0' })
+    assert.deepEqual([vp2.bounds.min.x, vp2.bounds.min.y, vp2.bounds.max.x, vp2.bounds.max.y].map(v => Math.round(v * 1e4) / 1e4), [0, -50, 100, 0])
+    const vp3 = new VectorPath({ d: 'M 0 0 A 100 100 0 1 1 0 1' })
+    assert.ok(Math.abs(vp3.bounds.min.x) < 1e-6 && Math.abs(vp3.bounds.min.y + 99.5) < 1e-6 && Math.abs(vp3.bounds.max.x - (Math.sqrt(10000 - 0.25) + 100)) < 1e-5 && Math.abs(vp3.bounds.max.y - 100.5) < 1e-6)
+    const vp4 = new VectorPath({ d: 'M 0 0 A 50 50 0 0 1 100 0', rotate: Math.PI / 4 })
+    assert.ok(Math.abs(vp4.bounds.min.x) < 1e-5 && Math.abs(vp4.bounds.min.y - (25 * Math.SQRT2 - 50)) < 1e-5 && Math.abs(vp4.bounds.max.x - (25 * Math.SQRT2 + 50)) < 1e-5 && Math.abs(vp4.bounds.max.y - 50 * Math.SQRT2) < 1e-5)
   } finally {
     scene.destroy()
   }

@@ -472,3 +472,118 @@ test('E-W3 DocStore -> SceneSync 增量同步：Path / clipShape / pathLabel 补
   assert.equal(live.pathLabel?.text, 'Ⅱ段')
   assert.equal(live.pathLabel?.offset, -8)
 })
+
+test('E-W3 R1 防回归 [Major-4, Major-5, Minor-3]：glow 滤镜不包裹偏置 pathLabel、供热站金属插画零改色、烘焙图案 Ellipse 白纸高对比与非有限数容错', async () => {
+  const fs = await import('node:fs')
+  const { Ellipse, Group, Rect, VectorPath } = dx
+  const { checkImage } = docMod
+  const { exportSvg } = exportSvgMod
+  const { emptyProject } = modelMod
+  const { bakeSelectionToSvg } = bakeMod
+  const { rewriteSvgDataUri, rewriteSvgForTheme } = themeMod
+  const { adaptSvgForWhitePaperPrint } = printMod
+  const { resolveCanvasThemeProfilePure } = await vite.ssrLoadModule('/src/core/theme/canvasPalette.ts')
+  const { contrastRatio } = await vite.ssrLoadModule('/src/core/theme/colorMath.ts')
+  const { decodeSvgDataUri } = await vite.ssrLoadModule('/src/core/svg/svgSafe.ts')
+  const hsSymbols = await vite.ssrLoadModule('/src/monitor/heatStation/symbols.ts')
+
+  // 1. [Major-4] exportSvg 中带 glow 与大偏移 pathLabel (offset: -40) 的 Line / Path：label <text> 位于 filter <g> 外部同级
+  const glowLabelDoc = {
+    schemaVersion: 2,
+    project: { ...emptyProject('滤镜与偏置标签隔离测试'), background: '#0C1D31' },
+    children: [
+      {
+        uuid: 'glow-path-offset',
+        tag: 'Path',
+        position: [60, 120],
+        d: 'M 0 0 L 180 0',
+        pathLabel: { text: '110kV主母', offset: -40, fontSize: 16, color: '#FF0000' },
+        style: { strokeStyle: '#38BDF8', lineWidth: 3, glow: { color: '#38BDF8', blur: 16 } }
+      },
+      {
+        uuid: 'glow-line-offset',
+        tag: 'Line',
+        points: [[60, 220], [240, 220]],
+        pathLabel: { text: '旁路母线', offset: -40, fontSize: 16, color: '#FF0000' },
+        style: { strokeStyle: '#38BDF8', lineWidth: 3, glow: { color: '#38BDF8', blur: 16 } },
+        userData: { role: 'drawing', pathKind: 'straight' }
+      }
+    ]
+  }
+  const glowLabelSvg = (await exportSvg(glowLabelDoc)).svg
+  assertWellFormedXml(glowLabelSvg)
+  const filterGroups = [...glowLabelSvg.matchAll(/<g\b[^>]*\bfilter="url\(#dx-glow-[^"]+\)"[^>]*>([\s\S]*?)<\/g>/g)]
+  assert.equal(filterGroups.length, 2, 'Line 与 Path 本体应各自包裹外发光 filter <g>')
+  for (const fg of filterGroups) {
+    assert.equal(fg[1].includes('<text'), false, '外发光 filter <g> 内部严禁包裹偏置 pathLabel <text>')
+  }
+  assert.ok((glowLabelSvg.match(/<text\b/g) ?? []).length >= 9, '全部沿线字符 <text> 必须在滤镜外完整输出')
+
+  // 2. [Major-5] 供热站真实金属图元 PIPE_FLANGE_H / CONTROL_VALVE_2D / DIRT_STRAINER_2D 与 viewer/heatstation.svg 100% 零改色
+  const darkProf = resolveCanvasThemeProfilePure('#F6F9FD', 'dark', true)
+  const lightProf = resolveCanvasThemeProfilePure('#0C1D31', 'light', true)
+  for (const key of ['PIPE_FLANGE_H', 'CONTROL_VALVE_2D', 'DIRT_STRAINER_2D']) {
+    const uri = hsSymbols[key]
+    assert.equal(rewriteSvgDataUri(uri, darkProf), uri, `${key} 切暗色主题不得改色`)
+    assert.equal(rewriteSvgDataUri(uri, lightProf), uri, `${key} 切亮色主题不得改色`)
+    const raw = decodeSvgDataUri(uri)
+    assert.equal(adaptSvgForWhitePaperPrint(raw, '#0C1D31'), raw, `${key} 直接白纸打印适配不得改色`)
+    const embedded = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect data-role="background" width="100" height="100" fill="#0C1D31"/><image href="${uri}" width="50" height="50"/></svg>`
+    assert.ok(adaptSvgForWhitePaperPrint(embedded, '#0C1D31').includes(`href="${uri}"`), `${key} 内嵌白纸打印不得改色`)
+  }
+  const heatstationCover = fs.readFileSync(path.resolve('src/monitor/viewer/heatstation.svg'), 'utf8')
+  assert.equal(rewriteSvgForTheme(heatstationCover, darkProf), heatstationCover)
+  assert.equal(rewriteSvgForTheme(heatstationCover, lightProf), heatstationCover)
+  assert.equal(adaptSvgForWhitePaperPrint(heatstationCover, '#0C1D31'), heatstationCover)
+
+  // 3. [Major-5] 烘焙带深底 fillPattern 的 Ellipse（完整椭圆 + 扇形弧）转白纸打印：底色标 surface -> #FFFFFF，斜线深墨 >= 4.5:1
+  const patEllipse = new Ellipse({
+    width: 100,
+    height: 60,
+    style: {
+      fillPattern: { type: 'hatch-45', color: '#EFF7FF', background: '#102740', spacing: 10, strokeWidth: 1.6 },
+      strokeStyle: '#EFF7FF',
+      lineWidth: 2
+    }
+  })
+  const bakedEll = bakeSelectionToSvg([patEllipse])
+  assert.equal(bakedEll.ok, true)
+  assert.doesNotThrow(() => checkImage(bakedEll.svgSrc))
+  assert.match(bakedEll.svg, /<ellipse[^>]*data-fill-role="surface"/)
+
+  const ellPrintDoc =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="160" viewBox="0 0 200 160">` +
+    `<rect data-role="background" width="200" height="160" fill="#0C1D31"/>` +
+    `<image href="${bakedEll.svgSrc}" width="100" height="60"/></svg>`
+  const printedEllDoc = adaptSvgForWhitePaperPrint(ellPrintDoc, '#0C1D31')
+  const printedEllUri = printedEllDoc.match(/<image href="([^"]+)"/)?.[1]
+  assert.ok(printedEllUri)
+  assert.doesNotThrow(() => checkImage(printedEllUri))
+  const printedEllSvg = decodeSvgDataUri(printedEllUri)
+  const ellBg = printedEllSvg.match(/<ellipse[^>]*data-fill-role="surface"[^>]*fill="([^"]+)"/)?.[1]
+  const ellHatch = printedEllSvg.match(/<g clip-path="url\(#dxpc_\d+\)"><path[^>]*stroke="([^"]+)"/)?.[1]
+  assert.equal(ellBg, '#FFFFFF')
+  assert.ok(ellHatch && contrastRatio(ellHatch, ellBg) >= 4.5, `烘焙图案 Ellipse 白纸打印对比度不足: ${ellHatch} vs ${ellBg}`)
+
+  // 4. [Minor-3] 非有限数与负值边界容错（直接构造异常内存节点烘焙不产出 NaN / Infinity / 负半径）
+  const dirtyGroup = new Group({
+    clipShape: { type: 'rect', x: 0, y: 0, width: -20, height: 40, rx: Number.NaN }
+  })
+  const dirtyRect = new Rect({
+    width: 60,
+    height: 40,
+    style: {
+      fillGradient: {
+        type: 'radial',
+        cx: 30, cy: 20, r: -15, fx: Number.NaN, fy: Number.POSITIVE_INFINITY, r0: Number.POSITIVE_INFINITY,
+        stops: [{ offset: Number.NaN, color: '#254F82' }, { offset: 1, color: '#38BDF8' }]
+      },
+      glow: { color: '#38BDF8', blur: Number.POSITIVE_INFINITY }
+    }
+  })
+  dirtyGroup.add(dirtyRect)
+  const dirtyBaked = bakeSelectionToSvg([dirtyGroup, new VectorPath({ d: 'M0 0 L40 0', style: { strokeStyle: '#254F82' } })])
+  assert.equal(dirtyBaked.ok, true)
+  assert.equal(/NaN|Infinity/.test(dirtyBaked.svg), false)
+  assert.doesNotThrow(() => checkImage(dirtyBaked.svgSrc))
+})

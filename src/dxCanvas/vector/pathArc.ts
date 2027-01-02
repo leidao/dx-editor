@@ -1,6 +1,6 @@
 import type { NormalizedPathCommand } from './vectorSchema'
 
-const MAX_ARC_SWEEP = Math.PI / 6
+const MAX_ARC_SWEEP = Math.PI / 12
 const TAU = Math.PI * 2
 const EPS = 1e-12
 
@@ -10,7 +10,7 @@ const EPS = 1e-12
  * 2. rx=0 或 ry=0 退化为直线段 L(x2, y2)；
  * 3. 负半径取绝对值；
  * 4. 弦长大于直径（lambda > 1）按 sqrt(lambda) 同步放大半径，根号内钳制 >= 0 杜绝 NaN；
- * 5. 按最大跨角 <= 45° (π/4) 拆分为三次贝塞尔 C，末段终点精确锁定 (x2, y2)。
+ * 5. 按最大跨角 <= 15° (π/12) 拆分为三次贝塞尔 C，末段终点精确锁定 (x2, y2)。
  */
 export function arcToCubicCommands(
   x1: number,

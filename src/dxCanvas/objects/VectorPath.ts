@@ -13,7 +13,7 @@ import {
   isPointNearPathStroke,
   type FlattenedSubpath
 } from '../vector/pathHitTest'
-import { drawPathLabelOnCanvas, layoutPathLabelGlyphs } from '../vector/pathLabelLayout'
+import { computeMaxPathLabelLocalPad, drawPathLabelOnCanvas } from '../vector/pathLabelLayout'
 import { parseSvgPathD } from '../vector/pathParser'
 import type { FillRule, NormalizedPathCommand, PathLabelSpec } from '../vector/vectorSchema'
 import { type IObject, Object2D, type Object2DType } from './Object2D'
@@ -117,6 +117,7 @@ export class VectorPath extends Object2D {
       else if (key === 'style') {
         this.style = val ?? {}
         this._style.syncFrom(this.style)
+        this.markBoundsDirty()
         this._notifyPaintDirty()
       } else if (key === 'd') this.d = typeof val === 'string' ? val : ''
       else if (key === 'fillRule') this.fillRule = val as FillRule | undefined
@@ -147,34 +148,36 @@ export class VectorPath extends Object2D {
     return this._arcTableCache
   }
 
+  override updateStateStyle(): this['_style'] {
+    this.markBoundsDirty()
+    return super.updateStateStyle()
+  }
+
+  private _readPaintFlags() {
+    const st = this.style
+    const ov = this.state === 'hoverEnter' ? this.hoverStyle : this.state === 'select' ? this.selectStyle : undefined
+    const rawFill = ov?.fillStyle ?? st?.fillStyle
+    const hasFill = Boolean(
+      (rawFill && rawFill !== 'none' && rawFill !== 'transparent') ||
+      (ov?.fillGradient ?? st?.fillGradient) ||
+      (ov?.fillPattern ?? st?.fillPattern)
+    )
+    const rawStroke = ov?.strokeStyle ?? st?.strokeStyle
+    const hasStroke = Boolean(rawStroke && rawStroke !== 'none' && rawStroke !== 'transparent')
+    const lw = hasStroke ? Math.max(0, Number(ov?.lineWidth ?? st?.lineWidth ?? 1)) : 0
+    const hasOpen = hasStroke && this.subpaths.some(sp => !sp.closed)
+    const effPickBuf = hasStroke ? Math.max(this._pickingBuffer, hasOpen ? 4 : 0) : this._pickingBuffer
+    return { hasFill, hasStroke, lw, effPickBuf }
+  }
+
   getPathLabelLocalPad(): number {
     if (!this._pathLabel?.text) return 0
     if (this._labelPadCache !== undefined) return this._labelPadCache
-    const layout = layoutPathLabelGlyphs(
-      this.arcTable,
-      this._pathLabel,
-      undefined,
-      this.anchorWorldMatrixRef.elements
-    )
-    if (!layout) {
-      this._labelPadCache = 0
-      return 0
-    }
     const base = this.getLocalContentBounds()
-    if (base.minX > base.maxX) {
-      this._labelPadCache = 0
-      return 0
-    }
-    const lb = layout.bounds
-    const pad = Math.max(
-      0,
-      base.minX - lb.minX,
-      lb.maxX - base.maxX,
-      base.minY - lb.minY,
-      lb.maxY - base.maxY
-    )
-    this._labelPadCache = pad
-    return pad
+    this._labelPadCache = computeMaxPathLabelLocalPad(this.arcTable, this._pathLabel, {
+      minX: base.min.x, minY: base.min.y, maxX: base.max.x, maxY: base.max.y
+    })
+    return this._labelPadCache
   }
 
   override drawGeometry(ctx: CanvasRenderingContext2D) {
@@ -242,26 +245,23 @@ export class VectorPath extends Object2D {
     const e = this.anchorWorldMatrixRef.elements
     const box = computePathBounds(cmds, e)
     if (!Number.isFinite(box.minX) || box.minX > box.maxX) return
-    const pad = this._pickingBuffer * 0.5
-    const padX = pad > 0 ? pad * Math.hypot(e[0], e[3]) : 0
-    const padY = pad > 0 ? pad * Math.hypot(e[1], e[4]) : 0
-    this._bounds.min.set(box.minX - padX, box.minY - padY)
-    this._bounds.max.set(box.maxX + padX, box.maxY + padY)
+    const { hasStroke, lw, effPickBuf } = this._readPaintFlags()
+    const sx = Math.hypot(e[0], e[3]), sy = Math.hypot(e[1], e[4])
+    const strokePadX = hasStroke ? lw * 0.5 * sx : 0
+    const strokePadY = hasStroke ? lw * 0.5 * sy : 0
+    const zoom = this.getScene()?.camera?.zoom ?? 1
+    const absZoom = Number.isFinite(zoom) && zoom !== 0 ? Math.abs(zoom) : 1
+    const bufX = effPickBuf > 0 ? Math.max(effPickBuf * 0.5 * sx, effPickBuf / absZoom) : 0
+    const bufY = effPickBuf > 0 ? Math.max(effPickBuf * 0.5 * sy, effPickBuf / absZoom) : 0
+    this._bounds.min.set(box.minX - strokePadX - bufX, box.minY - strokePadY - bufY)
+    this._bounds.max.set(box.maxX + strokePadX + bufX, box.maxY + strokePadY + bufY)
   }
 
   override isPointInGraph(point: Vector2) {
     const cmds = this.commands
     if (cmds.length === 0) return false
 
-    const st = this.style
-    const ov = this.state === 'hoverEnter' ? this.hoverStyle : this.state === 'select' ? this.selectStyle : undefined
-    const hasFill = Boolean(
-      (ov?.fillStyle ?? st?.fillStyle) ||
-      (ov?.fillGradient ?? st?.fillGradient) ||
-      (ov?.fillPattern ?? st?.fillPattern)
-    )
-    const rawStroke = ov?.strokeStyle ?? st?.strokeStyle
-    const hasStroke = Boolean(rawStroke && rawStroke !== 'none' && rawStroke !== 'transparent')
+    const { hasFill, hasStroke, lw, effPickBuf } = this._readPaintFlags()
     if (!hasFill && !hasStroke) return false
 
     const e = this.anchorWorldMatrixRef.elements
@@ -269,12 +269,10 @@ export class VectorPath extends Object2D {
     const det = a * d - b * c
     if (det === 0) return false
 
-    const lw = hasStroke ? Math.max(0, Number(ov?.lineWidth ?? st?.lineWidth ?? 1)) : 0
-    const scene = this.getScene()
-    const zoom = scene?.camera?.zoom ?? 1
+    const zoom = this.getScene()?.camera?.zoom ?? 1
     const absZoom = Number.isFinite(zoom) && zoom !== 0 ? Math.abs(zoom) : 1
     const maxWorldScale = Math.max(Math.hypot(a, c), Math.hypot(b, d))
-    const strokeTolWorld = hasStroke ? lw * 0.5 * maxWorldScale + this._pickingBuffer / absZoom : 0
+    const strokeTolWorld = hasStroke ? lw * 0.5 * maxWorldScale + effPickBuf / absZoom : 0
 
     const bb = this.bounds
     if (

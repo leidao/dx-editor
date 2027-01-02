@@ -414,6 +414,34 @@ function shouldMarkSurfaceRole(fillColor: string, localW: number, localH: number
   return Boolean(parsed && relativeLuminance(parsed) >= 0.45)
 }
 
+function shouldMarkGradientSurface(
+  grad: StandStyleType['fillGradient'],
+  localW: number,
+  localH: number,
+  mat: Matrix3
+): boolean {
+  if (!grad || !Array.isArray(grad.stops) || grad.stops.length < 2) return false
+  const [a, b, , c, d] = mat.elements
+  const minDim = Math.min(
+    Math.abs(localW) * (Math.hypot(a, b) || 1),
+    Math.abs(localH) * (Math.hypot(c, d) || 1)
+  )
+  if (minDim < 8) return false
+  const parsed = grad.stops
+    .map(s => parseCssColor(s.color))
+    .filter((x): x is NonNullable<typeof x> => Boolean(x))
+  if (parsed.length !== grad.stops.length) return false
+  const allLightCard = parsed.every(p => {
+    const hi = Math.max(p.r, p.g, p.b), lo = Math.min(p.r, p.g, p.b)
+    return (hi - lo) / 255 <= 0.28 && relativeLuminance(p) >= 0.45
+  })
+  const allDarkCard = parsed.every(p => {
+    const hi = Math.max(p.r, p.g, p.b), lo = Math.min(p.r, p.g, p.b)
+    return (hi - lo) / 255 <= 0.36 && (hi + lo) / 510 < 0.48
+  })
+  return allLightCard || allDarkCard
+}
+
 function buildStrokeOnlyAttrs(style: StandStyleType, defaultLineWidth = 1): string {
   const stroke =
     typeof style.strokeStyle === 'string' && hasInk(style.strokeStyle)
@@ -805,7 +833,8 @@ function bakeNode(
     } else if (hasFill || hasStroke || glowAttrs) {
       if (glowAttrs) parts.push(`<path${tf} d="${dStr}"${glowAttrs}/>`)
       if (hasFill || hasStroke) {
-        parts.push(`<path${tf} d="${dStr}"${ruleAttr}${buildPaintAttrs(style, nextAlpha, { surfaceRole: surfaceRole || Boolean(style.fillGradient && local.width >= 24 && local.height >= 24), bctx })}/>`)
+        const gradSurf = shouldMarkGradientSurface(style.fillGradient, local.width, local.height, normMat)
+        parts.push(`<path${tf} d="${dStr}"${ruleAttr}${buildPaintAttrs(style, nextAlpha, { surfaceRole: surfaceRole || gradSurf, bctx })}/>`)
       }
     }
     if (hasLabel) {
@@ -878,7 +907,7 @@ function bakeNode(
       }
       const surfaceRole =
         (typeof style.fillStyle === 'string' && hasInk(style.fillStyle) && shouldMarkSurfaceRole(style.fillStyle, w, h, normMat, false)) ||
-        Boolean(style.fillGradient && Math.min(w, h) >= 8)
+        shouldMarkGradientSurface(style.fillGradient, w, h, normMat)
       const halo = glowAttrs ? `<rect${tf} ${geomAttrs}${glowAttrs}/>` : ''
       const body = (hasFill || hasStroke)
         ? `<rect${tf} ${geomAttrs}${buildPaintAttrs(style, nextAlpha, { surfaceRole, bctx })}/>`
@@ -907,13 +936,17 @@ function bakeNode(
     const span = Math.abs(node.endAngle - node.startAngle)
     const tf = matrixTransformAttr(normMat)
     const surfaceRole =
-      typeof style.fillStyle === 'string' &&
-      hasInk(style.fillStyle) &&
-      shouldMarkSurfaceRole(style.fillStyle, rx * 2, ry * 2, normMat, false) &&
-      (() => {
-        const parsed = parseCssColor(style.fillStyle as string)
-        return Boolean(parsed && relativeLuminance(parsed) >= 0.85)
-      })()
+      (typeof style.fillStyle === 'string' &&
+        hasInk(style.fillStyle) &&
+        shouldMarkSurfaceRole(style.fillStyle, rx * 2, ry * 2, normMat, false) &&
+        (() => {
+          const parsed = parseCssColor(style.fillStyle as string)
+          return Boolean(parsed && relativeLuminance(parsed) >= 0.85)
+        })()) ||
+      shouldMarkGradientSurface(style.fillGradient, rx * 2, ry * 2, normMat)
+    const patSurfBg =
+      Boolean(style.fillPattern?.background) &&
+      shouldMarkSurfaceRole(style.fillPattern!.background!, rx * 2, ry * 2, normMat, false)
     if (span >= 360 - 1e-6) {
       const geomAttrs = `cx="0" cy="0" rx="${fmt(rx)}" ry="${fmt(ry)}"`
       if (style.fillPattern) {
@@ -925,7 +958,7 @@ function bakeNode(
           p => `<ellipse ${geomAttrs}${p}/>`,
           buildStrokeOnlyAttrs(style),
           nextAlpha,
-          false,
+          patSurfBg,
           tf,
           halo,
           bctx
@@ -955,7 +988,7 @@ function bakeNode(
         p => `<path d="${d}"${p}/>`,
         buildStrokeOnlyAttrs(style),
         nextAlpha,
-        false,
+        patSurfBg,
         tf,
         halo,
         bctx

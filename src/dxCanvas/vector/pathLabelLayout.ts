@@ -240,6 +240,34 @@ export function layoutPathLabelGlyphs(
   }
 }
 
+const IDENTITY_LINEAR = [1, 0, 0, 0, 1] as const
+const FLIPPED_LINEAR = [-1, 0, 0, 0, -1] as const
+
+/**
+ * 一次性按正/反两个防倒字方向取最大局部外扩上界（含对角旋转投影余量），
+ * 确保节点自身或父 Group 任意角度旋转后脏矩形缓存始终包住沿线文字，移动或隐藏 0 残影。
+ */
+export function computeMaxPathLabelLocalPad(
+  arcTable: PathArcTable,
+  spec: PathLabelSpec | undefined,
+  base: PathBox
+): number {
+  if (!spec?.text || !Number.isFinite(base.minX) || base.minX > base.maxX) return 0
+  const wideMeasure = (ch: string, fs: number) =>
+    Math.max(defaultCharWidth(ch, fs) * 1.15, fs * 0.78)
+  let maxPad = 0
+  for (const mat of [IDENTITY_LINEAR, FLIPPED_LINEAR]) {
+    const layout = layoutPathLabelGlyphs(arcTable, spec, wideMeasure, mat)
+    if (!layout) continue
+    const margin = layout.fontSize * 0.25 + 2
+    const dx = Math.max(0, base.minX - (layout.bounds.minX - margin), layout.bounds.maxX + margin - base.maxX)
+    const dy = Math.max(0, base.minY - (layout.bounds.minY - margin), layout.bounds.maxY + margin - base.maxY)
+    const pad = Math.hypot(dx, dy)
+    if (pad > maxPad) maxPad = pad
+  }
+  return Math.ceil(maxPad)
+}
+
 export const PATH_LABEL_FONT_FAMILY = '"PingFang SC", "Microsoft YaHei", sans-serif'
 
 export function drawPathLabelOnCanvas(
