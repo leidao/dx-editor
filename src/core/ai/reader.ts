@@ -1,5 +1,7 @@
+import { readNodeDetails } from '#core/ai/readerDetails'
 import type {
   BusbarSummaryItem,
+  DeviceAnchoredLabelItem,
   DeviceSummaryItem,
   DrawingSummary,
   NodeDetailItem,
@@ -8,10 +10,10 @@ import type {
   SummarizeDrawingOptions,
   WireSummaryItem
 } from '#core/ai/readerTypes'
-import { getLabelAnchor } from '#core/doc/anchor'
+import { getLabelAnchor, type AnchorSide } from '#core/doc/anchor'
 import { buildDocIndex, getActivePageIdOf, resolveDrawingPages } from '#core/doc/indexBuilder'
 import type { DocIndex } from '#core/doc/types'
-import { computeIndexedWorldAabb } from '#core/geometry/bounds2d'
+import { computeIndexedWorldAabb, type WorldAabb } from '#core/geometry/bounds2d'
 import { applyAffineToPoint, getAnchorWorldMatrix } from '#core/geometry/transform2d'
 import { inferTopologyRole } from '#core/topology/inferRole'
 import { getEffectiveLineRole, isEffectiveBusbar } from '#core/topology/lineRole'
@@ -19,15 +21,16 @@ import { isBusbarConnection, isPortConnection } from '#core/topology/wireData'
 import {
   getSymbolPorts,
   isPlainObject,
-  type Binding,
   type Drawing,
   type IObject,
   type Point,
   type TopologyRoleKind
 } from '#core/types'
 
+export { readNodeDetails }
 export type {
   BusbarSummaryItem,
+  DeviceAnchoredLabelItem,
   DeviceSummaryItem,
   DrawingSummary,
   NodeDetailItem,
@@ -71,6 +74,25 @@ function formatWireEndpointRef(link: unknown): string | null {
   if (isPortConnection(link)) return `${link.targetId}:${link.portIndex}`
   if (isBusbarConnection(link)) return link.targetId
   return null
+}
+
+/** 推断挂靠标签相对宿主包围盒的当前主方位（top/bottom/left/right） */
+export function inferAnchoredLabelSide(
+  index: DocIndex,
+  hostBox: WorldAabb | null,
+  labelRecord: IObject
+): AnchorSide {
+  const lblUuid = typeof labelRecord.uuid === 'string' ? labelRecord.uuid : ''
+  const lblBox = lblUuid ? computeIndexedWorldAabb(index, lblUuid) : null
+  const anchor = getLabelAnchor(labelRecord)
+  const dx = hostBox && lblBox ? lblBox.cx - hostBox.cx : (anchor?.dx ?? 0)
+  const dy = hostBox && lblBox ? lblBox.cy - hostBox.cy : (anchor?.dy ?? 0)
+  const halfW = Math.max(4, (hostBox?.width ?? 24) / 2)
+  const halfH = Math.max(4, (hostBox?.height ?? 24) / 2)
+  const nx = dx / halfW
+  const ny = dy / halfH
+  if (Math.abs(nx) >= Math.abs(ny)) return nx >= 0 ? 'right' : 'left'
+  return ny >= 0 ? 'bottom' : 'top'
 }
 
 /** 第一段 AI 读图：生成剥离全部 SVG data URI、样式与装饰图形的低 token 结构大纲 */
@@ -137,11 +159,20 @@ export function summarizeDrawing(
         const entityId = typeof ud.entityId === 'string' && ud.entityId ? ud.entityId : undefined
         const anchoredSet = index.labelsByHost.get(rec.uuid)
         const labels: string[] = []
+        const anchoredLabels: DeviceAnchoredLabelItem[] = []
         if (anchoredSet) {
           for (const lblId of anchoredSet) {
             const lblRec = index.byUuid.get(lblId)?.record
-            const txt = typeof lblRec?.text === 'string' ? lblRec.text.trim() : ''
-            if (txt) labels.push(txt)
+            if (!lblRec || lblRec.visible === false) continue
+            const txt = typeof lblRec.text === 'string' ? lblRec.text.trim() : ''
+            if (txt) {
+              labels.push(txt)
+              anchoredLabels.push({
+                uuid: lblId,
+                text: txt,
+                side: inferAnchoredLabelSide(index, box, lblRec)
+              })
+            }
           }
         }
         devices.push({
@@ -153,7 +184,7 @@ export function summarizeDrawing(
           ...(closed !== undefined ? { closed } : {}),
           box: box ? [roundInt(box.cx), roundInt(box.cy), roundInt(box.width), roundInt(box.height)] : [0, 0, 0, 0],
           ports,
-          ...(labels.length > 0 ? { labels } : {})
+          ...(labels.length > 0 ? { labels, anchoredLabels } : {})
         })
       }
 
@@ -201,7 +232,11 @@ export function formatDrawingSummaryText(summary: DrawingSummary): string {
   for (const d of summary.devices) {
     const statePart = d.closed !== undefined ? `(${d.closed ? 'closed' : 'open'})` : ''
     const entPart = d.entityId ? ` ent=${d.entityId}` : ''
-    const lblPart = d.labels?.length ? ` labels=${JSON.stringify(d.labels)}` : ''
+    const lblPart = d.anchoredLabels?.length
+      ? ` labels=[${d.anchoredLabels.map(l => `${l.uuid}:${JSON.stringify(l.text)}@${l.side}`).join(',')}]`
+      : d.labels?.length
+        ? ` labels=${JSON.stringify(d.labels)}`
+        : ''
     lines.push(
       `- ${d.uuid} "${d.name}" sym=${d.symbol}${entPart} role=${d.role}${statePart} box=[${d.box.join(',')}] ports=[${d.ports.join(',')}]${lblPart}`
     )
@@ -211,79 +246,6 @@ export function formatDrawingSummaryText(summary: DrawingSummary): string {
     lines.push(`- ${w.uuid}: ${w.from ?? '?'} -> ${w.to ?? '?'}`)
   }
   return lines.join('\n')
-}
-
-function sanitizeStyleWithoutSrc(rawStyle: unknown): Record<string, unknown> | undefined {
-  if (!isPlainObject(rawStyle)) return undefined
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(rawStyle)) {
-    if (k === 'src') continue
-    out[k] = v
-  }
-  return Object.keys(out).length > 0 ? out : undefined
-}
-
-function collectConnectedWires(index: DocIndex, uuid: string): string[] {
-  const out = new Set<string>()
-  for (const id of index.wiresByDevice.get(uuid) ?? []) out.add(id)
-  for (const id of index.wiresByBusbar.get(uuid) ?? []) out.add(id)
-  return [...out]
-}
-
-/** 第二段 AI 读图：按指定 uuid 列表精确读取节点完整属性（默认自动剥离超长内嵌 SVG data URI） */
-export function readNodeDetails(
-  doc: Drawing,
-  ids: readonly string[],
-  options: ReadNodeDetailsOptions = {}
-): NodeDetailItem[] {
-  const index = buildDocIndex(doc)
-  const includeSrc = Boolean(options.includeImageSrc)
-  const result: NodeDetailItem[] = []
-
-  for (let i = 0; i < ids.length; i++) {
-    const entry = index.byUuid.get(ids[i])
-    if (!entry) continue
-    const rec = entry.record
-    const ud = isPlainObject(rec.userData) ? rec.userData : {}
-    const box = computeIndexedWorldAabb(index, rec.uuid)
-    const ports = rec.tag === 'Img' ? getSymbolPorts(rec) : undefined
-    const anchor = getLabelAnchor(rec) ?? undefined
-    const anchoredSet = index.labelsByHost.get(rec.uuid)
-    const connectedWires = collectConnectedWires(index, rec.uuid)
-    const hasEmbeddedSrc = typeof rec.src === 'string' && rec.src.length > 0
-    const style = sanitizeStyleWithoutSrc(rec.style)
-
-    result.push({
-      uuid: rec.uuid,
-      pageId: entry.pageId,
-      parentUuid: entry.parentUuid,
-      tag: String(rec.tag ?? ''),
-      name: typeof rec.name === 'string' ? rec.name : '',
-      position: Array.isArray(rec.position) ? [Number(rec.position[0]) || 0, Number(rec.position[1]) || 0] : [0, 0],
-      ...(Array.isArray(rec.size) ? { size: [Number(rec.size[0]) || 0, Number(rec.size[1]) || 0] } : {}),
-      ...(typeof rec.width === 'number' ? { width: rec.width } : {}),
-      ...(typeof rec.height === 'number' ? { height: rec.height } : {}),
-      ...(Array.isArray(rec.offset) ? { offset: [Number(rec.offset[0]) || 0, Number(rec.offset[1]) || 0] } : {}),
-      ...(Array.isArray(rec.scale) ? { scale: [Number(rec.scale[0]) || 1, Number(rec.scale[1]) || 1] } : {}),
-      rotate: typeof rec.rotate === 'number' ? rec.rotate : 0,
-      worldBox: box ? [roundInt(box.cx), roundInt(box.cy), roundInt(box.width), roundInt(box.height)] : null,
-      ...(typeof rec.text === 'string' ? { text: rec.text } : {}),
-      ...(Array.isArray(rec.points) ? { points: rec.points } : {}),
-      ...(ports && ports.length > 0 ? { ports } : {}),
-      ...(anchor ? { anchor } : {}),
-      ...(anchoredSet && anchoredSet.size > 0 ? { anchoredLabelIds: [...anchoredSet] } : {}),
-      ...(typeof ud.entityId === 'string' ? { entityId: ud.entityId } : {}),
-      ...(typeof ud.widget === 'string' ? { widget: ud.widget } : {}),
-      ...(ud.topologyRole !== undefined ? { topologyRole: ud.topologyRole } : {}),
-      ...(Array.isArray(ud.bindings) ? { bindings: ud.bindings as Binding[] } : {}),
-      ...(ud.connections !== undefined ? { connections: ud.connections } : {}),
-      ...(connectedWires.length > 0 ? { connectedWireIds: connectedWires } : {}),
-      ...(style ? { style } : {}),
-      ...(hasEmbeddedSrc ? { hasEmbeddedSrc: true } : {}),
-      ...(includeSrc && typeof rec.src === 'string' ? { src: rec.src } : {})
-    })
-  }
-  return result
 }
 
 /** 确定性估算文本 token 数量（ASCII ~4 字符/token，中日韩汉字 ~1.5 token/字） */

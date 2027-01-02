@@ -3,10 +3,11 @@ import { isPlainObject } from '#core/types'
 export const MAX_EDIT_OPS_BATCH = 50
 export const MAX_RAW_OPS_TEXT_BYTES = 256 * 1024
 export const MAX_EDIT_OP_GAP = 1_000_000
+export const MAX_MOVE_LABEL_GAP = 120
 
 export type EditOpSide = 'top' | 'bottom' | 'left' | 'right'
 
-/** 架构师第 3 轮定稿的 8 种强类型局部改图操作辨别联合 */
+/** 9 种强类型局部改图操作辨别联合（含轻量标签避让操作 moveLabel） */
 export type EditOp =
   | { op: 'addDevice'; symbol: string; id: string; name: string; near: string; side: 'top' | 'bottom' | 'left' | 'right'; gap?: number }
   | { op: 'connect'; from: string; to: string; wireId?: string; name?: string }
@@ -15,6 +16,7 @@ export type EditOp =
   | { op: 'rename'; id: string; name: string }
   | { op: 'setState'; id: string; closed: boolean }
   | { op: 'move'; id: string; near: string; side: 'top' | 'bottom' | 'left' | 'right'; gap?: number }
+  | { op: 'moveLabel'; id: string; side: 'top' | 'bottom' | 'left' | 'right'; gap?: number; near?: string }
   | { op: 'bindPoint'; id: string; point: string; effect?: string }
 
 export type EditOpIssueCode =
@@ -199,6 +201,31 @@ export function validateSingleEditOp(
           near,
           side: raw.side as EditOpSide,
           ...(raw.gap !== undefined ? { gap: raw.gap } : {})
+        }
+      }
+    }
+    case 'moveLabel': {
+      const id = nonEmptyText(raw.id, 128)
+      if (!id) return fail('moveLabel 缺少有效的文本目标 id')
+      if (typeof raw.side !== 'string' || !VALID_SIDES.has(raw.side)) {
+        return fail('moveLabel.side 必须为 top / bottom / left / right')
+      }
+      if (
+        raw.gap !== undefined &&
+        (typeof raw.gap !== 'number' || !Number.isFinite(raw.gap) || raw.gap < 0 || raw.gap > MAX_MOVE_LABEL_GAP)
+      ) {
+        return fail(`moveLabel.gap 必须为 0 ~ ${MAX_MOVE_LABEL_GAP} 之间的有限数字`)
+      }
+      const near = raw.near !== undefined ? nonEmptyText(raw.near, 128) : null
+      if (raw.near !== undefined && !near) return fail('moveLabel.near 不能为空文本')
+      return {
+        ok: true,
+        value: {
+          op: 'moveLabel',
+          id,
+          side: raw.side as EditOpSide,
+          ...(raw.gap !== undefined ? { gap: raw.gap } : {}),
+          ...(near ? { near } : {})
         }
       }
     }

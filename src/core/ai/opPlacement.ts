@@ -133,13 +133,14 @@ export function computeRelativeDevicePlacement(
   side: EditOpSide,
   explicitGap: number | undefined,
   devSize: readonly [number, number],
-  excludeUuids: ReadonlySet<string>
+  excludeUuids: ReadonlySet<string>,
+  isTextTarget = false
 ): PlacementComputation {
   const nearEntry = index.byUuid.get(nearUuid)!
   const isBus = isEffectiveBusbar(nearEntry.record)
   const nearBox = computeIndexedWorldAabb(index, nearUuid, isBus)!
   const [devW, devH] = devSize
-  const gap = explicitGap ?? (isBus ? 24 : 48)
+  const gap = explicitGap ?? (isTextTarget ? 8 : isBus ? 24 : 48)
 
   if (isBus && nearBox.width >= nearBox.height && (side === 'bottom' || side === 'top')) {
     const cy = side === 'bottom' ? nearBox.maxY + gap + devH / 2 : nearBox.minY - gap - devH / 2

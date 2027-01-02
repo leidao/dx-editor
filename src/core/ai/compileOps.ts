@@ -1,3 +1,4 @@
+import { executeMoveLabelInTx } from '#core/ai/opLabelMove'
 import {
   buildAnchoredDeviceLabelRecord,
   collectMoveExcludeUuids,
@@ -220,7 +221,14 @@ export function executeEditOpsInTx(
       const exclude = new Set<string>()
       collectMoveExcludeUuids(tx.index, targetEntry.record, exclude)
       const placed = computeRelativeDevicePlacement(
-        tx.index, pageId, nearEntry.record.uuid, op.side, op.gap, [curBox.width, curBox.height], exclude
+        tx.index,
+        pageId,
+        nearEntry.record.uuid,
+        op.side,
+        op.gap,
+        [curBox.width, curBox.height],
+        exclude,
+        targetEntry.record.tag === 'Text'
       )
       if (!placed.ok) {
         const cId = String(placed.conflict.uuid ?? '')
@@ -256,6 +264,9 @@ export function executeEditOpsInTx(
         pagesChanged: false,
         projectChanged: false
       })
+    } else if (op.op === 'moveLabel') {
+      const issue = executeMoveLabelInTx(tx, pageId, op, opIndex)
+      if (issue) return issue
     } else if (op.op === 'bindPoint') {
       const targetEntry = resolveNodeInPage(tx.index, pageId, op.id)
       if (!targetEntry) {

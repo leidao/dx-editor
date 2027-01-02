@@ -1,5 +1,11 @@
-import type { LabelAnchor } from '#core/doc/anchor'
+import type { AnchorSide, LabelAnchor } from '#core/doc/anchor'
 import type { Binding, SymbolPortData, TopologyRoleKind } from '#core/types'
+
+export interface DeviceAnchoredLabelItem {
+  readonly uuid: string
+  readonly text: string
+  readonly side: AnchorSide
+}
 
 export interface SummarizeDrawingOptions {
   readonly pageId?: string
@@ -22,6 +28,7 @@ export interface DeviceSummaryItem {
   readonly box: readonly [number, number, number, number]
   readonly ports: readonly number[]
   readonly labels?: readonly string[]
+  readonly anchoredLabels?: readonly DeviceAnchoredLabelItem[]
 }
 
 export interface BusbarSummaryItem {
