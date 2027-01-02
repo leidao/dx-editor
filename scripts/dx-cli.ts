@@ -8,6 +8,8 @@ import { previewEditOps } from '#core/ai/preview'
 import { formatDrawingSummaryText, summarizeDrawing } from '#core/ai/reader'
 import { getLabelAnchor } from '#core/doc/anchor'
 import { buildDocIndex, resolveDrawingPages } from '#core/doc/indexBuilder'
+import { compileDslToDrawing } from '#core/dsl/index'
+import { getEffectiveLineRole } from '#core/topology/lineRole'
 import { analyzeDrawingTopology } from '#core/topology/topologyCore'
 import {
   DEFAULT_WIRE_ENDPOINT_TOLERANCE,
@@ -90,7 +92,8 @@ function printUsage(): void {
       '用法:',
       '  dx validate <file> [--json]',
       '  dx summary <file> [--page <id>] [--json]',
-      '  dx apply-ops <file> <ops-file> --dry-run [--page <id>] [--json]'
+      '  dx apply-ops <file> <ops-file> --dry-run [--page <id>] [--json]',
+      '  dx compile-dsl <dsl-file> [--out <json-file>] [--dry-run] [--json]'
     ].join('\n')
   )
 }
@@ -100,6 +103,7 @@ function parseFlags(args: readonly string[]): {
   readonly json: boolean
   readonly dryRun: boolean
   readonly pageId?: string
+  readonly outFile?: string
   readonly unknownFlags: string[]
 } {
   const positionals: string[] = []
@@ -107,6 +111,7 @@ function parseFlags(args: readonly string[]): {
   let json = false
   let dryRun = false
   let pageId: string | undefined
+  let outFile: string | undefined
 
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
@@ -120,13 +125,19 @@ function parseFlags(args: readonly string[]): {
       } else {
         unknownFlags.push('--page(缺少参数)')
       }
+    } else if (a === '--out') {
+      if (i + 1 < args.length && !args[i + 1].startsWith('--')) {
+        outFile = args[++i]
+      } else {
+        unknownFlags.push('--out(缺少参数)')
+      }
     } else if (a.startsWith('-')) {
       unknownFlags.push(a)
     } else {
       positionals.push(a)
     }
   }
-  return { positionals, json, dryRun, pageId, unknownFlags }
+  return { positionals, json, dryRun, pageId, outFile, unknownFlags }
 }
 
 function readUtf8FileOrReport(filePath: string): { ok: true; content: string } | { ok: false; issue: CliValidationIssue } {
@@ -408,6 +419,155 @@ async function runApplyOpsCommand(args: readonly string[]): Promise<number> {
   return 0
 }
 
+function runCompileDslCommand(args: readonly string[]): number {
+  const { positionals, json, dryRun, outFile, pageId, unknownFlags } = parseFlags(args)
+  if (unknownFlags.length > 0 || pageId !== undefined || positionals.length !== 1) {
+    printUsage()
+    return 2
+  }
+
+  const dslFile = positionals[0]
+  const readRes = readUtf8FileOrReport(dslFile)
+  if (!readRes.ok) {
+    const errItem = { line: 1, code: readRes.issue.code, message: readRes.issue.message }
+    if (json) {
+      writeOut(
+        JSON.stringify(
+          { ok: false, file: dslFile, dryRun, errors: [errItem], warnings: [] },
+          null,
+          2
+        )
+      )
+    } else {
+      writeErr(`[${errItem.code}] ${errItem.message}`)
+    }
+    return 1
+  }
+
+  const compiled = compileDslToDrawing(readRes.content)
+  if (!compiled.ok) {
+    if (json) {
+      writeOut(
+        JSON.stringify(
+          {
+            ok: false,
+            file: dslFile,
+            dryRun,
+            errors: compiled.issues,
+            warnings: []
+          },
+          null,
+          2
+        )
+      )
+    } else {
+      writeErr(`[FAIL] ${dslFile} 编译失败（检出 ${compiled.issues.length} 个错误）：`)
+      for (const iss of compiled.issues) {
+        const hasLinePrefix = iss.message.startsWith(`第 ${iss.line} 行`)
+        writeErr(
+          `  [${iss.code}] ${hasLinePrefix ? iss.message : `第 ${iss.line} 行：${iss.message}`}`
+        )
+      }
+    }
+    return 1
+  }
+
+  const pages = resolveDrawingPages(compiled.drawing)
+  const errors: Array<{ readonly line: number; readonly code: string; readonly message: string }> = []
+  const warnings: CliValidationIssue[] = []
+
+  for (const d of validateDrawingWireEndpoints(compiled.drawing, 2e-3)) {
+    errors.push({ line: 1, code: d.code, message: d.message })
+  }
+  for (const page of pages) {
+    const topo = analyzeDrawingTopology(page.children)
+    for (const ov of topo.collinearOverlaps) {
+      warnings.push({
+        code: 'TOPO_COLLINEAR_OVERLAP',
+        pageId: page.id,
+        targetId: ov.wireAId,
+        message: `导线 "${ov.wireAName}" 与 "${ov.wireBName}" 存在共线重叠（约 ${Math.round(ov.overlapLength)} px）`
+      })
+    }
+  }
+
+  if (errors.length > 0) {
+    if (json) {
+      writeOut(JSON.stringify({ ok: false, file: dslFile, dryRun, errors, warnings }, null, 2))
+    } else {
+      writeErr(`[FAIL] ${dslFile} 编译产物拓扑复核未通过：`)
+      for (const e of errors) writeErr(`  [${e.code}] 第 ${e.line} 行：${e.message}`)
+    }
+    return 1
+  }
+
+  let written = false
+  if (outFile && !dryRun) {
+    try {
+      fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true })
+      fs.writeFileSync(outFile, JSON.stringify(compiled.drawing, null, 2) + '\n', 'utf8')
+      written = true
+    } catch (err) {
+      const writeErrItem = {
+        line: 1,
+        code: 'FILE_WRITE_ERROR',
+        message: `无法写入输出文件 "${outFile}"：${err instanceof Error ? err.message : '写入失败'}`
+      }
+      if (json) {
+        writeOut(
+          JSON.stringify(
+            { ok: false, file: dslFile, dryRun, errors: [writeErrItem], warnings },
+            null,
+            2
+          )
+        )
+      } else {
+        writeErr(`[${writeErrItem.code}] ${writeErrItem.message}`)
+      }
+      return 1
+    }
+  }
+
+  const counts = {
+    pages: pages.length,
+    devices: compiled.ast.devices.length,
+    busbars: compiled.ast.buses.length,
+    wires: compiled.children.filter(c => c.tag === 'Line' && getEffectiveLineRole(c) === 'wire').length,
+    ties: compiled.ast.ties.length,
+    objects: compiled.children.length
+  }
+
+  if (json) {
+    writeOut(
+      JSON.stringify(
+        {
+          ok: true,
+          file: dslFile,
+          dryRun,
+          outFile: outFile ?? null,
+          written,
+          pageName: compiled.pageName,
+          direction: compiled.direction,
+          counts,
+          errors: [],
+          warnings
+        },
+        null,
+        2
+      )
+    )
+    return 0
+  }
+
+  const tag = dryRun ? '[DRY-RUN OK]' : '[OK]'
+  const suffix = written ? ` -> 已写入 ${outFile}` : dryRun ? '（仅校验未写盘）' : ''
+  writeOut(
+    `${tag} ${dslFile} 编译通过（页面「${compiled.pageName}」，${counts.pages} 页，${counts.devices} 台设备，${counts.busbars} 条母线，${counts.wires} 条导线，0 错误，${warnings.length} 告警）${suffix}`
+  )
+  for (const w of warnings) writeOut(`  [WARN:${w.code}] ${w.message}`)
+  return 0
+}
+
 async function main(): Promise<void> {
   const rawArgs = process.argv.slice(2)
   while (rawArgs[0] === '--') rawArgs.shift()
@@ -427,6 +587,10 @@ async function main(): Promise<void> {
   }
   if (subcmd === 'apply-ops') {
     process.exitCode = await runApplyOpsCommand(rest)
+    return
+  }
+  if (subcmd === 'compile-dsl') {
+    process.exitCode = runCompileDslCommand(rest)
     return
   }
   writeErr(`未知子命令 "${subcmd}"`)

@@ -19,6 +19,7 @@
 - `topology/`：电气连通图、带电推导、导线端点同步与校验（`wireData.ts`）、平行车道与跨线跳弧几何
 - `geometry/`：2D 仿射变换（区分 `anchorWorldMatrix` 与 `contentWorldMatrix`）与包围盒计算
 - `ai/`：两段式读图摘要（`reader.ts`）、8 种局部改图 `EditOp` 解析/隔离预演/事务编译
+- `dsl/`：声明式文本出图 DSL 解析（`parser.ts`）、分层正交自动排版（`layout.ts`）、画布拓扑反导出（`serializer.ts`）与四套工业/电力预设（`presets.ts`）
 - `symbol/` & `svg/`：唯一内置工业/电力符号真源（`raw*.ts` + `catalog.ts` 共 62 个图元）、图片安全自检、`exportSvg`/`bakeSvg` 共享安全辅助（`svgSafe.ts`）
 - `theme/`：色彩数学、宋韵双主题画布调色板与白纸打印深墨转换（`printInk.ts`）
 - `formula/` & `interlock/` & `delivery/` & `text/`：公式求值 DAG、电气五防闭锁与操作票、BOM/端子表与防注入 CSV、电网文本归一化与拼音索引
@@ -56,7 +57,7 @@
 | 改编辑器交互 / 多页 / 快捷键 | 按职责改 `src/dxEditor/` 下的 `interactionController.ts`、`pageController.ts`、`documentIo.ts`、`docRuntimeController.ts`、`keyboard/KeyboardManager.ts`（挂 `editor.keyboard`），保持 `index.ts` 轻量装配与 0 循环依赖。 |
 | 加校验规则 | 文档结构与图片安全校验（`checkImage`）改 `src/monitor/document.ts`（纯画布常量走 `@dx/canvas/schema`）；工程预检改 `src/monitor/inspection.ts`；纯拓扑/公式校验沉入 `src/core/`。 |
 | 加图元 | 内置符号唯一真源在 `src/core/symbol/`（`raw*.ts` + `catalog.ts`），`src/dxEditor/customSymbol/builtinSymbols.ts` 仅保留轻量类型适配；自定义图元模板与烘焙改 `src/dxEditor/customSymbol/`，必过 `checkImage()`。 |
-| 加命令 / AI 操作 | 编辑动作经 `src/dxEditor/commands/` 调 `DocStore.transact`；局部改图 `EditOp` 改 `src/core/ai/`，AI 抽屉与 DSL 改 `src/dxEditor/ai/` 与 `src/dxEditor/dsl/`。 |
+| 加命令 / AI 操作 | 编辑动作经 `src/dxEditor/commands/` 调 `DocStore.transact`；局部改图 `EditOp` 改 `src/core/ai/`，纯数据文本出图 DSL 引擎改 `src/core/dsl/`，AI 抽屉与编辑器 DSL 弹窗/提交改 `src/dxEditor/ai/` 与 `src/dxEditor/dsl/`。 |
 | 加懒加载插件 | 在 `src/core/plugins/` 定义纯数据契约与注册表，外层按需 `import()` 注册，避免重模块回流首屏 `App-*.js`。 |
 
 ## 4. 常用验证与无头 CLI 命令
@@ -70,6 +71,7 @@ pnpm test            # 全量单元与集成测试（含 src/core/**/*.test.ts�
 pnpm run dx validate <file.dx.json> [--json]                  # 无头校验 Schema / 端口 / 导线一致性
 pnpm run dx summary <file.dx.json> [--page <id>] [--json]     # 输出零 SVG 泄漏的紧凑拓扑摘要
 pnpm run dx apply-ops <file.dx.json> <ops.json> --dry-run [--page <id>] [--json]
+pnpm run dx compile-dsl <file.dsl> [--out <out.json>] [--dry-run] [--json]  # 无头编译文本 DSL 为标准 v2 工程 JSON
 ```
 
 > 构建验证请输出到临时目录（如 `npx vite build --outDir /tmp/dx-e-w1a-build`）并在验证后清理，未获发版指令前严禁覆盖 `docs/`。
