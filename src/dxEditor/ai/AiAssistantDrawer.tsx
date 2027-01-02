@@ -41,7 +41,7 @@ import {
 import {
   compileDslToDrawing,
   serializeDrawingToDsl
-} from '@/dxEditor/dsl'
+} from '#core/dsl/index'
 import {
   collectMergedCustomSymbols,
   commitCompiledDrawingToEditor,

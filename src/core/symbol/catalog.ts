@@ -167,42 +167,76 @@ export function searchBuiltinSymbols(query: string): CoreSymbolDef[] {
   )
 }
 
-/** 从当前工程已有页面提取内嵌自定义图元定义（供无头 CLI 与 AI addDevice 直接复用） */
-export function extractEmbeddedSymbolsFromDoc(doc: Drawing): CoreSymbolDef[] {
-  const { byId } = ensureCoreCatalog()
-  const found = new Map<string, CoreSymbolDef>()
-  const visit = (nodes: readonly IObject[]) => {
-    for (const rec of nodes) {
-      if (!rec) continue
-      if (rec.tag === 'Img' && typeof rec.src === 'string') {
-        const ud = isPlainObject(rec.userData) ? rec.userData : {}
-        const symId = typeof ud.symbolId === 'string' && ud.symbolId.trim() ? ud.symbolId.trim() : ''
-        if (symId && !byId.has(symId) && !found.has(symId)) {
-          const [w, h] = getImgSize(rec)
-          const bw = Array.isArray(ud.portSize) && Number(ud.portSize[0]) > 0 ? Number(ud.portSize[0]) : w
-          const bh = Array.isArray(ud.portSize) && Number(ud.portSize[1]) > 0 ? Number(ud.portSize[1]) : h
-          const ports: CoreSymbolPort[] = getSymbolPorts(rec).map(p => ({
-            rx: bw > 0 ? round6(Math.max(0, Math.min(1, p.x / bw))) : 0.5,
-            ry: bh > 0 ? round6(Math.max(0, Math.min(1, p.y / bh))) : 0.5,
-            ...(p.name ? { name: p.name } : {}),
-            ...(p.dir ? { dir: p.dir } : {})
-          }))
+function isValidEmbeddedSymbolId(id: unknown): id is string {
+  return (
+    typeof id === 'string' &&
+    id.trim().length > 0 &&
+    id.length <= 128 &&
+    id !== 'prototype' &&
+    id !== '__proto__' &&
+    id !== 'constructor' &&
+    !Object.prototype.hasOwnProperty.call(Object.prototype, id)
+  )
+}
+
+function collectEmbeddedSymbols(nodes: readonly IObject[], byId: Map<string, CoreSymbolDef>, found: Map<string, CoreSymbolDef>): void {
+  for (const rec of nodes) {
+    if (!rec || typeof rec !== 'object') continue
+    if (rec.tag === 'Img') {
+      const src =
+        isPlainObject(rec.style) && typeof rec.style.src === 'string' && rec.style.src
+          ? rec.style.src
+          : typeof rec.src === 'string'
+            ? rec.src
+            : ''
+      const ud = isPlainObject(rec.userData) ? rec.userData : {}
+      const symId = isValidEmbeddedSymbolId(ud.symbolId) ? ud.symbolId.trim() : ''
+      if (symId && !byId.has(symId) && !found.has(symId) && isSafeEmbeddedImageSrc(src)) {
+        const [rawW, rawH] = getImgSize(rec)
+        const w = Math.abs(rawW)
+        const h = Math.abs(rawH)
+        const bw = Array.isArray(ud.portSize) && Number(ud.portSize[0]) > 0 ? Number(ud.portSize[0]) : w
+        const bh = Array.isArray(ud.portSize) && Number(ud.portSize[1]) > 0 ? Number(ud.portSize[1]) : h
+        const rawPorts = getSymbolPorts(rec)
+        if (bw > 0 && bh > 0 && bw <= 4096 && bh <= 4096 && rawPorts.length <= 32) {
+          const ports: CoreSymbolPort[] = rawPorts
+            .filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y))
+            .map(p => ({
+              rx: round6(Math.max(0, Math.min(1, p.x / bw))),
+              ry: round6(Math.max(0, Math.min(1, p.y / bh))),
+              ...(typeof p.name === 'string' && p.name.trim() ? { name: p.name.trim().slice(0, 32) } : {}),
+              ...(p.dir === 'up' || p.dir === 'right' || p.dir === 'down' || p.dir === 'left' ? { dir: p.dir } : {})
+            }))
           found.set(symId, {
             id: symId,
-            name: typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim() : symId,
+            name: typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim().slice(0, 64) : symId,
             category: '工程内嵌',
             keywords: [symId],
-            baseSize: [bw > 0 ? bw : 60, bh > 0 ? bh : 60],
-            svgSrc: rec.src,
+            baseSize: [bw, bh],
+            svgSrc: src,
             ports
           })
         }
       }
-      if (Array.isArray(rec.children)) visit(rec.children)
     }
+    if (Array.isArray(rec.children)) collectEmbeddedSymbols(rec.children, byId, found)
   }
+}
+
+/** 从图元树节点列表提取内嵌自定义图元定义（按 symbolId 去重并校验 SVG/图片安全性） */
+export function extractEmbeddedSymbolsFromNodes(nodes: readonly IObject[]): CoreSymbolDef[] {
+  const { byId } = ensureCoreCatalog()
+  const found = new Map<string, CoreSymbolDef>()
+  if (Array.isArray(nodes)) collectEmbeddedSymbols(nodes, byId, found)
+  return [...found.values()]
+}
+
+/** 从当前工程已有页面提取内嵌自定义图元定义（供无头 CLI 与 AI addDevice 直接复用） */
+export function extractEmbeddedSymbolsFromDoc(doc: Drawing): CoreSymbolDef[] {
+  const { byId } = ensureCoreCatalog()
+  const found = new Map<string, CoreSymbolDef>()
   for (const page of resolveDrawingPages(doc)) {
-    if (Array.isArray(page.children)) visit(page.children)
+    if (Array.isArray(page.children)) collectEmbeddedSymbols(page.children, byId, found)
   }
   return [...found.values()]
 }

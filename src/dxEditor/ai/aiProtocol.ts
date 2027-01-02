@@ -37,7 +37,7 @@ import {
   normalizeTemplateLabel,
   type PortLayoutPresetId
 } from '@/dxEditor/customSymbol/templateSvg'
-import { compileDslToDrawing } from '@/dxEditor/dsl/layout'
+import { compileDslToDrawing } from '#core/dsl/layout'
 import { checkImage, normalizeDocument } from '@/monitor/document'
 import { DiagnosticCollector, ImportDiagnosticError } from '@/monitor/importDiagnostics'
 import { emptyProject, type Drawing, type Project } from '@/monitor/model'

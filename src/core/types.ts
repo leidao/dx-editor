@@ -2,6 +2,13 @@ export interface IObject {
   [key: string]: any
 }
 
+export const SCHEMA_VERSION = 2
+export const DEFAULT_BACKGROUND = '#F6F9FD'
+export const MAX_FILE_BYTES = 16 * 1024 * 1024
+export const MAX_DRAWING_NUMBER = 1_000_000_000
+export const MAX_PAGES = 20
+export const MAX_PAGE_NAME_LENGTH = 40
+
 export type Scalar = number | boolean | string
 
 export type Quality = 'good' | 'bad' | 'stale' | 'offline'
@@ -124,6 +131,17 @@ export type PortCarrier = { userData?: Record<string, unknown> | null } | null |
 export function getSymbolPorts(node: PortCarrier): SymbolPortData[] {
   const raw = node?.userData?.ellipseData
   return Array.isArray(raw) ? (raw as SymbolPortData[]) : []
+}
+
+export function emptyProject(name = '未命名工程'): Project {
+  return {
+    name,
+    description: '',
+    background: DEFAULT_BACKGROUND,
+    sources: [{ id: 'sim', name: '本地模拟', kind: 'sim', url: '', intervalMs: 1000, staleMs: 5000 }],
+    entities: [],
+    points: []
+  }
 }
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {

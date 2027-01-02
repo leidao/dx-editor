@@ -5,6 +5,13 @@ import {
   InfoCircleOutlined
 } from '@ant-design/icons'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  ALL_DSL_PRESETS,
+  compileDslToDrawing,
+  computeObjectAabb,
+  serializeDrawingToDsl,
+  type CompileDslSuccess
+} from '#core/dsl/index'
 import { getEffectiveLineRole, isEffectiveBusbar } from '#core/topology/lineRole'
 import type { IObject } from '@dx/canvas'
 import type { EditorView } from '@/dxEditor'
@@ -17,13 +24,6 @@ import {
   commitCompiledDrawingToEditor,
   type DslTargetMode
 } from './commitDrawing'
-import {
-  ALL_DSL_PRESETS,
-  compileDslToDrawing,
-  computeObjectAabb,
-  serializeDrawingToDsl,
-  type CompileDslSuccess
-} from './index'
 import './dslModal.scss'
 
 export type { DslTargetMode }

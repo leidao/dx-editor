@@ -77,7 +77,7 @@ before(async () => {
     compileDslToDrawing,
     serializeDrawingToDsl,
     DSL_PRESETS
-  } = await server.ssrLoadModule('/src/dxEditor/dsl/index.ts'))
+  } = await server.ssrLoadModule('/src/core/dsl/index.ts'))
   ;({
     generateTemplateSvg,
     validateCustomSymbolDef

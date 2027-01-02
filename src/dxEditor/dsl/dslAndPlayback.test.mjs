@@ -100,7 +100,7 @@ before(async () => {
     DSL_PRESETS,
     PRESET_10KV_DUAL_BUS_DSL,
     getDslPresetById
-  } = await server.ssrLoadModule('/src/dxEditor/dsl/index.ts'))
+  } = await server.ssrLoadModule('/src/core/dsl/index.ts'))
   ;({ listBuiltinSymbols } = await server.ssrLoadModule(
     '/src/dxEditor/customSymbol/builtinSymbols.ts'
   ))

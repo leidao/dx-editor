@@ -75,7 +75,7 @@ before(async () => {
   })
 
   ;({ compileDslToDrawing, PRESET_10KV_DUAL_BUS_DSL } = await server.ssrLoadModule(
-    '/src/dxEditor/dsl/index.ts'
+    '/src/core/dsl/index.ts'
   ))
   ;({ inspectDrawing } = await server.ssrLoadModule('/src/monitor/inspection.ts'))
   ;({ buildDemoMultiPageDrawing, clonePageWithFreshUuids } = await server.ssrLoadModule(

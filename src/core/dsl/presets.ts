@@ -1,4 +1,4 @@
-import type { DslDirection } from './parser'
+import type { DslDirection } from '#core/dsl/types'
 
 export type DslPresetCategory = 'power' | 'new-energy' | 'water-hvac'
 

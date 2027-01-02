@@ -1,11 +1,23 @@
+import {
+  DEFAULT_BACKGROUND,
+  emptyProject,
+  MAX_DRAWING_NUMBER,
+  MAX_FILE_BYTES,
+  MAX_PAGE_NAME_LENGTH,
+  MAX_PAGES,
+  SCHEMA_VERSION
+} from '#core/types'
 import type { IObject } from '@dx/canvas'
 
-export const SCHEMA_VERSION = 2
-export const DEFAULT_BACKGROUND = '#F6F9FD'
-export const MAX_FILE_BYTES = 16 * 1024 * 1024
-export const MAX_DRAWING_NUMBER = 1_000_000_000
-export const MAX_PAGES = 20
-export const MAX_PAGE_NAME_LENGTH = 40
+export {
+  DEFAULT_BACKGROUND,
+  emptyProject,
+  MAX_DRAWING_NUMBER,
+  MAX_FILE_BYTES,
+  MAX_PAGE_NAME_LENGTH,
+  MAX_PAGES,
+  SCHEMA_VERSION
+}
 export const GITHUB_REPO_URL = 'https://github.com/leidao/dx-editor'
 
 export type Scalar = number | boolean | string
@@ -165,14 +177,6 @@ export type RuntimeSnapshot = {
 export function newId(prefix: string) {
   const random = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36)
   return `${prefix}-${random}`
-}
-
-export function emptyProject(name = '未命名工程'): Project {
-  return {
-    name, description: '', background: DEFAULT_BACKGROUND,
-    sources: [{ id: 'sim', name: '本地模拟', kind: 'sim', url: '', intervalMs: 1000, staleMs: 5000 }],
-    entities: [], points: []
-  }
 }
 
 export function createPoint(entityId: string, sourceId: string, patch: Partial<Point> = {}): Point {

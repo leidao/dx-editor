@@ -11,7 +11,7 @@ import {
   ALL_DSL_PRESETS,
   compileDslToDrawing,
   serializeDrawingToDsl
-} from '@/dxEditor/dsl'
+} from '#core/dsl/index'
 import {
   commitCompiledDrawingToEditor,
   type DslTargetMode

@@ -163,7 +163,7 @@ before(async () => {
     computeObjectAabb,
     getDslPresetById,
     serializeDrawingToDsl
-  } = await server.ssrLoadModule('/src/dxEditor/dsl/index.ts'))
+  } = await server.ssrLoadModule('/src/core/dsl/index.ts'))
   ;({ Group, Img, Line, Text } = await server.ssrLoadModule('/src/dxCanvas/index.ts'))
   ;({ syncWireConnections } = await server.ssrLoadModule('/src/shared/wireConnections.ts'))
 })
