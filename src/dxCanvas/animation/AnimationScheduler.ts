@@ -93,12 +93,8 @@ export class AnimationScheduler {
     const existing = this.slots.get(track.id)
     if (existing) {
       existing.track = track
-      if (canRunNow && existing.lastTimestampMs === null) {
-        existing.lastTimestampMs = now
-        existing.lastFireMs = -Infinity
-      } else if (!canRunNow) {
-        existing.lastTimestampMs = null
-      }
+      existing.lastTimestampMs = canRunNow ? now : null
+      existing.lastFireMs = -Infinity
     } else {
       this.slots.set(track.id, {
         track,
@@ -107,7 +103,9 @@ export class AnimationScheduler {
       })
     }
     this.syncLoop()
-    return () => { this.removeTrack(track.id) }
+    return () => {
+      if (this.slots.get(track.id)?.track === track) this.removeTrack(track.id)
+    }
   }
 
   removeTrack(id: string): boolean {
@@ -225,7 +223,7 @@ export class AnimationScheduler {
       if (track.layer === 'base') baseTicked = true
       else overlayTicked = true
 
-      if (keepAlive === false && this.slots.get(track.id) === slot) {
+      if (keepAlive === false && this.slots.get(track.id)?.track === track) {
         this.slots.delete(track.id)
       }
     }

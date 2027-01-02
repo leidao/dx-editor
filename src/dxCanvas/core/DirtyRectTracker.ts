@@ -1,7 +1,7 @@
 import type { Bounds } from '../math/Bounds'
 import {
   computeVisualOverflowPad,
-  computeVisualOverflowScreenPx,
+  computeVisualOverflowPhysicalPx,
   type VisualOverflowNode
 } from '../objects/ObjectUtils'
 import type { PixelRect, WorldRect } from './LodPolicy'
@@ -60,10 +60,10 @@ function isEffectiveVisible(node: DirtyTrackableNode): boolean {
   return Boolean(cur && cur.tag === 'Scene')
 }
 
-/** 世界坐标外扩后严格向外对齐物理像素整数边界（floor/ceil），杜绝小数 DPR 与斜接/阴影残影拼缝 */
-export function snapWorldBoundsToPhysicalRect(
+/** 按物理位图像素外扩量将世界包围盒向外对齐至整数物理像素边界（floor/ceil） */
+export function snapWorldBoundsWithPhysicalPad(
   worldBounds: WorldRect,
-  padCssPx: number,
+  padPhysPx: number,
   ctx: Pick<DirtyFrameContext, 'zoom' | 'cameraX' | 'cameraY' | 'dpr' | 'bitmapWidth' | 'bitmapHeight'>,
   isCameraBound = true
 ): PixelRect | null {
@@ -78,12 +78,24 @@ export function snapWorldBoundsToPhysicalRect(
   const zoom = isCameraBound ? ctx.zoom : 1
   const camX = isCameraBound ? ctx.cameraX : 0
   const camY = isCameraBound ? ctx.cameraY : 0
+  const pad = Math.max(0, Number(padPhysPx) || 0)
 
-  const minX = Math.max(0, Math.floor((worldBounds.minX * zoom - camX - padCssPx) * dpr))
-  const minY = Math.max(0, Math.floor((worldBounds.minY * zoom - camY - padCssPx) * dpr))
-  const maxX = Math.min(ctx.bitmapWidth, Math.ceil((worldBounds.maxX * zoom - camX + padCssPx) * dpr))
-  const maxY = Math.min(ctx.bitmapHeight, Math.ceil((worldBounds.maxY * zoom - camY + padCssPx) * dpr))
+  const minX = Math.max(0, Math.floor((worldBounds.minX * zoom - camX) * dpr - pad))
+  const minY = Math.max(0, Math.floor((worldBounds.minY * zoom - camY) * dpr - pad))
+  const maxX = Math.min(ctx.bitmapWidth, Math.ceil((worldBounds.maxX * zoom - camX) * dpr + pad))
+  const maxY = Math.min(ctx.bitmapHeight, Math.ceil((worldBounds.maxY * zoom - camY) * dpr + pad))
   return maxX > minX && maxY > minY ? { minX, minY, maxX, maxY } : null
+}
+
+/** 世界坐标按 CSS 像素外扩后严格向外对齐物理像素整数边界（floor/ceil） */
+export function snapWorldBoundsToPhysicalRect(
+  worldBounds: WorldRect,
+  padCssPx: number,
+  ctx: Pick<DirtyFrameContext, 'zoom' | 'cameraX' | 'cameraY' | 'dpr' | 'bitmapWidth' | 'bitmapHeight'>,
+  isCameraBound = true
+): PixelRect | null {
+  const dpr = ctx.dpr > 0 ? ctx.dpr : 1
+  return snapWorldBoundsWithPhysicalPad(worldBounds, (Number(padCssPx) || 0) * dpr, ctx, isCameraBound)
 }
 
 export function physicalRectToWorldRect(
@@ -152,6 +164,25 @@ export class DirtyRectTracker {
     return this.forceFull || this.crossScreenEffect || this.pendingNodes.size > 0 || this.orphanRects.length > 0
   }
 
+  /** 只读核对当前相机/尺寸/DPR/主题版本快照是否与上次有效帧一致且不存在挂起脏态 */
+  isCleanForState(
+    ctx: Pick<
+      DirtyFrameContext,
+      'zoom' | 'cameraX' | 'cameraY' | 'bitmapWidth' | 'bitmapHeight' | 'dpr' | 'themeVersion'
+    >
+  ): boolean {
+    if (!this.hasValidFrame || this.hasPendingDirty) return false
+    return (
+      ctx.zoom === this.lastZoom &&
+      ctx.cameraX === this.lastCamX &&
+      ctx.cameraY === this.lastCamY &&
+      ctx.bitmapWidth === this.lastBitmapW &&
+      ctx.bitmapHeight === this.lastBitmapH &&
+      ctx.dpr === this.lastDpr &&
+      ctx.themeVersion === this.lastThemeVer
+    )
+  }
+
   markFullRedraw(): void { this.forceFull = true }
   markCrossScreenEffect(): void { this.crossScreenEffect = true }
 
@@ -180,10 +211,13 @@ export class DirtyRectTracker {
   private computeNodePhysicalRect(node: DirtyTrackableNode, ctx: DirtyFrameContext): PixelRect | null {
     if (!isEffectiveVisible(node)) return null
     const b = node.bounds, isCam = node.isEnableCamera
-    const padCss = computeVisualOverflowScreenPx(node, isCam ? ctx.zoom : 1)
-    const worldPad = computeVisualOverflowPad(node, isCam && ctx.zoom > 0 && ctx.zoom < 1 ? 1 / ctx.zoom : 1)
+    const zoom = isCam && ctx.zoom > 0 ? ctx.zoom : 1
+    const dpr = ctx.dpr > 0 ? ctx.dpr : 1
+    const padPhys = computeVisualOverflowPhysicalPx(node, zoom, dpr)
+    const effScale = zoom * dpr
+    const worldPad = computeVisualOverflowPad(node, effScale < 1 ? 1 / effScale : 1)
     if (worldPad + 4 > this.maxOverflowWorld) this.maxOverflowWorld = worldPad + 4
-    return snapWorldBoundsToPhysicalRect({ minX: b.min.x, minY: b.min.y, maxX: b.max.x, maxY: b.max.y }, padCss, ctx, isCam)
+    return snapWorldBoundsWithPhysicalPad({ minX: b.min.x, minY: b.min.y, maxX: b.max.x, maxY: b.max.y }, padPhys, ctx, isCam)
   }
 
   private fallbackPlan(ctx: DirtyFrameContext, reason: DirtyFallbackReason, clearPainted = false): DirtyFramePlan {

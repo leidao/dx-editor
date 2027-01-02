@@ -127,7 +127,7 @@ function makeMockContainer(w = 1000, h = 700) {
   return container
 }
 
-let server, MonitorBoard, NodeMapBoard, parseGridDataset, createBinding, createPoint, emptyProject
+let server, MonitorBoard, NodeMapBoard, parseGridDataset, createBinding, createPoint, emptyProject, normalizeDocument, chengjiangStation, buildTopologyGraph, evaluateEnergization
 let nowMs = 1000
 let rafNextId = 1
 const rafQueue = new Map()
@@ -210,6 +210,9 @@ before(async () => {
   ;({ NodeMapBoard } = await server.ssrLoadModule('/src/nodemap/NodeMapBoard.ts'))
   ;({ parseGridDataset } = await server.ssrLoadModule('/src/nodemap/parser.ts'))
   ;({ createBinding, createPoint, emptyProject } = await server.ssrLoadModule('/src/monitor/model.ts'))
+  ;({ normalizeDocument } = await server.ssrLoadModule('/src/monitor/document.ts'))
+  ;({ chengjiangStation } = await server.ssrLoadModule('/src/monitor/chengjiang/drawing.ts'))
+  ;({ buildTopologyGraph, evaluateEnergization } = await server.ssrLoadModule('/src/core/topology/topologyEnergize.ts'))
 })
 
 after(async () => {
@@ -408,6 +411,215 @@ test('E-W2 NodeMapBoard 托管双画布与调度器：保持双 canvas DOM 契�
     globalThis.window.innerWidth = prevWidth
     board.destroy()
     assert.equal(container.children.length, 0)
+    assert.equal(rafQueue.size, 0)
+  }
+})
+
+test('E-W2 R1 红队回归（Blocking-1）：告警停播/启播 + 变色框/进度条 + 同帧读数跳动零白洞，澄江 110kV 分闸失电 + 同帧电压跳动底图同步全绘', () => {
+  rafQueue.clear()
+  docTarget.hidden = false
+
+  // 1. 告警闪烁开->关->开 + 变色框绿->红 + 进度条跳变 + 同帧文本读数跳动
+  const container = makeMockContainer(1000, 700)
+  const project = emptyProject('告警停播防白洞验收')
+  project.entities.push({
+    id: 'dev1',
+    code: 'QF1',
+    name: '馈线柜',
+    kind: '断路器',
+    location: '10kV室',
+    voltage: '10 kV'
+  })
+  project.points.push(
+    createPoint('dev1', 'sim', { id: 'p-alm', name: '告警', key: 'qf1.alm', type: 'boolean' }),
+    createPoint('dev1', 'sim', { id: 'p-col', name: '状态', key: 'qf1.st', type: 'boolean' }),
+    createPoint('dev1', 'sim', { id: 'p-bar', name: '负载', key: 'qf1.ld', low: 0, high: 100 }),
+    createPoint('dev1', 'sim', { id: 'p-txt', name: '电流', key: 'qf1.i', unit: 'A', precision: 1 })
+  )
+  const drawing = {
+    schemaVersion: 2,
+    project,
+    children: [
+      {
+        tag: 'Rect',
+        uuid: 'alarm-box',
+        name: '告警设备',
+        position: [60, 80],
+        width: 50,
+        height: 50,
+        style: { fillStyle: '#0EA5E9' },
+        userData: {
+          entityId: 'dev1',
+          bindings: [createBinding('p-alm', 'blink', { when: 'on', variant: 'breathe', activeColor: '#F59E0B' })]
+        }
+      },
+      {
+        tag: 'Rect',
+        uuid: 'color-box',
+        name: '状态灯',
+        position: [160, 80],
+        width: 40,
+        height: 40,
+        style: { fillStyle: '#64748B' },
+        userData: {
+          entityId: 'dev1',
+          bindings: [createBinding('p-col', 'color', { when: 'on', activeColor: '#22C55E', inactiveColor: '#EF4444' })]
+        }
+      },
+      {
+        tag: 'Rect',
+        uuid: 'bar-box',
+        name: '负载条',
+        position: [240, 90],
+        width: 100,
+        height: 16,
+        style: { fillStyle: '#1E293B' },
+        userData: {
+          entityId: 'dev1',
+          widget: 'bar',
+          bindings: [createBinding('p-bar', 'bar', { when: 'always', activeColor: '#38BDF8', inactiveColor: '#0F172A' })]
+        }
+      },
+      {
+        tag: 'Text',
+        uuid: 'far-readout',
+        name: '远处电流读数',
+        position: [760, 520],
+        text: '0.0 A',
+        style: { fillStyle: '#0F172A', fontSize: 16 },
+        userData: {
+          entityId: 'dev1',
+          bindings: [createBinding('p-txt', 'value', { when: 'always', prefix: 'I=' })]
+        }
+      }
+    ]
+  }
+
+  let baseFills = []
+  const origCreateEl = docTarget.createElement
+  docTarget.createElement = tag => {
+    const el = origCreateEl(tag)
+    if (tag === 'canvas') {
+      const ctx = el.getContext('2d')
+      const origFillRect = ctx.fillRect
+      ctx.fillRect = function (x, y, w, h) {
+        baseFills.push({ target: el, fillStyle: this.fillStyle, x, y, w, h })
+        return origFillRect.call(this, x, y, w, h)
+      }
+    }
+    return el
+  }
+
+  const board = new MonitorBoard(container, drawing, noop, noop, noop)
+  try {
+    const baseCacheCanvas = board._overlaySurface.baseCacheCanvas
+
+    // 帧 1：告警闪烁开启（托管至 overlay，底图缓存不应含 #0EA5E9）、状态灯绿 #22C55E、进度条 30%
+    baseFills = []
+    board.update(
+      {
+        samples: {
+          'p-alm': { value: true, quality: 'good', ts: 100 },
+          'p-col': { value: true, quality: 'good', ts: 100 },
+          'p-bar': { value: 30, quality: 'good', ts: 100 },
+          'p-txt': { value: 12.3, quality: 'good', ts: 100 }
+        },
+        history: {},
+        alarms: [],
+        sources: {},
+        overrides: {}
+      },
+      true,
+      1
+    )
+    stepFrame(34)
+    assert.equal(baseFills.some(f => f.target === baseCacheCanvas && f.fillStyle === '#0EA5E9'), false)
+    assert.equal(baseFills.some(f => f.target === baseCacheCanvas && f.fillStyle === '#22C55E'), true)
+
+    // 帧 2：告警由开变关 + 变色框由绿变红 + 进度条 30->85 + 远处文本读数同帧跳动
+    baseFills = []
+    board.update(
+      {
+        samples: {
+          'p-alm': { value: false, quality: 'good', ts: 200 },
+          'p-col': { value: false, quality: 'good', ts: 200 },
+          'p-bar': { value: 85, quality: 'good', ts: 200 },
+          'p-txt': { value: 48.9, quality: 'good', ts: 200 }
+        },
+        history: {},
+        alarms: [],
+        sources: {},
+        overrides: {}
+      },
+      true,
+      1
+    )
+    stepFrame(34)
+    assert.equal(board.lastPassWasPartial, false, '底图失效时严禁被同帧单个文本读数带入局部脏矩形裁切')
+    assert.equal(baseFills.some(f => f.target === baseCacheCanvas && f.fillStyle === '#0EA5E9'), true, '告警停播后设备必须立即重绘回底图缓存，严禁留白洞')
+    assert.equal(baseFills.some(f => f.target === baseCacheCanvas && f.fillStyle === '#EF4444'), true, '变色框必须同步更新为红色')
+    assert.equal(baseFills.some(f => f.target === baseCacheCanvas && f.fillStyle === '#38BDF8' && Math.abs(f.w - 85) < 1e-3), true, '进度条宽度必须同步更新至 85')
+
+    // 帧 3：告警由关再变开 + 同帧文本读数跳动 -> 底图缓存必须整屏清空重绘，不残留旧实心 #0EA5E9
+    baseFills = []
+    board.update(
+      {
+        samples: {
+          'p-alm': { value: true, quality: 'good', ts: 300 },
+          'p-col': { value: false, quality: 'good', ts: 300 },
+          'p-bar': { value: 85, quality: 'good', ts: 300 },
+          'p-txt': { value: 52.1, quality: 'good', ts: 300 }
+        },
+        history: {},
+        alarms: [],
+        sources: {},
+        overrides: {}
+      },
+      true,
+      1
+    )
+    stepFrame(34)
+    assert.equal(board.lastPassWasPartial, false)
+    assert.equal(baseFills.some(f => f.target === baseCacheCanvas && f.fillStyle === '#0EA5E9'), false, '告警重新开启时底图缓存不得残留旧实心设备像素')
+  } finally {
+    docTarget.createElement = origCreateEl
+    board.destroy()
+  }
+
+  // 2. 澄江 110kV 断开进线开关引起拓扑失电 + 同帧电压读数跳动 -> 全部失电导线底图立即整屏重绘
+  const cjContainer = makeMockContainer(1280, 800)
+  const cjDrawing = normalizeDocument(chengjiangStation())
+  const cjBoard = new MonitorBoard(cjContainer, cjDrawing, noop, noop, noop)
+  try {
+    const graph = buildTopologyGraph(cjDrawing.children, cjDrawing.project)
+    const allClosedResult = evaluateEnergization(graph, sw => sw.defaultClosed)
+    const initSamples = {}
+    for (const pt of cjDrawing.project.points) {
+      initSamples[pt.id] = { value: pt.type === 'boolean' ? true : 110.2, quality: 'good', ts: 100 }
+    }
+    cjBoard.setTopologySimulation(graph, allClosedResult)
+    cjBoard.update({ samples: initSamples, history: {}, alarms: [], sources: {}, overrides: {} }, false, 1)
+    stepFrame(34)
+
+    // 找到 1 个原本合闸的进线断路器将其断开，同时修改数值测点触发同帧 Text 读数跳动
+    const targetBreaker = [...graph.switches.values()].find(sw => sw.defaultClosed && sw.switchKind === 'breaker')
+    assert.ok(targetBreaker)
+    const trippedResult = evaluateEnergization(graph, sw => (sw.uuid === targetBreaker.uuid ? false : sw.defaultClosed))
+    assert.ok(trippedResult.energizedCount < allClosedResult.energizedCount)
+
+    const nextSamples = { ...initSamples }
+    for (const pt of cjDrawing.project.points) {
+      if (pt.type === 'number') {
+        nextSamples[pt.id] = { value: 0.0, quality: 'good', ts: 200 }
+        break
+      }
+    }
+    cjBoard.setTopologySimulation(graph, trippedResult)
+    cjBoard.update({ samples: nextSamples, history: {}, alarms: [], sources: {}, overrides: {} }, false, 1)
+    stepFrame(34)
+    assert.equal(cjBoard.lastPassWasPartial, false, '澄江拓扑失电 + 同帧读数跳动必须走整屏底图重绘')
+  } finally {
+    cjBoard.destroy()
     assert.equal(rafQueue.size, 0)
   }
 })

@@ -334,6 +334,32 @@ test('E-W2 AnimationScheduler：单 rAF 同帧合批、返回 false 自动卸载
     reducedMotion = false
     mediaTarget.dispatch('change')
     assert.equal(rafQueue.size, 1)
+
+    // Minor-1：通道在 tick 内以相同 id 注册新通道替换自身并返回 false（或调旧解绑函数）时，严禁误删新通道
+    let replacementTicks = 0
+    const offOriginal = scheduler.addTrack({
+      id: 'self-replace',
+      layer: 'overlay',
+      respectReducedMotion: false,
+      tick: () => {
+        scheduler.addTrack({
+          id: 'self-replace',
+          layer: 'overlay',
+          respectReducedMotion: false,
+          tick: () => {
+            replacementTicks++
+            return false
+          }
+        })
+        return false
+      }
+    })
+    stepRaf(20)
+    offOriginal()
+    assert.equal(scheduler.hasTrack('self-replace'), true, '同 id 自替换的新通道不得被旧通道卸载逻辑误删')
+    stepRaf(20)
+    assert.equal(replacementTicks, 1, '新替换通道应在下一帧正常触发')
+    assert.equal(scheduler.hasTrack('self-replace'), false)
   } finally {
     reducedMotion = false
     docTarget.hidden = false
@@ -410,11 +436,12 @@ test('E-W2 DirtyRectTracker：真实视觉溢出外扩公式、1.25/1.5 小数 D
     Scene,
     Rect,
     Line,
+    computeStyleOverflowPhysicalPx,
     computeStyleOverflowScreenPx,
     snapWorldBoundsToPhysicalRect
   } = dx
 
-  // 1. 验证真实样式外扩公式（严禁固定 2px）
+  // 1. 验证描边/斜接/发光与 CTM 无关 Canvas 2D 物理阴影彻底分离计算
   const padMiterShadow = computeStyleOverflowScreenPx({
     lineWidth: 10,
     lineJoin: 'miter',
@@ -425,8 +452,21 @@ test('E-W2 DirtyRectTracker：真实视觉溢出外扩公式、1.25/1.5 小数 D
     glowPad: 4,
     zoom: 1.25
   })
-  // Math.ceil((10 * 0.5 * 6 + 12 * 2 + 5 + 4) * 1.25) + 2 = Math.ceil(63 * 1.25) + 2 = 79 + 2 = 81
-  assert.equal(padMiterShadow, 81)
+  // Math.ceil((10 * 0.5 * 6 + 4) * 1.25 + (12 * 2 + 5)) + 2 = Math.ceil(42.5 + 29) + 2 = 72 + 2 = 74
+  assert.equal(padMiterShadow, 74)
+
+  // Blocking-2 核心公式：zoom = 0.5 缩小时，无描边大阴影（20*2 + 34 = 74 物理像素）绝不乘 zoom
+  assert.equal(
+    computeStyleOverflowPhysicalPx({
+      lineWidth: 0,
+      shadowBlur: 20,
+      shadowOffsetX: -34,
+      shadowOffsetY: -28,
+      zoom: 0.5,
+      dpr: 1.5
+    }),
+    76
+  )
 
   // 2. 验证 1.25 / 1.5 小数 DPR 严格向外对齐物理像素整数边界（floor / ceil）
   for (const fractionalDpr of [1.25, 1.5]) {
@@ -560,6 +600,150 @@ test('E-W2 DirtyRectTracker：真实视觉溢出外扩公式、1.25/1.5 小数 D
   } finally {
     globalThis.window.devicePixelRatio = prevDpr
     scene.destroy()
+  }
+})
+
+test('E-W2 R1 红队回归：Blocking-2 zoom=0.5 多 DPR 物理阴影零截断 + StandStyle 斜接脏标 + Major-1/2 + Minor-2', () => {
+  const { Scene, Rect, Line } = dx
+  const prevDpr = globalThis.window.devicePixelRatio
+
+  try {
+    // 1. Blocking-2：zoom = 0.5（LOD 0）+ DPR 1.0 / 1.25 / 1.5 下无描边大负偏移阴影移动与隐藏零截断
+    for (const dpr of [1.0, 1.25, 1.5]) {
+      globalThis.window.devicePixelRatio = dpr
+      const host = makeMockContainer(1200, 900)
+      const sc = new Scene({ container: host })
+      try {
+        sc.camera.zoom = 0.5
+        for (let i = 0; i < 26; i++) {
+          sc.add(new Rect({ position: [1600 + (i % 6) * 80, 1200 + Math.floor(i / 6) * 80], width: 20, height: 20, style: { fillStyle: '#94A3B8' } }))
+        }
+        const shadowCard = new Rect({
+          position: [300, 300],
+          width: 80,
+          height: 60,
+          style: {
+            fillStyle: '#0F172A',
+            shadowColor: 'rgba(15, 23, 42, 0.85)',
+            shadowBlur: 20,
+            shadowOffsetX: -34,
+            shadowOffsetY: -28
+          }
+        })
+        sc.add(shadowCard)
+        sc.drawFrame()
+        assert.equal(sc.renderPassState.lod, 0)
+        // Minor-2：非 composite 模式下刚完成绘制后 hasPendingBaseRender 必须为 false
+        assert.equal(sc.hasPendingBaseRender, false, `DPR=${dpr} 非 composite 绘制完成后 hasPendingBaseRender 应为 false`)
+
+        sc.ctx.ops.length = 0
+        shadowCard.position.set(760, 620)
+        assert.equal(sc.hasPendingBaseRender, true, '节点移动后 hasPendingBaseRender 应立即变为 true')
+        sc.drawFrame()
+        assert.equal(sc.lastPassWasPartial, true)
+        const expectedOldMinX = Math.floor(300 * 0.5 * dpr - 76)
+        const expectedOldMinY = Math.floor(300 * 0.5 * dpr - 76)
+        const clearOps = sc.ctx.ops.filter(o => o[0] === 'clearRect')
+        assert.equal(
+          clearOps.some(([, x, y]) => x <= expectedOldMinX && y <= expectedOldMinY),
+          true,
+          `DPR=${dpr} zoom=0.5 旧位置 clearRect 必须完整覆盖 -76 物理像素阴影溢出`
+        )
+
+        sc.ctx.ops.length = 0
+        shadowCard.visible = false
+        sc.drawFrame()
+        const expectedMovedMinX = Math.floor(760 * 0.5 * dpr - 76)
+        const hideClears = sc.ctx.ops.filter(o => o[0] === 'clearRect')
+        assert.equal(
+          hideClears.some(([, x]) => x <= expectedMovedMinX),
+          true,
+          `DPR=${dpr} zoom=0.5 隐藏节点时 clearRect 必须完整覆盖物理阴影区`
+        )
+      } finally {
+        sc.destroy()
+      }
+    }
+
+    // 2. Blocking-2：修改 StandStyle 的 lineJoin / lineCap / miterLimit 触发脏标记
+    globalThis.window.devicePixelRatio = 1
+    const styleHost = makeMockContainer(600, 400)
+    const styleScene = new Scene({ container: styleHost })
+    try {
+      const miterLine = new Line({
+        position: [40, 40],
+        points: [[0, 40], [50, 0], [20, 60]],
+        style: { strokeStyle: '#DC2626', lineWidth: 10, lineJoin: 'round', lineCap: 'butt', miterLimit: 4 }
+      })
+      styleScene.add(miterLine)
+      styleScene.drawFrame()
+      assert.equal(styleScene.hasPendingBaseRender, false)
+      miterLine._style.setOption({ lineJoin: 'miter', miterLimit: 18, lineCap: 'square' })
+      assert.equal(styleScene.dirtyTracker.hasPendingDirty, true, '修改 lineJoin/miterLimit/lineCap 必须标记脏区')
+      assert.equal(styleScene.hasPendingBaseRender, true)
+    } finally {
+      styleScene.destroy()
+    }
+
+    // 3. Major-1：运行时由 overlay: false 切入 'composite' 后仅移动单节点，首帧必须整屏重绘保留静止背景
+    const switchHost = makeMockContainer(800, 600)
+    const switchScene = new Scene({ container: switchHost })
+    try {
+      const staticBg = new Rect({ position: [10, 10], width: 760, height: 560, style: { fillStyle: '#1E293B' } })
+      const smallDot = new Rect({ position: [100, 100], width: 20, height: 20, style: { fillStyle: '#38BDF8' } })
+      switchScene.add(staticBg, smallDot)
+      switchScene.drawFrame()
+
+      switchScene.setOverlayEnabled('composite')
+      smallDot.position.set(160, 140)
+      const cacheCtx = switchScene._overlaySurface.baseCacheCtx
+      cacheCtx.ops.length = 0
+      switchScene.drawFrame()
+      assert.equal(switchScene.lastPassWasPartial, false, '切入 composite 首帧必须强制整屏重绘底图缓存')
+      assert.equal(
+        cacheCtx.ops.some(o => o[0] === 'fillRect' && o[1] === '#1E293B'),
+        true,
+        '切入 composite 首帧必须将静止背景完整绘制进离屏底图缓存'
+      )
+    } finally {
+      switchScene.destroy()
+    }
+
+    // 4. Major-2：composite 模式下平移相机或切换主题后直接调 drawOverlayFrame()，必须自动更新底图
+    const compHost = makeMockContainer(800, 600)
+    const compScene = new Scene({ container: compHost, overlay: 'composite' })
+    try {
+      const card = new Rect({ position: [50, 50], width: 100, height: 80, style: { fillStyle: '#FFFFFF' } })
+      compScene.add(card)
+      compScene.drawFrame()
+      const baseAfterInit = compScene.baseRenderCount
+      assert.equal(compScene.hasPendingBaseRender, false)
+
+      // 平移相机后直接调用 drawOverlayFrame()
+      compScene.camera.position.set(120, 60)
+      assert.equal(compScene.hasPendingBaseRender, true)
+      compScene.drawOverlayFrame()
+      assert.equal(compScene.baseRenderCount, baseAfterInit + 1, '平移相机后调 drawOverlayFrame 必须自动重绘底图')
+      assert.equal(compScene.hasPendingBaseRender, false)
+
+      // 切换主题解析器后直接调用 drawOverlayFrame()
+      compScene.themePalette.setResolver({
+        enabled: true,
+        theme: 'dark',
+        cacheKey: 'dark-r1',
+        mapColor: () => '#182927'
+      })
+      assert.equal(compScene.hasPendingBaseRender, true)
+      const cacheCtx = compScene._overlaySurface.baseCacheCtx
+      cacheCtx.ops.length = 0
+      compScene.drawOverlayFrame()
+      assert.equal(compScene.baseRenderCount, baseAfterInit + 2, '切换主题后调 drawOverlayFrame 必须自动重绘底图')
+      assert.equal(cacheCtx.ops.some(o => o[0] === 'fillRect' && o[1] === '#182927'), true)
+    } finally {
+      compScene.destroy()
+    }
+  } finally {
+    globalThis.window.devicePixelRatio = prevDpr
   }
 })
 

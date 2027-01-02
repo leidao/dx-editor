@@ -26,6 +26,7 @@ export interface StyleOverflowParams {
   maxShadowOffset?: number
   glowPad?: number
   zoom?: number
+  dpr?: number
 }
 
 export function resolveMiterFactor(
@@ -42,11 +43,7 @@ export function resolveMiterFactor(
   return lineCap === 'square' ? Math.SQRT2 : 1
 }
 
-/**
- * 按真实描边斜接、高斯阴影与外发光动态计算屏幕像素视觉溢出外扩量（严禁固定 2px）：
- * Math.ceil((lineWidth * 0.5 * miterFactor + shadowBlur * 2 + maxShadowOffset + glowPad) * zoom) + 2
- */
-export function computeStyleOverflowScreenPx(params: StyleOverflowParams): number {
+function readStyleOverflowSplit(params: StyleOverflowParams) {
   const lw = Math.max(0, Number(params.lineWidth) || 0)
   const mf =
     typeof params.miterFactor === 'number' && Number.isFinite(params.miterFactor)
@@ -65,7 +62,23 @@ export function computeStyleOverflowScreenPx(params: StyleOverflowParams): numbe
     typeof params.zoom === 'number' && Number.isFinite(params.zoom) && Math.abs(params.zoom) > 0
       ? Math.abs(params.zoom)
       : 1
-  return Math.ceil((lw * 0.5 * mf + sb * 2 + maxOffset + glow) * safeZoom) + 2
+  const safeDpr =
+    typeof params.dpr === 'number' && Number.isFinite(params.dpr) && params.dpr > 0
+      ? params.dpr
+      : 1
+  return { strokeGlowWorld: lw * 0.5 * mf + glow, shadowRaw: sb * 2 + maxOffset, safeZoom, safeDpr }
+}
+
+/** 计算物理位图像素外扩量：受 CTM 缩放的描边/发光乘 zoom*dpr，不受 CTM 缩放的 Canvas 2D 阴影独立按物理像素相加 */
+export function computeStyleOverflowPhysicalPx(params: StyleOverflowParams): number {
+  const { strokeGlowWorld, shadowRaw, safeZoom, safeDpr } = readStyleOverflowSplit(params)
+  return Math.ceil(strokeGlowWorld * safeZoom * safeDpr) + Math.ceil(shadowRaw) + 2
+}
+
+/** 计算 CSS 屏幕像素视觉溢出外扩量（阴影绝不乘 zoom，按 shadowRaw / dpr 换算） */
+export function computeStyleOverflowScreenPx(params: StyleOverflowParams): number {
+  const { strokeGlowWorld, shadowRaw, safeZoom, safeDpr } = readStyleOverflowSplit(params)
+  return Math.ceil(strokeGlowWorld * safeZoom + shadowRaw / safeDpr) + 2
 }
 
 function readNodeOverflowComponents(
@@ -136,14 +149,48 @@ export function computeVisualOverflowPad(
   return maxPad
 }
 
-export function computeVisualOverflowScreenPx(
+export function computeVisualOverflowPhysicalPx(
   node: VisualOverflowNode,
   zoom = 1,
+  dpr = 1,
   extraGlowPad = 0
 ): number {
   const safeZoom = Number.isFinite(zoom) && Math.abs(zoom) > 0 ? Math.abs(zoom) : 1
-  const worldPad = computeVisualOverflowPad(node, 1, extraGlowPad)
-  return Math.ceil(worldPad * safeZoom) + 2
+  const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1
+  const { strokeWorld, shadowRaw, glowWorld } = readNodeOverflowComponents(node, extraGlowPad)
+  let maxPhys = Math.ceil((strokeWorld + glowWorld) * safeZoom * safeDpr) + Math.ceil(shadowRaw) + 2
+  const children = node.children
+  if (Array.isArray(children)) {
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]
+      if (!child.visible) continue
+      const childPhys = computeVisualOverflowPhysicalPx(child, safeZoom, safeDpr, extraGlowPad)
+      if (childPhys > maxPhys) maxPhys = childPhys
+    }
+  }
+  return maxPhys
+}
+
+export function computeVisualOverflowScreenPx(
+  node: VisualOverflowNode,
+  zoom = 1,
+  extraGlowPad = 0,
+  dpr = 1
+): number {
+  const safeZoom = Number.isFinite(zoom) && Math.abs(zoom) > 0 ? Math.abs(zoom) : 1
+  const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1
+  const { strokeWorld, shadowRaw, glowWorld } = readNodeOverflowComponents(node, extraGlowPad)
+  let maxCss = Math.ceil((strokeWorld + glowWorld) * safeZoom + shadowRaw / safeDpr) + 2
+  const children = node.children
+  if (Array.isArray(children)) {
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]
+      if (!child.visible) continue
+      const childCss = computeVisualOverflowScreenPx(child, safeZoom, extraGlowPad, safeDpr)
+      if (childCss > maxCss) maxCss = childCss
+    }
+  }
+  return maxCss
 }
 
 /** 根据矩阵绘制路径 */

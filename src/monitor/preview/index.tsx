@@ -372,6 +372,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     board.current?.setLayerVisible('heat-view-25d', next === '25d')
   }, [])
 
+  const { handleDrilldown, handleGridDimensionChange } = nav
   const isLightFramedDarkStage = theme === 'light' && is25DPreview && isDarkMap
   const genericHoverSummary = useMemo(
     () => (gridMap ? undefined : buildGenericHoverSummary(hoverInfo, project, live.samples, pageById)),
@@ -382,8 +383,8 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     const targetPage = pageById.get(selection.pageLink.targetPageId)
     if (!targetPage || targetPage.id === currentPageId) return undefined
     const link = selection.pageLink
-    return { targetPageName: targetPage.name, onEnter: () => nav.handleDrilldown(link) }
-  }, [multiPage, selection.pageLink, pageById, currentPageId, nav])
+    return { targetPageName: targetPage.name, onEnter: () => handleDrilldown(link) }
+  }, [multiPage, selection.pageLink, pageById, currentPageId, handleDrilldown])
 
   const supports25D = study || heatStation || gridMap
   const handleToggle25DView = useCallback(() => {
@@ -394,9 +395,9 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     } else if (heatStation) {
       handleHeatDimensionChange(heatDimension === '25d' ? '2d' : '25d')
     } else if (gridMap) {
-      nav.handleGridDimensionChange(gridDimension === '25d' ? '2d' : '25d')
+      handleGridDimensionChange(gridDimension === '25d' ? '2d' : '25d')
     }
-  }, [study, cjDimension, runtime, heatStation, heatDimension, handleHeatDimensionChange, gridMap, gridDimension, nav])
+  }, [study, cjDimension, runtime, heatStation, heatDimension, handleHeatDimensionChange, gridMap, gridDimension, handleGridDimensionChange])
 
   const handleToggleDrawer = useCallback(() => {
     if (!side) setMobileSheetExpanded(true)

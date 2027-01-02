@@ -13,7 +13,7 @@ import { computeLayerDpr, DEFAULT_MAX_LAYER_PIXELS } from './LayerDpr'
 import { createDefaultRenderPassState, resolveLodLevel, type RenderPassState } from './LodPolicy'
 import { OverlaySurface, type OverlayMode } from './OverlaySurface'
 import { RenderDecoratorPipeline, type SceneRenderDecorator } from './RenderDecorator'
-import { executeSceneBaseAndOverlayPass, executeSceneOverlayPass } from './SceneRenderPass'
+import { executeSceneBaseAndOverlayPass, executeSceneOverlayPass, isSceneBaseClean } from './SceneRenderPass'
 import { SpatialHashGrid } from './SpatialHashGrid'
 import { SvgRasterService } from './SvgRasterService'
 import { ThemePaletteService } from './ThemePaletteService'
@@ -75,7 +75,9 @@ class Scene extends Group {
   get overlayCanvas(): HTMLCanvasElement | null { return this._overlaySurface.canvas }
   get overlayCtx(): CanvasRenderingContext2D | null { return this._overlaySurface.ctx }
   get overlayDpr(): number { return this._overlaySurface.dpr }
-  get hasPendingBaseRender(): boolean { return this.frame !== null || !this._overlaySurface.baseCacheValid }
+  get hasPendingBaseRender(): boolean {
+    return this.frame !== null || this.pendingSize !== undefined || !isSceneBaseClean(this)
+  }
 
   constructor(attr: SceneType) {
     super()
@@ -118,6 +120,7 @@ class Scene extends Group {
     if (overlayMaxDpr !== undefined) this.overlayMaxDpr = overlayMaxDpr
     const { viewportWidth, viewportHeight } = this.viewPort
     this._overlaySurface.configure(mode, this.container, viewportWidth, viewportHeight, this.dpr, this.maxPixels, this.overlayMaxDpr)
+    this.markFullRedraw()
   }
 
   setOverlayRenderer(renderer?: (ctx: CanvasRenderingContext2D, scene: Scene) => void): void {
@@ -141,7 +144,7 @@ class Scene extends Group {
     this.dirtyTracker?.markCrossScreenEffect()
     this._overlaySurface?.invalidateBaseCache()
   }
-  invalidateBaseLayer(): void { this._overlaySurface?.invalidateBaseCache() }
+  invalidateBaseLayer(): void { this.markFullRedraw() }
 
   _notifySpatialNodeDirty(node: unknown): void {
     this._spatialGrid?.markNodeDirty(node as Object2D)

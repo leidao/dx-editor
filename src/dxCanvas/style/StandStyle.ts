@@ -51,7 +51,7 @@ class StandStyle extends BasicStyle {
   }
 
   protected override _geometryKey(): string {
-    return `${super._geometryKey()}\0${this.lineWidth}`
+    return `${super._geometryKey()}\0${this.lineWidth}\0${this.lineJoin}\0${this.lineCap}\0${this.miterLimit}`
   }
 
   override syncFrom(attr: StandStyleType = {}): this {

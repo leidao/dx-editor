@@ -27,6 +27,23 @@ function collectDirtyTopRoots(scene: Scene, worldRects: readonly WorldRect[], ov
   return scene.children.filter(ch => roots.has(ch))
 }
 
+export function isSceneBaseClean(scene: Scene): boolean {
+  if (!scene.dirtyTracker) return false
+  if (scene._overlaySurface?.mode === 'composite' && !scene._overlaySurface.baseCacheValid) {
+    return false
+  }
+  const { width, height } = scene.viewPort
+  return scene.dirtyTracker.isCleanForState({
+    zoom: scene.camera.zoom,
+    cameraX: scene.camera.position.x,
+    cameraY: scene.camera.position.y,
+    bitmapWidth: width,
+    bitmapHeight: height,
+    dpr: scene.dpr,
+    themeVersion: scene.themeVersion
+  })
+}
+
 export function executeSceneOverlayPass(scene: Scene): void {
   const mode = scene._overlaySurface.mode
   if (mode === true) {
@@ -45,7 +62,8 @@ export function executeSceneOverlayPass(scene: Scene): void {
     return
   }
   if (mode === 'composite') {
-    if (!scene._overlaySurface.baseCacheValid) {
+    if (!isSceneBaseClean(scene)) {
+      if (!scene._overlaySurface.baseCacheValid) scene.markFullRedraw()
       scene.drawFrame()
       return
     }
@@ -99,7 +117,9 @@ export function executeSceneBaseAndOverlayPass(
     themeVersion: scene.themeVersion,
     hasFullFrameDecorator: Boolean(scene._decorators?.hasFullFrameHooks)
   }
-  if (typeof baseCtx.clip !== 'function') scene.dirtyTracker.markFullRedraw()
+  if (typeof baseCtx.clip !== 'function' || (composite && !scene._overlaySurface.baseCacheValid)) {
+    scene.dirtyTracker.markFullRedraw()
+  }
   const plan = scene.dirtyTracker.beginFrame(frameCtx)
   scene.lastPassWasPartial = !plan.fullRedraw
   scene.renderPassState.dirtyWorldRects = plan.worldRects
