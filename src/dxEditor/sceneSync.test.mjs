@@ -443,6 +443,89 @@ test('红队 R1 防回归：160 帧长拖拽保留前置历史、文字内联编
     editor.history.undo()
     assert.equal(editor.tree.children.length, 0)
     assert.equal(editor.docStore.canUndo, false)
+
+    // 4. R2 Blocking-1：双页工程下（新建文字在途直接 switchPage + 双击改字在途直接 switchPage）切回后文字/撤销栈/相机缩放/serializeWithActiveSnapshot 全一致
+    editor.importJson({
+      schemaVersion: 2,
+      project: emptyProject('双页在途文字切页回归'),
+      children: [],
+      pages: [
+        { id: 'p-1', name: '一号主画面', children: [] },
+        { id: 'p-2', name: '二号子画面', children: [{ tag: 'Rect', uuid: 'p2-r1', position: [20, 20], width: 50, height: 40 }] }
+      ],
+      activePageId: 'p-1'
+    })
+    editor.fitToWindow = false
+    editor.camera.zoom = 1.75
+    editor.camera.position.set(42, -18)
+
+    // ① 新建文字输入框未关时直接 switchPage 切到已有第 2 页再切回第 1 页
+    editor.tool.setActiveTool('drawText')
+    drawTextTool.onTap(new PointerEvent('tap', { clientX: 220, clientY: 160 }))
+    assert.equal(editor.selector.editing, true)
+    container.childNodes.at(-1).innerText = '新建切页保留字'
+    editor.switchPage('p-2')
+    assert.deepEqual(errors, [])
+    assert.equal(editor.getActivePageId(), 'p-2')
+    assert.equal(
+      editor.serializeWithActiveSnapshot(editor.getActivePageSnapshot()),
+      JSON.stringify(editor.getDocument())
+    )
+
+    editor.switchPage('p-1')
+    assert.equal(editor.tree.children.length, 1)
+    assert.equal(editor.tree.children[0].getText(), '新建切页保留字')
+    assert.equal(editor.docStore.historyDepth, 1)
+    assert.equal(editor.camera.zoom, 1.75)
+    assert.deepEqual([editor.camera.position.x, editor.camera.position.y], [42, -18])
+    assert.equal(
+      editor.serializeWithActiveSnapshot(editor.getActivePageSnapshot()),
+      JSON.stringify(editor.getDocument())
+    )
+
+    // ② 双击修改已有文字输入框未关时调整视角并直接切到第 2 页再切回第 1 页
+    const existingTextNode = editor.tree.children[0]
+    editor.selector.openInnerEditor(existingTextNode)
+    assert.equal(editor.selector.editing, true)
+    container.childNodes.at(-1).innerText = '双击改后保留字'
+    editor.camera.zoom = 2.25
+    editor.camera.position.set(88, 36)
+    editor.switchPage('p-2')
+    assert.deepEqual(errors, [])
+    assert.equal(
+      editor.serializeWithActiveSnapshot(editor.getActivePageSnapshot()),
+      JSON.stringify(editor.getDocument())
+    )
+
+    editor.switchPage('p-1')
+    assert.equal(editor.tree.children[0].getText(), '双击改后保留字')
+    assert.equal(editor.docStore.historyDepth, 2)
+    assert.equal(editor.camera.zoom, 2.25)
+    assert.deepEqual([editor.camera.position.x, editor.camera.position.y], [88, 36])
+    assert.equal(
+      editor.serializeWithActiveSnapshot(editor.getActivePageSnapshot()),
+      JSON.stringify(editor.getDocument())
+    )
+
+    // ③ 连续撤销回空 -> 新建第 2 个文字中途切页 -> 切回再撤销 0 报错
+    editor.history.undo()
+    assert.equal(editor.tree.children[0].getText(), '新建切页保留字')
+    editor.history.undo()
+    assert.equal(editor.tree.children.length, 0)
+    assert.equal(editor.docStore.canUndo, false)
+
+    editor.tool.setActiveTool('drawText')
+    drawTextTool.onTap(new PointerEvent('tap', { clientX: 260, clientY: 200 }))
+    container.childNodes.at(-1).innerText = '二次新建切页字'
+    editor.switchPage('p-2')
+    editor.switchPage('p-1')
+    assert.equal(editor.tree.children.length, 1)
+    assert.equal(editor.tree.children[0].getText(), '二次新建切页字')
+    assert.equal(editor.docStore.historyDepth, 1)
+    editor.history.undo()
+    assert.equal(editor.tree.children.length, 0)
+    assert.equal(editor.docStore.canUndo, false)
+    assert.deepEqual(errors, [])
   } finally {
     editor.destroy()
   }

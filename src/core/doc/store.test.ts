@@ -1,51 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createDocStore } from '#core/doc/store'
+import { makeBaseProject, makeBenchmark2500WithWires, makeFlat2500Doc } from '#core/doc/testFixtures'
 import { wireEndpointSyncHook } from '#core/topology/wireData'
-import type { Drawing, IObject, Project } from '#core/types'
-
-function makeBaseProject(name = '测试工程'): Project {
-  return { name, description: '纯数据 DocStore 单测', background: '#F6F9FD', sources: [], entities: [], points: [] }
-}
-
-function makeFlat2500Doc(): Drawing {
-  const children: IObject[] = Array.from({ length: 2500 }, (_, i) => ({
-    tag: 'Rect', uuid: `rect-${i}`, name: `矩形 ${i}`,
-    position: [(i % 50) * 30, Math.floor(i / 50) * 30], scale: [1, 1], rotate: 0,
-    width: 20, height: 20, style: { fillStyle: '#254F82' }, userData: {}
-  }))
-  return { schemaVersion: 2, project: makeBaseProject(), children }
-}
-
-function makeBenchmark2500WithWires(): Drawing {
-  const svg = 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22/%3E'
-  const ports = [{ x: 20, y: 0 }, { x: 20, y: 40 }]
-  const children: IObject[] = [
-    { tag: 'Img', uuid: 'dev-a', name: '断路器A', position: [100, 120], scale: [1, 1], rotate: 0, offset: [0, 0], size: [40, 40], src: svg, userData: { ellipseData: ports, portSize: [40, 40] } },
-    { tag: 'Img', uuid: 'dev-b', name: '断路器B', position: [100, 240], scale: [1, 1], rotate: 0, offset: [0, 0], size: [40, 40], src: svg, userData: { ellipseData: ports, portSize: [40, 40] } },
-    { tag: 'Line', uuid: 'bus-main', name: 'Ⅰ段母线', position: [0, 60], scale: [1, 1], rotate: 0, points: [[0, 0], [400, 0]], userData: { role: 'busbar' } },
-    {
-      tag: 'Line', uuid: 'wire-bus-a', name: '进线连接', position: [0, 0], scale: [1, 1], rotate: 0, points: [[120, 60], [120, 120]],
-      userData: { role: 'wire', connections: { start: { targetId: 'bus-main', segmentIndex: 0, ratio: 0.3 }, end: { targetId: 'dev-a', portIndex: 0 } } }
-    },
-    {
-      tag: 'Line', uuid: 'wire-a-b', name: '级联导线', position: [0, 0], scale: [1, 1], rotate: 0, points: [[120, 160], [120, 200], [120, 240]],
-      userData: { role: 'wire', connections: { start: { targetId: 'dev-a', portIndex: 1 }, end: { targetId: 'dev-b', portIndex: 0 } } }
-    }
-  ]
-  let remainingLeaves = 2500 - 5 - 25
-  for (let g = 0; g < 25; g++) {
-    const count = g < 24 ? 99 : remainingLeaves
-    remainingLeaves -= count
-    children.push({
-      tag: 'Group', uuid: `bay-${g}`, name: `${g} 号间隔`, position: [0, g * 32], scale: [1, 1], rotate: 0,
-      children: Array.from({ length: count }, (_, j) => ({
-        tag: 'Rect', uuid: `cell-${g}-${j}`, name: `元件 ${j}`, position: [j * 28, 0], width: 20, height: 20
-      }))
-    })
-  }
-  return { schemaVersion: 2, project: makeBaseProject(), children }
-}
 
 test('结构共享：修改 2,500 图元中的 1 个，其余 2,499 个对象引用 === 严格保持不变', () => {
   const store = createDocStore(makeFlat2500Doc())
@@ -284,4 +241,48 @@ test('长拖拽（160 帧 > maxHistory=50）绝不挤占拖拽前历史，且同
   assert.equal(zeroStore.squash(zeroStop, '净零操作'), null)
   assert.equal(zeroStore.historyDepth, 0)
   assert.equal(JSON.stringify(zeroStore.doc), beforeZero)
+})
+
+test('R2 防回归：同深度嵌套 markStop 结算内层不误删外层，且临时组复用旧节点 UUID 时保留旧节点反向还原补丁', () => {
+  // 1) Minor-1：同深度嵌套 markStop()，内层 rollback 与 squash 均不得误删外层停靠点
+  const nestedStore = createDocStore({ schemaVersion: 2, project: makeBaseProject(), children: [{ tag: 'Rect', uuid: 'r-1', position: [0, 0], width: 20, height: 20 }] })
+  const baseSnap = JSON.stringify(nestedStore.doc)
+  nestedStore.transact('前置提交', tx => tx.update('r-1', { position: [10, 0] }))
+  const outerStop = nestedStore.markStop()
+  const innerRollbackStop = nestedStore.markStop()
+  nestedStore.transact('内层回滚修改', tx => tx.update('r-1', { position: [50, 0] }))
+  nestedStore.rollbackToStop(innerRollbackStop)
+  assert.equal(nestedStore.hasStop(innerRollbackStop), false)
+  assert.equal(nestedStore.hasStop(outerStop), true)
+
+  const innerSquashStop = nestedStore.markStop()
+  nestedStore.transact('内层折叠修改1', tx => tx.update('r-1', { position: [80, 0] }))
+  nestedStore.transact('内层折叠修改2', tx => tx.update('r-1', { width: 60 }))
+  assert.ok(nestedStore.squash(innerSquashStop, '内层折叠'))
+  assert.equal(nestedStore.hasStop(innerSquashStop), false)
+  assert.equal(nestedStore.hasStop(outerStop), true)
+
+  nestedStore.transact('外层补充修改', tx => tx.update('r-1', { height: 45 }))
+  assert.ok(nestedStore.squash(outerStop, '外层总结算'))
+  assert.equal(nestedStore.historyDepth, 2)
+  nestedStore.undo()
+  nestedStore.undo()
+  assert.equal(JSON.stringify(nestedStore.doc), baseSnap)
+
+  // 2) Minor-2：同停靠点内先修改并删除已存节点 X，再把同名 UUID 插进临时组 G 修改后删掉 G -> undo 必须完整还原 X 原始属性
+  const reuseStore = createDocStore({ schemaVersion: 2, project: makeBaseProject(), children: [{ tag: 'Rect', uuid: 'reuse-x', position: [12, 18], width: 20, height: 30 }] })
+  const beforeReuseJson = JSON.stringify(reuseStore.doc)
+  const reuseStop = reuseStore.markStop()
+  reuseStore.transact('改旧X', tx => tx.update('reuse-x', { width: 99 }))
+  reuseStore.transact('删旧X', tx => tx.remove('reuse-x'))
+  reuseStore.transact('建临时组G', tx => tx.insert({ tag: 'Group', uuid: 'tmp-g', position: [0, 0], children: [] }))
+  reuseStore.transact('复用UUID插进G', tx => tx.insert({ tag: 'Rect', uuid: 'reuse-x', position: [4, 4], width: 50, height: 30 }, { parentUuid: 'tmp-g' }))
+  reuseStore.transact('改G内X', tx => tx.update('reuse-x', { width: 77 }))
+  reuseStore.transact('删临时组G', tx => tx.remove('tmp-g'))
+  assert.ok(reuseStore.squash(reuseStop, '复用UUID删除'))
+  assert.equal(reuseStore.index.byUuid.has('reuse-x'), false)
+  assert.equal(reuseStore.index.byUuid.has('tmp-g'), false)
+  reuseStore.undo()
+  assert.equal(reuseStore.index.byUuid.get('reuse-x')?.record.width, 20)
+  assert.equal(JSON.stringify(reuseStore.doc), beforeReuseJson)
 })

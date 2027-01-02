@@ -264,3 +264,154 @@ test('DX-V2-W2 R1 防回归：文字内联编辑在途直接点击新建页面�
   await expect(page.locator('.dx-status')).toContainText('0 个图形')
   await expect(undoBtn).toBeDisabled()
 })
+
+test('DX-V2-W2 R2 防回归：双页工程新建与双击改字在途直接切到已有子页再切回，文字/撤销深度/相机缩放/快速序列化全保留', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await blank(page)
+  await load(page, {
+    schemaVersion: 2,
+    project: {
+      name: '双页在途文字切页站',
+      description: '',
+      background: '#FFFFFF',
+      sources: [],
+      entities: [],
+      points: []
+    },
+    children: [],
+    pages: [
+      { id: 'p-main', name: '主画面', children: [] },
+      {
+        id: 'p-sub',
+        name: '子画面二',
+        children: [{ tag: 'Rect', uuid: 'sub-r1', name: '子页色块', position: [80, 80], width: 60, height: 60 }]
+      }
+    ],
+    activePageId: 'p-main'
+  })
+
+  const undoBtn = page.getByRole('button', { name: '撤销', exact: true })
+  const pageNav = page.getByRole('navigation', { name: '工程页面导航' })
+  const inlineInput = page.getByRole('textbox', { name: '编辑图形文字' })
+
+  // 设定主画面自定义相机缩放 1.65，验证切页往返不丢失视角
+  await page.evaluate(() => {
+    const ed = (document.querySelector('#dx_container') as HTMLElement & {
+      __dxEditor?: { fitToWindow: boolean; camera: { zoom: number; position: { set: (x: number, y: number) => void } }; render: () => void }
+    }).__dxEditor!
+    ed.fitToWindow = false
+    ed.camera.zoom = 1.65
+    ed.camera.position.set(35, -20)
+    ed.render()
+  })
+
+  // ① 新建文字输入框未关时直接点击切换到已有「子画面二」再切回「主画面」
+  await page.getByRole('button', { name: '文本', exact: true }).click()
+  const pt1 = await getClientPointForWorld(page, 200, 180)
+  await page.mouse.click(pt1.x, pt1.y)
+  await expect(inlineInput).toBeVisible()
+  await inlineInput.fill('主变一侧标签')
+
+  await pageNav.getByRole('tab', { name: '子画面二' }).click()
+  await expect(page.locator('.ant-message-error')).toHaveCount(0)
+  await expect(inlineInput).toHaveCount(0)
+
+  const subSyncOk1 = await page.evaluate(() => {
+    const ed = (document.querySelector('#dx_container') as HTMLElement & {
+      __dxEditor?: {
+        getActivePageSnapshot: () => { schemaVersion: 2; project: unknown; children: unknown[] }
+        serializeWithActiveSnapshot: (s: unknown) => string
+        getDocument: () => unknown
+      }
+    }).__dxEditor!
+    return ed.serializeWithActiveSnapshot(ed.getActivePageSnapshot()) === JSON.stringify(ed.getDocument())
+  })
+  expect(subSyncOk1).toBe(true)
+
+  await pageNav.getByRole('tab', { name: '主画面' }).click()
+  const stateAfterCreate = await page.evaluate(() => {
+    const ed = (document.querySelector('#dx_container') as HTMLElement & {
+      __dxEditor?: {
+        tree: { children: Array<{ getText?: () => string; position: { x: number; y: number } }> }
+        docStore: { historyDepth: number }
+        camera: { zoom: number; position: { x: number; y: number } }
+        getActivePageSnapshot: () => unknown
+        serializeWithActiveSnapshot: (s: unknown) => string
+        getDocument: () => unknown
+      }
+    }).__dxEditor!
+    return {
+      text: ed.tree.children[0]?.getText?.(),
+      pos: [ed.tree.children[0]?.position.x, ed.tree.children[0]?.position.y],
+      depth: ed.docStore.historyDepth,
+      zoom: ed.camera.zoom,
+      camPos: [ed.camera.position.x, ed.camera.position.y],
+      snapMatch: ed.serializeWithActiveSnapshot(ed.getActivePageSnapshot()) === JSON.stringify(ed.getDocument())
+    }
+  })
+  expect(stateAfterCreate).toMatchObject({
+    text: '主变一侧标签',
+    depth: 1,
+    zoom: 1.65,
+    camPos: [35, -20],
+    snapMatch: true
+  })
+
+  // ② 双击修改已有文字输入框未关时直接切到「子画面二」再切回「主画面」
+  const textPt = await getClientPointForWorld(
+    page,
+    stateAfterCreate.pos[0] + 20,
+    stateAfterCreate.pos[1] + 8
+  )
+  await page.mouse.dblclick(textPt.x, textPt.y)
+  await expect(inlineInput).toBeVisible()
+  await inlineInput.fill('主变改后标签')
+
+  await pageNav.getByRole('tab', { name: '子画面二' }).click()
+  await expect(page.locator('.ant-message-error')).toHaveCount(0)
+  await pageNav.getByRole('tab', { name: '主画面' }).click()
+
+  const stateAfterEdit = await page.evaluate(() => {
+    const ed = (document.querySelector('#dx_container') as HTMLElement & {
+      __dxEditor?: {
+        tree: { children: Array<{ getText?: () => string }> }
+        docStore: { historyDepth: number }
+        camera: { zoom: number }
+        getActivePageSnapshot: () => unknown
+        serializeWithActiveSnapshot: (s: unknown) => string
+        getDocument: () => unknown
+      }
+    }).__dxEditor!
+    return {
+      text: ed.tree.children[0]?.getText?.(),
+      depth: ed.docStore.historyDepth,
+      zoom: ed.camera.zoom,
+      snapMatch: ed.serializeWithActiveSnapshot(ed.getActivePageSnapshot()) === JSON.stringify(ed.getDocument())
+    }
+  })
+  expect(stateAfterEdit).toEqual({
+    text: '主变改后标签',
+    depth: 2,
+    zoom: 1.65,
+    snapMatch: true
+  })
+
+  // ③ 连续 2 次撤销退回空页 -> 新建第 2 个文字中途切页 -> 切回撤销 0 报错
+  await undoBtn.click()
+  await undoBtn.click()
+  await expect(undoBtn).toBeDisabled()
+
+  await page.getByRole('button', { name: '文本', exact: true }).click()
+  const pt2 = await getClientPointForWorld(page, 240, 210)
+  await page.mouse.click(pt2.x, pt2.y)
+  await expect(inlineInput).toBeVisible()
+  await inlineInput.fill('二次新建标签')
+  await pageNav.getByRole('tab', { name: '子画面二' }).click()
+  await expect(page.locator('.ant-message-error')).toHaveCount(0)
+  await pageNav.getByRole('tab', { name: '主画面' }).click()
+  await expect(undoBtn).toBeEnabled()
+  await undoBtn.click()
+  await expect(undoBtn).toBeDisabled()
+})

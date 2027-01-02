@@ -103,6 +103,18 @@ export function createDocStore(initialDoc: Drawing, options: DocStoreOptions = {
     }
   }
 
+  /** 结算指定停靠点时仅清理更深层或同深度但晚于当前序号的内层停靠点，绝不误删外层同深度停靠点 */
+  const settleStopEntry = (stop: StopId, targetDepth: number, keepCurrent: boolean): void => {
+    const stopNum = stop as number
+    for (const [sid, sidInfo] of activeStops.entries()) {
+      if (sid === stop) {
+        if (!keepCurrent) activeStops.delete(sid)
+      } else if (sidInfo.depth > targetDepth || (sidInfo.depth === targetDepth && (sid as number) > stopNum)) {
+        activeStops.delete(sid)
+      }
+    }
+  }
+
   const applyPatchSequence = (patches: readonly Patch[]): void => {
     for (let i = 0; i < patches.length; i++) {
       const p = patches[i]
@@ -172,11 +184,7 @@ export function createDocStore(initialDoc: Drawing, options: DocStoreOptions = {
       if (inTransaction) throw new Error('禁止在事务回调内调用 squash')
       const info = activeStops.get(stop)
       if (info === undefined) throw new Error('无效或已失效的历史停靠点')
-      if (squashOpts?.keepStop) {
-        invalidateStopsAbove(info.depth)
-      } else {
-        invalidateStopsAbove(info.depth - 1)
-      }
+      settleStopEntry(stop, info.depth, Boolean(squashOpts?.keepStop))
       if (undoStack.length <= info.depth) {
         compactOrTrimHistory()
         return null
@@ -193,7 +201,7 @@ export function createDocStore(initialDoc: Drawing, options: DocStoreOptions = {
       if (inTransaction) throw new Error('禁止在事务回调内调用 rollbackToStop')
       const info = activeStops.get(stop)
       if (info === undefined) throw new Error('无效或已失效的历史停靠点')
-      invalidateStopsAbove(info.depth - 1)
+      settleStopEntry(stop, info.depth, false)
       if (undoStack.length <= info.depth) {
         redoStack = [...info.savedRedo]
         compactOrTrimHistory()

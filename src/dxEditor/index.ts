@@ -1499,9 +1499,8 @@ export class EditorView extends EventDispatcher {
   switchPage(nextPageId: string): boolean {
     this.ensureDocRuntime()
     this.adoptInitialUntrackedFixturesIfClean()
-    const slots = this.ensurePageSlots()
-    const targetSlot = slots.find(slot => slot.id === nextPageId)
-    if (!targetSlot) {
+    const initialSlots = this.ensurePageSlots()
+    if (!initialSlots.some(slot => slot.id === nextPageId)) {
       const message = `页面「${nextPageId}」不存在`
       throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'activePageId', message }], 'schema')
     }
@@ -1512,8 +1511,16 @@ export class EditorView extends EventDispatcher {
     this.locateHighlight?.clear()
     this.generation = (this.generation ?? 0) + 1
 
+    // 结算事务可能通过 syncPageSlotsFromStore 替换了 this.pages，必须重新读取最新页槽引用
+    const freshSlots = this.ensurePageSlots()
+    const targetSlot = freshSlots.find(slot => slot.id === nextPageId)
+    if (!targetSlot) {
+      const message = `页面「${nextPageId}」不存在`
+      throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'activePageId', message }], 'schema')
+    }
+
     // 2) 采集当前页 A 相机与历史槽（在步骤 3 成功前暂不落盘，确保失败时页 A 0 损）
-    const currentSlot = slots.find(slot => slot.id === this.activePageId) ?? slots[0]
+    const currentSlot = freshSlots.find(slot => slot.id === this.activePageId) ?? freshSlots[0]
     const pageAChildren = this._docStore!.doc.children
     const pageACamera: PageCameraState | undefined = this.camera
       ? {
@@ -1583,23 +1590,22 @@ export class EditorView extends EventDispatcher {
   addPage(name?: string): DrawingPage {
     this.ensureDocRuntime()
     this.adoptInitialUntrackedFixturesIfClean()
-    const slots = this.ensurePageSlots()
-    if (slots.length >= MAX_PAGES) {
+    if (this.ensurePageSlots().length >= MAX_PAGES) {
       const message = `工程页面数量不能超过 ${MAX_PAGES} 页`
       throw new ImportDiagnosticError(message, [{ code: 'TOO_MANY_PAGES', path: 'pages', message }], 'schema')
     }
-    let pageName: string
-    if (name === undefined) {
-      pageName = this.makeDefaultPageName()
-    } else {
+    let normalizedExplicit: string | undefined
+    if (name !== undefined) {
       const normalized = normalizePageName(name)
       if (!normalized) {
         const message = `页面名称必填，最长 ${MAX_PAGE_NAME_LENGTH} 字且不能包含控制字符`
         throw new ImportDiagnosticError(message, [{ code: 'INVALID_PAGE_NAME', path: 'pages.name', message }], 'schema')
       }
-      pageName = normalized
+      normalizedExplicit = normalized
     }
     this.settlePendingInteraction(false)
+    this.ensurePageSlots()
+    const pageName = normalizedExplicit ?? this.makeDefaultPageName()
     const newPageId = this.allocatePageId()
     const savedHistory = this._docStore!.exportHistory()
     this.transact(
@@ -1616,9 +1622,7 @@ export class EditorView extends EventDispatcher {
   renamePage(pageId: string, name: string): DrawingPage {
     this.ensureDocRuntime()
     this.adoptInitialUntrackedFixturesIfClean()
-    const slots = this.ensurePageSlots()
-    const slot = slots.find(item => item.id === pageId)
-    if (!slot) {
+    if (!this.ensurePageSlots().some(item => item.id === pageId)) {
       const message = `页面「${pageId}」不存在`
       throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'pages', message }], 'schema')
     }
@@ -1627,17 +1631,18 @@ export class EditorView extends EventDispatcher {
       const message = `页面名称必填，最长 ${MAX_PAGE_NAME_LENGTH} 字且不能包含控制字符`
       throw new ImportDiagnosticError(message, [{ code: 'INVALID_PAGE_NAME', path: 'pages.name', message }], 'schema')
     }
-    if (slot.name === validName) {
-      return { id: slot.id, name: slot.name, children: cloneDeep(slot.children) }
-    }
     this.settlePendingInteraction(false)
+    const freshSlot = this.ensurePageSlots().find(item => item.id === pageId)!
+    if (freshSlot.name === validName) {
+      return { id: freshSlot.id, name: freshSlot.name, children: cloneDeep(freshSlot.children) }
+    }
     const savedHistory = this._docStore!.exportHistory()
     this.transact('重命名页面', tx => tx.updatePage(pageId, { name: validName }), {
       rethrow: true,
       suppressUiEvents: true
     })
     this._docStore!.restoreHistory(savedHistory)
-    const updated = this.pages.find(item => item.id === pageId)!
+    const updated = this.ensurePageSlots().find(item => item.id === pageId)!
     this.dispatchPageMutationEvents()
     return { id: updated.id, name: updated.name, children: cloneDeep(updated.children) }
   }
@@ -1645,18 +1650,19 @@ export class EditorView extends EventDispatcher {
   duplicatePage(pageId: string): DrawingPage {
     this.ensureDocRuntime()
     this.adoptInitialUntrackedFixturesIfClean()
-    const slots = this.ensurePageSlots()
-    if (slots.length >= MAX_PAGES) {
+    const initialSlots = this.ensurePageSlots()
+    if (initialSlots.length >= MAX_PAGES) {
       const message = `工程页面数量不能超过 ${MAX_PAGES} 页`
       throw new ImportDiagnosticError(message, [{ code: 'TOO_MANY_PAGES', path: 'pages', message }], 'schema')
     }
-    const sourceIdx = slots.findIndex(slot => slot.id === pageId)
-    if (sourceIdx < 0) {
+    if (!initialSlots.some(slot => slot.id === pageId)) {
       const message = `页面「${pageId}」不存在`
       throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'pages', message }], 'schema')
     }
     this.settlePendingInteraction(false)
-    const sourceSlot = this.pages[sourceIdx]
+    const freshSlots = this.ensurePageSlots()
+    const sourceIdx = freshSlots.findIndex(slot => slot.id === pageId)
+    const sourceSlot = freshSlots[sourceIdx]
     const sourceChildren = sourceSlot.children
     assertObjectCount(sourceChildren, this._docStore!.index.byUuid.size)
 
@@ -1688,7 +1694,7 @@ export class EditorView extends EventDispatcher {
       { rethrow: true, suppressUiEvents: true }
     )
     this._docStore!.restoreHistory(savedHistory)
-    const insertedSlot = this.pages.find(s => s.id === cloned.id)
+    const insertedSlot = this.ensurePageSlots().find(s => s.id === cloned.id)
     if (insertedSlot) insertedSlot.camera = sourceCamera
     this.switchPage(cloned.id)
     this.dispatchEvent(EditorEvent.HISTORY_CHANGE, new EditorEvent('page'))
@@ -1698,14 +1704,14 @@ export class EditorView extends EventDispatcher {
   setHomePage(pageId: string): void {
     this.ensureDocRuntime()
     this.adoptInitialUntrackedFixturesIfClean()
-    const slots = this.ensurePageSlots()
-    const idx = slots.findIndex(slot => slot.id === pageId)
-    if (idx < 0) {
+    const initialIdx = this.ensurePageSlots().findIndex(slot => slot.id === pageId)
+    if (initialIdx < 0) {
       const message = `页面「${pageId}」不存在`
       throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'pages', message }], 'schema')
     }
-    if (idx === 0) return
     this.settlePendingInteraction(false)
+    const freshIdx = this.ensurePageSlots().findIndex(slot => slot.id === pageId)
+    if (freshIdx <= 0) return
     const savedHistory = this._docStore!.exportHistory()
     this.transact('设为主页', tx => tx.reorderPage(pageId, 0), {
       rethrow: true,
@@ -1718,19 +1724,20 @@ export class EditorView extends EventDispatcher {
   deletePage(pageId: string): void {
     this.ensureDocRuntime()
     this.adoptInitialUntrackedFixturesIfClean()
-    const slots = this.ensurePageSlots()
-    if (slots.length <= 1) {
+    const initialSlots = this.ensurePageSlots()
+    if (initialSlots.length <= 1) {
       const message = '工程至少需要保留 1 个页面，无法删除最后一页'
       throw new ImportDiagnosticError(message, [{ code: 'LAST_PAGE_PROTECTED', path: 'pages', message }], 'schema')
     }
-    const idx = slots.findIndex(slot => slot.id === pageId)
-    if (idx < 0) {
+    if (!initialSlots.some(slot => slot.id === pageId)) {
       const message = `页面「${pageId}」不存在`
       throw new ImportDiagnosticError(message, [{ code: 'PAGE_NOT_FOUND', path: 'pages', message }], 'schema')
     }
     this.settlePendingInteraction(false)
+    const freshSlots = this.ensurePageSlots()
+    const freshIdx = freshSlots.findIndex(slot => slot.id === pageId)
     if (pageId === this.activePageId) {
-      const fallback = slots[idx > 0 ? idx - 1 : 1]
+      const fallback = freshSlots[freshIdx > 0 ? freshIdx - 1 : 1]
       this.switchPage(fallback.id)
     }
 
@@ -1752,7 +1759,7 @@ export class EditorView extends EventDispatcher {
       },
       { rethrow: true, suppressUiEvents: true }
     )
-    for (const slot of this.pages) {
+    for (const slot of this.ensurePageSlots()) {
       if (strippedPages.has(slot.id)) slot.historySlot = undefined
     }
     if (strippedPages.has(this.activePageId)) {

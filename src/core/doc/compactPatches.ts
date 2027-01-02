@@ -13,9 +13,40 @@ export function collectSubtreeUuids(node: IObject, out: Set<string>): void {
   }
 }
 
+function subtreeIntersects(node: IObject, ids: ReadonlySet<string>): boolean {
+  if (typeof node.uuid === 'string' && ids.has(node.uuid)) return true
+  if (Array.isArray(node.children)) {
+    for (let i = 0; i < node.children.length; i++) {
+      if (subtreeIntersects(node.children[i], ids)) return true
+    }
+  }
+  return false
+}
+
+function patchTouchesUuidSet(patch: Patch, ids: ReadonlySet<string>): boolean {
+  switch (patch.op) {
+    case 'update':
+      return ids.has(patch.uuid)
+    case 'reorder':
+      return (
+        ids.has(patch.uuid) ||
+        (patch.fromParentUuid !== null && ids.has(patch.fromParentUuid)) ||
+        (patch.toParentUuid !== null && ids.has(patch.toParentUuid))
+      )
+    case 'insert':
+    case 'remove':
+      return (patch.parentUuid !== null && ids.has(patch.parentUuid)) || subtreeIntersects(patch.node, ids)
+    case 'insertPage':
+    case 'removePage':
+      return patch.page.children.some(child => subtreeIntersects(child, ids))
+    default:
+      return false
+  }
+}
+
 /**
- * 若同一折叠窗口内某临时节点先 insert、随后仅经历属性更新或同父兄弟增删、最终又被 remove，
- * 则将该临时节点的整条生命周期抵消消除，并修正其后同父兄弟补丁的下标偏移。
+ * 若同一折叠窗口内某真正新建的临时节点先 insert、随后仅经历属性更新或同父兄弟增删、最终又被 remove，
+ * 且其子树内全部 UUID 在窗口内从未与外部已存节点发生复用，则将该临时节点整条生命周期抵消消除。
  */
 function tryCancelInsertedNodeOnRemove(out: Patch[], removePatch: ObjectRemovePatch): boolean {
   const targetUuid = removePatch.node.uuid
@@ -24,10 +55,7 @@ function tryCancelInsertedNodeOnRemove(out: Patch[], removePatch: ObjectRemovePa
   let insSlot = -1
   for (let k = out.length - 1; k >= 0; k--) {
     const item = out[k]
-    if (
-      (item.op === 'insertPage' || item.op === 'removePage') &&
-      item.page.id === removePatch.pageId
-    ) {
+    if ((item.op === 'insertPage' || item.op === 'removePage') && item.page.id === removePatch.pageId) {
       return false
     }
     if (item.op === 'remove' && item.pageId === removePatch.pageId && item.node.uuid === targetUuid) {
@@ -43,9 +71,12 @@ function tryCancelInsertedNodeOnRemove(out: Patch[], removePatch: ObjectRemovePa
   const ins = out[insSlot]
   if (ins.op !== 'insert') return false
 
-  const transientIds = new Set<string>()
-  collectSubtreeUuids(ins.node, transientIds)
-  collectSubtreeUuids(removePatch.node, transientIds)
+  // 仅从 insSlot 处实际插入的节点初始化存活临时集合；后续内部插入再逐步登记，外部同名 UUID 复用立即放弃消除
+  const liveTransientIds = new Set<string>()
+  collectSubtreeUuids(ins.node, liveTransientIds)
+  const everTransientIds = new Set<string>(liveTransientIds)
+  const remSubtreeIds = new Set<string>()
+  collectSubtreeUuids(removePatch.node, remSubtreeIds)
 
   const currParent = ins.parentUuid
   let currIndex = ins.index
@@ -56,42 +87,66 @@ function tryCancelInsertedNodeOnRemove(out: Patch[], removePatch: ObjectRemovePa
     const item = out[k]
     if (item.op === 'insertPage' || item.op === 'removePage') {
       if (item.page.id === removePatch.pageId) return false
+      if (patchTouchesUuidSet(item, everTransientIds) || patchTouchesUuidSet(item, remSubtreeIds)) return false
       continue
     }
-    if (item.op === 'reorder' && item.pageId === removePatch.pageId) {
+    if (item.op === 'reorder') {
       if (
-        transientIds.has(item.uuid) ||
-        item.fromParentUuid === currParent ||
-        item.toParentUuid === currParent ||
-        (item.fromParentUuid !== null && transientIds.has(item.fromParentUuid)) ||
-        (item.toParentUuid !== null && transientIds.has(item.toParentUuid))
+        patchTouchesUuidSet(item, everTransientIds) ||
+        patchTouchesUuidSet(item, remSubtreeIds) ||
+        (item.pageId === removePatch.pageId &&
+          (item.fromParentUuid === currParent || item.toParentUuid === currParent))
       ) {
         return false
       }
       continue
     }
-    if (item.op === 'update' && item.pageId === removePatch.pageId) {
-      if (transientIds.has(item.uuid)) dropIndices.add(k)
+    if (item.op === 'update') {
+      if (item.pageId === removePatch.pageId && liveTransientIds.has(item.uuid)) {
+        dropIndices.add(k)
+      } else if (everTransientIds.has(item.uuid) || remSubtreeIds.has(item.uuid)) {
+        return false
+      }
       continue
     }
-    if (item.op === 'insert' && item.pageId === removePatch.pageId) {
-      if (item.parentUuid !== null && transientIds.has(item.parentUuid)) {
-        collectSubtreeUuids(item.node, transientIds)
+    if (item.op === 'insert') {
+      const subIds = new Set<string>()
+      collectSubtreeUuids(item.node, subIds)
+      if (item.pageId === removePatch.pageId && item.parentUuid !== null && liveTransientIds.has(item.parentUuid)) {
+        for (const id of subIds) {
+          if (everTransientIds.has(id)) return false
+        }
+        for (const id of subIds) {
+          liveTransientIds.add(id)
+          everTransientIds.add(id)
+        }
         dropIndices.add(k)
         continue
       }
-      if (item.parentUuid === currParent) {
+      for (const id of subIds) {
+        if (everTransientIds.has(id) || remSubtreeIds.has(id)) return false
+      }
+      if (item.pageId === removePatch.pageId && item.parentUuid === currParent) {
         if (item.index <= currIndex) currIndex++
         else adjusted.set(k, { ...item, index: item.index - 1 })
       }
       continue
     }
-    if (item.op === 'remove' && item.pageId === removePatch.pageId) {
-      if (item.parentUuid !== null && transientIds.has(item.parentUuid)) {
+    if (item.op === 'remove') {
+      const subIds = new Set<string>()
+      collectSubtreeUuids(item.node, subIds)
+      if (item.pageId === removePatch.pageId && item.parentUuid !== null && liveTransientIds.has(item.parentUuid)) {
+        for (const id of subIds) {
+          if (!liveTransientIds.has(id)) return false
+        }
+        for (const id of subIds) liveTransientIds.delete(id)
         dropIndices.add(k)
         continue
       }
-      if (item.parentUuid === currParent) {
+      for (const id of subIds) {
+        if (everTransientIds.has(id) || remSubtreeIds.has(id)) return false
+      }
+      if (item.pageId === removePatch.pageId && item.parentUuid === currParent) {
         if (item.index < currIndex) currIndex--
         else if (item.index > currIndex) adjusted.set(k, { ...item, index: item.index - 1 })
         else return false
@@ -99,8 +154,13 @@ function tryCancelInsertedNodeOnRemove(out: Patch[], removePatch: ObjectRemovePa
     }
   }
 
-  if (currParent !== removePatch.parentUuid || currIndex !== removePatch.index) {
-    return false
+  if (currParent !== removePatch.parentUuid || currIndex !== removePatch.index) return false
+  if (liveTransientIds.size !== remSubtreeIds.size) return false
+  for (const id of remSubtreeIds) {
+    if (!liveTransientIds.has(id)) return false
+  }
+  for (let k = 0; k < insSlot; k++) {
+    if (patchTouchesUuidSet(out[k], everTransientIds)) return false
   }
 
   const nextOut: Patch[] = []
@@ -113,7 +173,7 @@ function tryCancelInsertedNodeOnRemove(out: Patch[], removePatch: ObjectRemovePa
   return true
 }
 
-/** 合并同窗口内可交换的连续属性补丁，并消除同窗口内先插后删的临时节点补丁 */
+/** 合并同窗口内可交换的连续属性补丁，并安全消除无外部 UUID 复用的先插后删临时节点补丁 */
 export function compactPatchStream(stream: readonly Patch[]): Patch[] {
   const out: Patch[] = []
   const activeSlotByKey = new Map<string, number>()
