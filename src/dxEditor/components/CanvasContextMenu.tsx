@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AppstoreAddOutlined, GroupOutlined, UngroupOutlined } from '@ant-design/icons'
+import { AppstoreAddOutlined, DisconnectOutlined, GroupOutlined, UngroupOutlined } from '@ant-design/icons'
+import { getLabelAnchor, withLabelAnchor } from '#core/doc/anchor'
 import type { EditorView } from '@/dxEditor'
 import { inspectSelectionForSymbol } from '@/dxEditor/customSymbol/selectionInspect'
 import { EditorEvent, PointerEvent as MyPointerEvent } from '@/dxEditor/event'
@@ -80,6 +81,8 @@ export default function CanvasContextMenu({ editor }: { editor?: EditorView }) {
 
   const selected = editor.selector.list
   const hasSelection = selected.length > 0
+  const anchoredTargets = selected.filter(node => Boolean(getLabelAnchor(node)))
+  const canDetachAnchor = anchoredTargets.length > 0
   const canBakeSymbol = hasSelection && inspectSelectionForSymbol(selected).ok
   const canGroup = editor.selector.multiple
   const canUngroup = Boolean(editor.selector.single && editor.selector.element.tag === 'Group')
@@ -168,6 +171,36 @@ export default function CanvasContextMenu({ editor }: { editor?: EditorView }) {
               <UngroupOutlined className="dx-ctx-icon" />
               <span>取消组合</span>
               <kbd aria-hidden="true">{hint('取消组合')}</kbd>
+            </button>
+          )}
+          {canDetachAnchor && (
+            <button
+              type="button"
+              role="menuitem"
+              className="dx-ctx-item"
+              aria-label="拆分为独立文字"
+              data-testid="ctx-detach-anchor"
+              onClick={() =>
+                runAndClose(() => {
+                  const ids = anchoredTargets.map(n => n.uuid)
+                  editor.transact(
+                    '拆分为独立文字',
+                    tx => {
+                      for (const id of ids) {
+                        const rec = tx.get(id)
+                        if (rec && getLabelAnchor(rec)) {
+                          tx.update(id, { userData: withLabelAnchor(rec.userData, null) })
+                        }
+                      }
+                    },
+                    { focusUuids: ids }
+                  )
+                  editor.render()
+                })
+              }
+            >
+              <DisconnectOutlined className="dx-ctx-icon" />
+              <span>拆分为独立文字</span>
             </button>
           )}
           <div className="dx-ctx-sep" role="separator" />

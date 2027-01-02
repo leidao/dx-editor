@@ -16,6 +16,7 @@ import LineSetting from './line'
 import TextSetting from './text'
 import CircuitSetting from './circuit'
 import GeometrySetting from './geometry'
+import AnchorPositionSection from './AnchorPositionSection'
 import Connections from './Connections'
 import NumberInput from './components/numberInput'
 import { sharedValue } from './sharedValue'
@@ -145,6 +146,7 @@ function Appearance({ editor, selected, revision }: { editor: ProjectSettingsPro
       </div>}
     </section>
     {selected.length === 1 && <Connections key={selected[0].uuid} editor={editor} item={selected[0]} revision={revision} />}
+    {selected.length === 1 && <AnchorPositionSection editor={editor} item={selected[0]} />}
     {properties()}
   </div>
 }

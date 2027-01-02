@@ -5,6 +5,7 @@
  * @LastEditors: ldx
  * @LastEditTime: 2024-11-05 17:30:52
  */
+import { getLabelAnchor } from '#core/doc/anchor'
 import { applyPose } from '../transform'
 import { transformedPose, worldPose, type Pose } from '../affine'
 import { applyPosesCommand, removeNodesCommand, translateNodesInTx } from '../commands/editorCommands'
@@ -15,7 +16,7 @@ import { Bounds, Group, type Object2D } from '@/dxCanvas'
 import { EditorView } from "@/dxEditor";
 import { EditorEvent } from "../event";
 import { collectVisibleBoundsNodes, getEditingTextUuid, isVisibleInTree, visibleBounds } from '../visibility';
-import { remapWireConnections } from '../wireConnections';
+import { remapCopiedLabelAnchors, remapWireConnections } from '../wireConnections';
 
 export default class Hotkeys {
   constructor(public editor: EditorView) { }
@@ -66,10 +67,43 @@ export default class Hotkeys {
     const graph = designChildren(this.editor)
     this.editor.selector.select(...graph)
   }
-  /** 复制 */
+  /** 复制（复制宿主设备时自动连带其同页未锁定的附属标签并重映射 anchor.id） */
   copy = () => {
-    const list = this.selectedRoots()
-    if (!list.length) return false
+    const rawList = this.selectedRoots()
+    if (!rawList.length) return false
+    const selectedSet = new Set<Object2D>(rawList)
+    const list = [...rawList]
+    const editingUuid = getEditingTextUuid(this.editor)
+    const store = this.editor.getDocStoreIfInitialized?.()
+    for (const item of rawList) {
+      const linkedLabelIds = store?.index.labelsByHost.get(item.uuid)
+      if (linkedLabelIds && linkedLabelIds.size > 0) {
+        for (const lblId of linkedLabelIds) {
+          const liveLbl = this.editor.tree?.getObjectById?.(lblId)
+          if (
+            liveLbl &&
+            !selectedSet.has(liveLbl) &&
+            !liveLbl.locked &&
+            isVisibleInTree(liveLbl, this.editor.tree, editingUuid)
+          ) {
+            selectedSet.add(liveLbl)
+            list.push(liveLbl)
+          }
+        }
+      } else if (Array.isArray(this.editor.tree?.children)) {
+        for (const sib of this.editor.tree.children) {
+          if (
+            !selectedSet.has(sib) &&
+            !sib.locked &&
+            getLabelAnchor(sib)?.id === item.uuid &&
+            isVisibleInTree(sib, this.editor.tree, editingUuid)
+          ) {
+            selectedSet.add(sib)
+            list.push(sib)
+          }
+        }
+      }
+    }
     const copies: Object2D[] = []
     try {
       if (!list.some(item => Number.isFinite(item.bounds.x) && Number.isFinite(item.bounds.y))) {
@@ -85,6 +119,7 @@ export default class Hotkeys {
         copies.push(copy)
       }
       remapWireConnections(list, copies)
+      remapCopiedLabelAnchors(list, copies)
       assertEditGeometry(snapshotChildren(copies))
     } catch (error) {
       this.editor.reportError('未更改剪贴板。' + (error as Error).message)

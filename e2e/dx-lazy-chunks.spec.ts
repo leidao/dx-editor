@@ -54,7 +54,7 @@ test('DX-20261231-SLIM: React.lazy 异步分包全链路首次点击加载正常
   const initialScripts = [...loadedScriptUrls]
   const deferredPatterns = [
     /SymbolMakerModal/,
-    /DslGeneratorModal/,
+    /AiAssistantDrawer/,
     /CheckDialog/,
     /TagSearchDialog/,
     /ShortcutsModal/,
@@ -154,11 +154,15 @@ test('DX-20261231-SLIM: React.lazy 异步分包全链路首次点击加载正常
   await makerModal.getByRole('button', { name: '放弃修改' }).click()
   await expect(makerModal).toBeHidden()
 
-  // 5. 打开「文本 DSL 快速出图」（<DslGeneratorModal>）并确认预览生成
-  await fileMenu(page, '从文本 DSL 生成')
-  const dslModal = page.locator('.dx-dsl-modal')
+  // 5. 打开统一「智能出图」抽屉并切到「文本代码」分页（<AiAssistantDrawer>）确认实时预览生成
+  await fileMenu(page, '智能出图')
+  const smartDrawer = page.getByTestId('ai-assistant-drawer')
+  await expect(smartDrawer).toBeVisible()
+  expect(loadedScriptUrls.some(url => /AiAssistantDrawer/.test(url))).toBe(true)
+
+  await smartDrawer.getByTestId('smart-tab-dsl').click()
+  const dslModal = smartDrawer.getByTestId('dsl-generator-modal')
   await expect(dslModal).toBeVisible()
-  expect(loadedScriptUrls.some(url => /DslGeneratorModal/.test(url))).toBe(true)
 
   const dslSvg = dslModal.getByTestId('dsl-live-preview-svg')
   await expect(dslSvg).toBeVisible()
@@ -172,8 +176,8 @@ test('DX-20261231-SLIM: React.lazy 异步分包全链路首次点击加载正常
   await expect
     .poll(() => dslSvg.locator('line, rect, image, text, path, circle').count())
     .toBeGreaterThan(5)
-  await dslModal.locator('.ant-modal-close').click()
-  await expect(dslModal).toBeHidden()
+  await smartDrawer.getByTestId('ai-drawer-close-btn').click()
+  await expect(smartDrawer).toBeHidden()
 
   // 6. 点击顶栏「预检」打开 <CheckDialog> 与 工程菜单「快捷键设置」打开 <ShortcutsModal>
   await page.getByRole('button', { name: '工程预检', exact: true }).click()

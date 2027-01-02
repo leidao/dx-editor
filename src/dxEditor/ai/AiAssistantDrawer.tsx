@@ -8,11 +8,13 @@ import {
 import {
   CheckCircleOutlined,
   CloseOutlined,
+  CodeOutlined,
   CopyOutlined,
   EditOutlined,
   ExclamationCircleOutlined,
   LoadingOutlined,
   PlusOutlined,
+  RollbackOutlined,
   SendOutlined,
   SettingOutlined,
   StopOutlined
@@ -35,16 +37,17 @@ import {
   upsertCustomSymbol,
   type SymbolConflictStrategy
 } from '@/dxEditor/customSymbol/store'
-import { DslLiveSvgPreview } from '@/dxEditor/dsl/DslGeneratorModal'
+import {
+  compileDslToDrawing,
+  serializeDrawingToDsl
+} from '@/dxEditor/dsl'
 import {
   collectMergedCustomSymbols,
   commitCompiledDrawingToEditor,
   type DslTargetMode
 } from '@/dxEditor/dsl/commitDrawing'
-import {
-  compileDslToDrawing,
-  serializeDrawingToDsl
-} from '@/dxEditor/dsl'
+import { DslLiveSvgPreview } from '@/dxEditor/dsl/DslGeneratorModal'
+import { EditorEvent } from '@/dxEditor/event'
 import { getWorkbenchTheme, subscribeWorkbenchTheme } from '@/dxEditor/theme'
 import { MAX_PAGES } from '@/monitor/model'
 import {
@@ -61,14 +64,26 @@ import {
 } from './aiClient'
 import {
   buildCopyablePrompt,
+  extractAiBlocks,
   runDirectAiGeneration,
   stageAiArtifacts,
   type DirectAiStatusPhase,
   type StageAiArtifactsResult
 } from './aiProtocol'
+import DslCodeTabPanel from './DslCodeTabPanel'
+import LocalEditConfirmCard from './LocalEditConfirmCard'
+import {
+  buildLocalEditCopyablePrompt,
+  commitLocalEditOpsToEditor,
+  requestDirectLocalEditChat,
+  stageLocalEditOps,
+  type StagedLocalEditState
+} from './localEditProtocol'
 import './aiAssistant.scss'
 
 export type AiAssistantMode = 'nokey' | 'direct'
+export type SmartDrawerTab = 'ai' | 'dsl'
+export type AiEditScopeMode = 'patch' | 'full'
 
 const PROVIDER_PILL_LABELS: Record<AiProviderId, string> = {
   zhipu: '智谱 GLM-4-Flash',
@@ -77,6 +92,9 @@ const PROVIDER_PILL_LABELS: Record<AiProviderId, string> = {
   ollama: '本地 Ollama',
   custom: '自定义'
 }
+
+const EDIT_OP_KEYWORDS_RE =
+  /"op"\s*:\s*"(?:addDevice|connect|disconnect|delete|rename|setState|move|bindPoint)"/
 
 function hasAnyConfiguredDirectProvider(): boolean {
   const settings = loadAiSettings()
@@ -141,12 +159,8 @@ function buildResultQuantifiedSummary(result: StageAiArtifactsResult): string {
     ? `1 张电路图（${result.summary.nodeCount} 设备 · ${result.summary.edgeCount} 连线）`
     : ''
 
-  if (symPart && drawingPart) {
-    return `识别到 ${symPart} + ${drawingPart}`
-  }
-  if (symPart) {
-    return `识别到 ${symPart}`
-  }
+  if (symPart && drawingPart) return `识别到 ${symPart} + ${drawingPart}`
+  if (symPart) return `识别到 ${symPart}`
   return `识别到 ${drawingPart}`
 }
 
@@ -154,8 +168,8 @@ export type AiAssistantDrawerProps = {
   editor: EditorView
   open: boolean
   revision: number
+  openRequest?: { readonly seq: number; readonly tab: SmartDrawerTab; readonly dslSource?: string } | null
   onClose: () => void
-  onOpenDslModal: (dslSource: string) => void
   onOpenSymbolMaker: (stagedSymbol: CustomSymbolDef) => void
 }
 
@@ -163,15 +177,32 @@ export default function AiAssistantDrawer({
   editor,
   open,
   revision,
+  openRequest,
   onClose,
-  onOpenDslModal,
   onOpenSymbolMaker
 }: AiAssistantDrawerProps) {
   const { message, modal } = AntApp.useApp()
   const theme = useSyncExternalStore(subscribeWorkbenchTheme, getWorkbenchTheme)
 
+  const [activeTab, setActiveTab] = useState<SmartDrawerTab>(() => openRequest?.tab ?? 'ai')
+  const [injectedDsl, setInjectedDsl] = useState<{ seq: number; text: string } | null>(() =>
+    openRequest?.dslSource ? { seq: openRequest.seq, text: openRequest.dslSource } : null
+  )
+  const lastOpenSeqRef = useRef<number>(openRequest?.seq ?? 0)
+
+  useEffect(() => {
+    if (openRequest && openRequest.seq !== lastOpenSeqRef.current) {
+      lastOpenSeqRef.current = openRequest.seq
+      setActiveTab(openRequest.tab)
+      if (openRequest.dslSource !== undefined) {
+        setInjectedDsl({ seq: openRequest.seq, text: openRequest.dslSource })
+      }
+    }
+  }, [openRequest])
+
   const [settingsTick, setSettingsTick] = useState(0)
   const [libraryTick, setLibraryTick] = useState(0)
+  const [selectionTick, setSelectionTick] = useState(0)
   const [isMobileViewport, setIsMobileViewport] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 768
   )
@@ -179,16 +210,17 @@ export default function AiAssistantDrawer({
   useEffect(() => {
     const unsubAi = subscribeAiSettings(() => setSettingsTick(t => t + 1))
     const unsubSym = subscribeCustomSymbols(() => setLibraryTick(t => t + 1))
-    const onResize = () => {
-      setIsMobileViewport(window.innerWidth < 768)
-    }
+    const onResize = () => setIsMobileViewport(window.innerWidth < 768)
+    const onSelChange = () => setSelectionTick(t => t + 1)
     window.addEventListener('resize', onResize)
+    editor.addEventListener(EditorEvent.SELECTION_CHANGE, onSelChange)
     return () => {
       unsubAi()
       unsubSym()
       window.removeEventListener('resize', onResize)
+      editor.removeEventListener(EditorEvent.SELECTION_CHANGE, onSelChange)
     }
-  }, [])
+  }, [editor])
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const aiSettings = useMemo(() => loadAiSettings(), [settingsTick])
@@ -206,11 +238,41 @@ export default function AiAssistantDrawer({
     [editor, revision]
   )
   const activePageId = editor.getActivePageId()
-  const activeSummary =
-    pageSummaries.find(p => p.id === activePageId) ?? pageSummaries[0]
+  const activeSummary = pageSummaries.find(p => p.id === activePageId) ?? pageSummaries[0]
   const activeObjectCount = activeSummary?.objectCount ?? 0
   const isCurrentPageEmpty = activeObjectCount === 0
   const atPageLimit = pageSummaries.length >= MAX_PAGES
+
+  // 安全默认模式：当前页非空默认「局部改图」，空页默认「新建整页」
+  const [scopeMode, setScopeMode] = useState<AiEditScopeMode>(() =>
+    isCurrentPageEmpty ? 'full' : 'patch'
+  )
+  const prevPageStateRef = useRef<{ pageId: string; empty: boolean }>({
+    pageId: activePageId,
+    empty: isCurrentPageEmpty
+  })
+
+  // 选区聚焦芯片状态（画布有新选区时自动挂出，点 × 可关闭当前选区聚焦）
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const rawSelectedNodes = useMemo(() => [...editor.selector.list], [editor, selectionTick, revision])
+  const rawSelectionKey = rawSelectedNodes.map(n => n.uuid).join(',')
+  const [dismissedSelectionKey, setDismissedSelectionKey] = useState<string | null>(null)
+  const activeFocusedNodes = useMemo(
+    () =>
+      rawSelectedNodes.length > 0 && dismissedSelectionKey !== rawSelectionKey
+        ? rawSelectedNodes
+        : [],
+    [rawSelectedNodes, dismissedSelectionKey, rawSelectionKey]
+  )
+  const focusedUuids = useMemo(() => activeFocusedNodes.map(n => n.uuid), [activeFocusedNodes])
+  const focusChipLabel = useMemo(() => {
+    if (activeFocusedNodes.length === 0) return ''
+    if (activeFocusedNodes.length === 1) {
+      const first = activeFocusedNodes[0]
+      return first.name?.trim() || first.tag || first.uuid
+    }
+    return `${activeFocusedNodes.length} 个图元`
+  }, [activeFocusedNodes])
 
   const [mode, setMode] = useState<AiAssistantMode>(() =>
     hasAnyConfiguredDirectProvider() ? 'direct' : 'nokey'
@@ -221,15 +283,6 @@ export default function AiAssistantDrawer({
 
   const [userAsk, setUserAsk] = useState('')
   const [attachCanvas, setAttachCanvas] = useState<boolean>(() => !isCurrentPageEmpty)
-  const prevEmptyRef = useRef<boolean>(isCurrentPageEmpty)
-
-  useEffect(() => {
-    if (prevEmptyRef.current !== isCurrentPageEmpty) {
-      prevEmptyRef.current = isCurrentPageEmpty
-      setAttachCanvas(!isCurrentPageEmpty)
-    }
-  }, [isCurrentPageEmpty])
-
   const [copiedSuccess, setCopiedSuccess] = useState(false)
   const [fallbackPromptText, setFallbackPromptText] = useState<string | null>(null)
   const [pastedReply, setPastedReply] = useState('')
@@ -241,6 +294,7 @@ export default function AiAssistantDrawer({
   const abortControllerRef = useRef<AbortController | null>(null)
 
   const [stageResult, setStageResult] = useState<StageAiArtifactsResult | null>(null)
+  const [stagedLocalEdit, setStagedLocalEdit] = useState<StagedLocalEditState | null>(null)
   const [autoRepairedBadge, setAutoRepairedBadge] = useState(false)
   const resultSectionRef = useRef<HTMLElement | null>(null)
   const [savedSymbolIdMap, setSavedSymbolIdMap] = useState<Record<string, string>>({})
@@ -252,12 +306,46 @@ export default function AiAssistantDrawer({
   )
   const [fallbackRepairText, setFallbackRepairText] = useState<string | null>(null)
 
-  // 当页面空/非空或页数上限变化时，自动对齐安全默认写入位置
+  // 3 秒应用完成轻提示条 [撤销]
+  const [undoToast, setUndoToast] = useState<{ count: number; token: number } | null>(null)
+  const undoTimerRef = useRef<number | null>(null)
+
+  const showUndoToast = useCallback((count: number) => {
+    if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current)
+    const token = Date.now()
+    setUndoToast({ count, token })
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoToast(prev => (prev?.token === token ? null : prev))
+      undoTimerRef.current = null
+    }, 3400)
+  }, [])
+
+  // 页面切换或空/非空翻转时，自动同步安全默认模式并清除旧页局部预演框
+  useEffect(() => {
+    const prev = prevPageStateRef.current
+    if (prev.pageId !== activePageId || prev.empty !== isCurrentPageEmpty) {
+      prevPageStateRef.current = { pageId: activePageId, empty: isCurrentPageEmpty }
+      setScopeMode(isCurrentPageEmpty ? 'full' : 'patch')
+      setAttachCanvas(!isCurrentPageEmpty)
+      if (prev.pageId !== activePageId || isCurrentPageEmpty) {
+        setStagedLocalEdit(null)
+        editor.setAiPreviewOverlay(null)
+      }
+    }
+  }, [activePageId, isCurrentPageEmpty, editor])
+
+  // 严密同步主画布 sky 虚线高亮：抽屉关闭、切到文本代码页、取消或无有效局部预演时立即清除
+  useEffect(() => {
+    if (open && activeTab === 'ai' && scopeMode === 'patch' && stagedLocalEdit?.ok) {
+      editor.setAiPreviewOverlay(stagedLocalEdit.overlayBoxes)
+    } else {
+      editor.setAiPreviewOverlay(null)
+    }
+  }, [open, activeTab, scopeMode, stagedLocalEdit, editor])
+
   useEffect(() => {
     setTargetMode(prev => {
-      if (isCurrentPageEmpty) {
-        return prev === 'newPage' && !atPageLimit ? 'newPage' : 'current'
-      }
+      if (isCurrentPageEmpty) return prev === 'newPage' && !atPageLimit ? 'newPage' : 'current'
       if (atPageLimit) return 'replace'
       return prev === 'replace' ? 'replace' : 'newPage'
     })
@@ -266,18 +354,27 @@ export default function AiAssistantDrawer({
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort()
+      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current)
+      editor.setAiPreviewOverlay(null)
     }
-  }, [])
+  }, [editor])
+
+  const effectiveScope: AiEditScopeMode = isCurrentPageEmpty ? 'full' : scopeMode
 
   const demoPrompts = useMemo(
-    () => [
-      '画 10kV 双母线配电室，含母联开关和两路馈线',
-      '造一个双电源切换开关图元（上2下1口）',
-      isCurrentPageEmpty
-        ? '画光伏储能并网站'
-        : '给当前画布追加两路 10kV 充电桩馈线'
-    ],
-    [isCurrentPageEmpty]
+    () =>
+      effectiveScope === 'patch'
+        ? [
+            '在 10kV Ⅰ段母线旁新增一路馈线开关与负荷并连线',
+            '把江北线进线断路器切换为分闸状态',
+            '给当前画布追加两路 10kV 充电桩馈线'
+          ]
+        : [
+            '画 10kV 双母线配电室，含母联开关和两路馈线',
+            '造一个双电源切换开关图元（上2下1口）',
+            isCurrentPageEmpty ? '画光伏储能并网站' : '给当前画布追加两路 10kV 充电桩馈线'
+          ],
+    [effectiveScope, isCurrentPageEmpty]
   )
 
   const activePageName = activeSummary?.name || editor.project.name || '组态接线图'
@@ -307,7 +404,7 @@ export default function AiAssistantDrawer({
           return true
         }
       } catch {
-        // 无剪贴板权限或非安全上下文，自动展开只读文本框兜底
+        // 无剪贴板权限自动展开兜底框
       }
       onFallback(text)
       message.info('当前环境限制自动写入剪贴板，已在下方展开提示词供全选复制')
@@ -317,12 +414,18 @@ export default function AiAssistantDrawer({
   )
 
   const handleCopyPromptForExternalAi = useCallback(async () => {
-    const currentCanvasDsl = extractCurrentCanvasContextDsl()
-    const prompt = buildCopyablePrompt(userAsk, {
-      customSymbols: mergedCustomSymbols,
-      currentCanvasDsl,
-      pageName: activePageName
-    })
+    const prompt =
+      effectiveScope === 'patch'
+        ? buildLocalEditCopyablePrompt(userAsk, {
+            editor,
+            customSymbols: mergedCustomSymbols,
+            selectedUuids: focusedUuids.length > 0 ? focusedUuids : undefined
+          })
+        : buildCopyablePrompt(userAsk, {
+            customSymbols: mergedCustomSymbols,
+            currentCanvasDsl: extractCurrentCanvasContextDsl(),
+            pageName: activePageName
+          })
     const ok = await copyTextWithFallback(
       prompt,
       val => setFallbackPromptText(val || null),
@@ -333,15 +436,19 @@ export default function AiAssistantDrawer({
       window.setTimeout(() => setCopiedSuccess(false), 2400)
     }
   }, [
-    activePageName,
-    extractCurrentCanvasContextDsl,
+    effectiveScope,
     userAsk,
+    editor,
     mergedCustomSymbols,
+    focusedUuids,
+    extractCurrentCanvasContextDsl,
+    activePageName,
     copyTextWithFallback
   ])
 
   const applyNewStageResult = useCallback(
     (res: StageAiArtifactsResult, autoRepaired = false) => {
+      setStagedLocalEdit(null)
       setStageResult(res)
       setAutoRepairedBadge(autoRepaired)
       setSavedSymbolIdMap({})
@@ -354,18 +461,22 @@ export default function AiAssistantDrawer({
         }
       }
       setConflictStrategyBySymId(nextStrategies)
-      setTargetMode(
-        isCurrentPageEmpty ? 'current' : atPageLimit ? 'replace' : 'newPage'
-      )
+      setTargetMode(isCurrentPageEmpty ? 'current' : atPageLimit ? 'replace' : 'newPage')
       window.requestAnimationFrame(() => {
-        resultSectionRef.current?.scrollIntoView({
-          behavior: 'instant',
-          block: 'nearest'
-        })
+        resultSectionRef.current?.scrollIntoView({ behavior: 'instant', block: 'nearest' })
       })
     },
     [isCurrentPageEmpty, atPageLimit]
   )
+
+  const applyNewLocalEditStage = useCallback((staged: StagedLocalEditState) => {
+    setStageResult(null)
+    setStagedLocalEdit(staged)
+    setFallbackRepairText(null)
+    window.requestAnimationFrame(() => {
+      resultSectionRef.current?.scrollIntoView({ behavior: 'instant', block: 'nearest' })
+    })
+  }, [])
 
   const runStagingOnPastedText = useCallback(
     (raw: string) => {
@@ -375,20 +486,40 @@ export default function AiAssistantDrawer({
         return
       }
       setDirectClientError(null)
+      const hasOpsSignal = EDIT_OP_KEYWORDS_RE.test(trimmed) || /"ops"\s*:\s*\[/.test(trimmed)
+      const extracted = extractAiBlocks(trimmed)
+      const hasDslOrSymSignal = Boolean(extracted.dslBlock || extracted.symbolBlocks.length > 0)
+
+      if (!isCurrentPageEmpty && (hasOpsSignal || (effectiveScope === 'patch' && !hasDslOrSymSignal))) {
+        if (effectiveScope !== 'patch') setScopeMode('patch')
+        const stagedPatch = stageLocalEditOps(editor, trimmed, mergedCustomSymbols)
+        applyNewLocalEditStage(stagedPatch)
+        return
+      }
+
+      if (hasDslOrSymSignal && effectiveScope === 'patch') {
+        setScopeMode('full')
+      }
       const staged = stageAiArtifacts(trimmed, editor.project, mergedCustomSymbols, {
         requireDsl: false
       })
       applyNewStageResult(staged, false)
     },
-    [editor.project, mergedCustomSymbols, applyNewStageResult, message]
+    [
+      isCurrentPageEmpty,
+      effectiveScope,
+      editor,
+      mergedCustomSymbols,
+      applyNewLocalEditStage,
+      applyNewStageResult,
+      message
+    ]
   )
 
   const handleSelectProvider = (providerId: AiProviderId) => {
     setActiveAiProvider(providerId)
     setDirectClientError(null)
-    if (!isProviderReady(providerId)) {
-      setConfigExpanded(true)
-    }
+    if (!isProviderReady(providerId)) setConfigExpanded(true)
   }
 
   const activeProviderId = aiSettings.activeProviderId
@@ -401,8 +532,8 @@ export default function AiAssistantDrawer({
     [activeSlot.baseUrl]
   )
 
-  const handleRunDirectGeneration = async () => {
-    const cleanAsk = userAsk.trim()
+  const handleRunDirectGeneration = async (repairFrom?: StagedLocalEditState) => {
+    const cleanAsk = userAsk.trim() || (repairFrom ? '请修正上一轮局部改图操作' : '')
     if (!cleanAsk) {
       message.warning('请先输入或点选一条组态设计需求')
       return
@@ -414,11 +545,57 @@ export default function AiAssistantDrawer({
 
     setDirectClientError(null)
     setStageResult(null)
+    if (!repairFrom) setStagedLocalEdit(null)
     setAutoRepairedBadge(false)
-    setRunningPhase('generating')
+    setRunningPhase(repairFrom ? 'repairing' : 'generating')
+
+    if (effectiveScope === 'patch') {
+      try {
+        const chatRes = await requestDirectLocalEditChat({
+          editor,
+          userAsk: cleanAsk,
+          customSymbols: mergedCustomSymbols,
+          selectedUuids: focusedUuids.length > 0 ? focusedUuids : undefined,
+          repairContext: repairFrom
+            ? { previousText: repairFrom.rawText, issues: repairFrom.preview.issues }
+            : undefined,
+          signal: controller.signal,
+          clientConfig: {
+            providerId: activeProviderId,
+            baseUrl: activeSlot.baseUrl,
+            model: activeSlot.model,
+            apiKey: activeSlot.apiKey
+          }
+        })
+        if (controller.signal.aborted) {
+          setRunningPhase(null)
+          return
+        }
+        setRunningPhase(null)
+        if (!chatRes.ok) {
+          if (chatRes.code === 'ABORTED') return
+          setDirectClientError(chatRes)
+          return
+        }
+        const stagedPatch = stageLocalEditOps(editor, chatRes.content, mergedCustomSymbols)
+        applyNewLocalEditStage(stagedPatch)
+        if (stagedPatch.ok && isProviderReady(activeProviderId)) {
+          setConfigExpanded(false)
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return
+        setRunningPhase(null)
+        setDirectClientError({
+          ok: false,
+          code: 'NETWORK_OR_CORS',
+          message: err instanceof Error ? err.message : '请求异常中断，请改用免 Key 模式',
+          canFallbackToCopyPrompt: true
+        })
+      }
+      return
+    }
 
     const currentCanvasDsl = extractCurrentCanvasContextDsl()
-    // 若用户明确只想造一个图元（不含画整图诉求且仅返回 dx-symbol 时），允许纯图元或双块返回
     const asksOnlySymbol =
       /图元/.test(cleanAsk) && !/配电|母线|馈线|并网|电路|单线图|接线图|画/.test(cleanAsk)
 
@@ -431,9 +608,7 @@ export default function AiAssistantDrawer({
         pageName: activePageName,
         requireDsl: !asksOnlySymbol,
         signal: controller.signal,
-        onStatusChange: phase => {
-          setRunningPhase(phase)
-        },
+        onStatusChange: phase => setRunningPhase(phase),
         clientConfig: {
           providerId: activeProviderId,
           baseUrl: activeSlot.baseUrl,
@@ -446,7 +621,6 @@ export default function AiAssistantDrawer({
         setRunningPhase(null)
         return
       }
-
       setRunningPhase(null)
 
       if (genResult.clientError) {
@@ -485,6 +659,51 @@ export default function AiAssistantDrawer({
     await handleCopyPromptForExternalAi()
   }
 
+  const handleCancelLocalEdit = useCallback(() => {
+    setStagedLocalEdit(null)
+    setFallbackRepairText(null)
+    editor.setAiPreviewOverlay(null)
+  }, [editor])
+
+  const handleConfirmApplyLocalEdit = () => {
+    if (!stagedLocalEdit?.ok) return
+    const res = commitLocalEditOpsToEditor(editor, stagedLocalEdit.ops, mergedCustomSymbols)
+    if (!res.ok) {
+      message.error(res.message)
+      return
+    }
+    setStagedLocalEdit(null)
+    showUndoToast(res.appliedCount)
+  }
+
+  const handleApplyPartialLocalEdit = () => {
+    if (!stagedLocalEdit?.partialValidOps || stagedLocalEdit.partialValidOps.length === 0) return
+    const res = commitLocalEditOpsToEditor(
+      editor,
+      stagedLocalEdit.partialValidOps,
+      mergedCustomSymbols
+    )
+    if (!res.ok) {
+      message.error(res.message)
+      return
+    }
+    setStagedLocalEdit(null)
+    showUndoToast(res.appliedCount)
+  }
+
+  const handleAutoFixLocalEdit = async () => {
+    if (!stagedLocalEdit) return
+    if (mode === 'direct') {
+      await handleRunDirectGeneration(stagedLocalEdit)
+      return
+    }
+    await copyTextWithFallback(
+      stagedLocalEdit.repairPrompt,
+      val => setFallbackRepairText(val || null),
+      '已复制局部改图纠错提示词，可发回 AI 对话框修正'
+    )
+  }
+
   const saveSingleStagedSymbol = (
     sym: CustomSymbolDef,
     silentToast = false
@@ -492,11 +711,8 @@ export default function AiAssistantDrawer({
     const alreadySavedId = savedSymbolIdMap[sym.id]
     if (alreadySavedId) {
       const found = listCustomSymbols().find(s => s.id === alreadySavedId)
-      if (found) {
-        return { ok: true, savedId: found.id, savedName: found.name }
-      }
+      if (found) return { ok: true, savedId: found.id, savedName: found.name }
     }
-
     const currentLib = listCustomSymbols()
     const hasDup = Boolean(findDuplicateSymbolByName(currentLib, sym.name))
     const strategy: SymbolConflictStrategy | undefined = hasDup
@@ -508,7 +724,6 @@ export default function AiAssistantDrawer({
       if (!silentToast) message.error(res.message)
       return { ok: false, message: res.message }
     }
-
     setSavedSymbolIdMap(prev => ({ ...prev, [sym.id]: res.symbol.id }))
     if (!silentToast) {
       message.success(
@@ -526,30 +741,24 @@ export default function AiAssistantDrawer({
     if (extraIdMap) {
       for (const [k, v] of extraIdMap.entries()) mergedIdMap.set(k, v)
     }
-
     const childrenToCommit = remapSymbolIdsInChildren(
       stageResult.stagedDrawing.children,
       mergedIdMap
     )
-
     const committed = commitCompiledDrawingToEditor(editor, {
       children: childrenToCommit,
       pageName: stageResult.summary.pageName,
       targetMode,
       sourceTag: 'AI'
     })
-
     if (!committed.ok) {
       message.error(committed.message)
       return
     }
-
     if (committed.targetMode === 'newPage') {
       message.success(`已在新建子页「${committed.appliedPageName}」应用 AI 电路图`)
     } else if (committed.targetMode === 'replace') {
-      message.success(
-        `已覆盖当前页为「${committed.appliedPageName}」（按 Ctrl/⌘+Z 可一步还原）`
-      )
+      message.success(`已覆盖当前页为「${committed.appliedPageName}」（按 Ctrl/⌘+Z 可一步还原）`)
     } else {
       message.success(`已在当前页应用「${committed.appliedPageName}」（按 Ctrl/⌘+Z 可一步撤回）`)
     }
@@ -572,9 +781,7 @@ export default function AiAssistantDrawer({
 
   const handleApplyDrawingOnly = () => {
     if (!stageResult?.stagedDrawing) return
-    confirmIfReplacingPage(() => {
-      executeApplyDrawing()
-    })
+    confirmIfReplacingPage(() => executeApplyDrawing())
   }
 
   const handleApplyAll = () => {
@@ -597,15 +804,15 @@ export default function AiAssistantDrawer({
     })
   }
 
-  const handleFineTuneInDslModal = () => {
+  const handleSwitchToDslCodeTab = () => {
     if (!stageResult?.dslSource) return
-    // 若结果同时带有尚未入库的自定义图元，先存入「我的图元」以保证 DSL 弹窗可直接编译预览这些新图元
     for (const sym of stageResult.stagedSymbols) {
       if (!savedSymbolIdMap[sym.id]) {
         saveSingleStagedSymbol(sym, true)
       }
     }
-    onOpenDslModal(stageResult.dslSource)
+    setInjectedDsl({ seq: Date.now(), text: stageResult.dslSource })
+    setActiveTab('dsl')
   }
 
   const handleCopyRepairPrompt = async () => {
@@ -629,7 +836,32 @@ export default function AiAssistantDrawer({
     return res.ok ? res : null
   }, [stageResult, mergedCustomSymbols, editor.project])
 
-  if (!open) return null
+  const toastElement = undoToast ? (
+    <div
+      className="dx-ai-undo-toast"
+      role="status"
+      aria-live="polite"
+      data-testid="ai-undo-toast"
+    >
+      <span>已应用 {undoToast.count} 项修改</span>
+      <button
+        type="button"
+        className="dx-ai-undo-toast-btn"
+        data-testid="ai-undo-toast-btn"
+        onClick={() => {
+          editor.history.undo()
+          setUndoToast(null)
+        }}
+      >
+        <RollbackOutlined aria-hidden />
+        <span>撤销</span>
+      </button>
+    </div>
+  ) : null
+
+  if (!open) {
+    return toastElement
+  }
 
   const hasBothArtifacts = Boolean(
     stageResult?.ok &&
@@ -639,6 +871,8 @@ export default function AiAssistantDrawer({
 
   return (
     <>
+      {toastElement}
+
       {isMobileViewport && (
         <div
           className="dx-ai-mobile-backdrop"
@@ -651,13 +885,13 @@ export default function AiAssistantDrawer({
       <aside
         className={`dx-ai-drawer${isMobileViewport ? ' is-mobile-sheet' : ''}`}
         role="region"
-        aria-label="AI 助手"
+        aria-label="智能出图"
         data-testid="ai-assistant-drawer"
       >
         <header className="dx-ai-header">
           <div className="dx-ai-title-wrap">
             <span className="dx-ai-title-dot" aria-hidden="true" />
-            <h2 className="dx-ai-title">AI 拓扑助手</h2>
+            <h2 className="dx-ai-title">智能出图</h2>
             <span className="dx-ai-kbd" aria-hidden="true">
               Ctrl/⌘+J
             </span>
@@ -666,7 +900,7 @@ export default function AiAssistantDrawer({
           <button
             type="button"
             className="dx-ai-close-btn"
-            aria-label="关闭 AI 助手"
+            aria-label="关闭智能出图"
             data-testid="ai-drawer-close-btn"
             onClick={onClose}
           >
@@ -674,734 +908,822 @@ export default function AiAssistantDrawer({
           </button>
         </header>
 
-        <div className="dx-ai-mode-bar">
-          <div
-            className="dx-ai-mode-switch"
-            role="tablist"
-            aria-label="AI 助手工作模式"
-            data-testid="ai-mode-switch"
+        {/* 一级双分页切换：AI 对话 / 文本代码 */}
+        <div className="dx-smart-top-tabs" role="tablist" aria-label="智能出图分页">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'ai'}
+            data-testid="smart-tab-ai"
+            className={`dx-smart-top-tab${activeTab === 'ai' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('ai')}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'nokey'}
-              data-testid="ai-mode-nokey"
-              className={`dx-ai-mode-tab${mode === 'nokey' ? ' is-active' : ''}`}
-              onClick={() => setMode('nokey')}
-            >
-              免 Key 粘贴
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'direct'}
-              data-testid="ai-mode-direct"
-              className={`dx-ai-mode-tab${mode === 'direct' ? ' is-active' : ''}`}
-              onClick={() => setMode('direct')}
-            >
-              直连 AI
-            </button>
-          </div>
+            <span>AI 对话</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'dsl'}
+            data-testid="smart-tab-dsl"
+            className={`dx-smart-top-tab${activeTab === 'dsl' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('dsl')}
+          >
+            <CodeOutlined aria-hidden />
+            <span>文本代码</span>
+          </button>
         </div>
 
-        <div className="dx-ai-body">
-          {/* 直连模式：折叠式 1 步配置卡 */}
-          {mode === 'direct' && (
-            <section
-              className="dx-ai-config-card"
-              aria-label="直连 AI 接口配置"
-              data-testid="ai-config-card"
-            >
-              <div className="dx-ai-config-summary">
-                <div
-                  className="dx-ai-config-summary-text"
-                  title={`${PROVIDER_PILL_LABELS[activeProviderId]} · ${activeSlot.model || '未填模型'}`}
-                >
-                  <SettingOutlined aria-hidden />
-                  <span>
-                    {PROVIDER_PILL_LABELS[activeProviderId]}
-                    {activeSlot.model ? ` · ${activeSlot.model}` : ''}
-                  </span>
-                </div>
+        {activeTab === 'dsl' ? (
+          <DslCodeTabPanel
+            editor={editor}
+            theme={theme}
+            revision={revision}
+            customSymbols={mergedCustomSymbols}
+            injectedSource={injectedDsl}
+            onClose={onClose}
+            onAppliedSuccess={onClose}
+            onSwitchToAi={() => setActiveTab('ai')}
+          />
+        ) : (
+          <>
+            <div className="dx-ai-mode-bar">
+              <div
+                className="dx-ai-mode-switch"
+                role="tablist"
+                aria-label="AI 连接模式"
+                data-testid="ai-mode-switch"
+              >
                 <button
                   type="button"
-                  className="dx-ai-config-toggle"
-                  data-testid="ai-toggle-config-btn"
-                  aria-expanded={configExpanded}
-                  onClick={() => setConfigExpanded(v => !v)}
+                  role="tab"
+                  aria-selected={mode === 'nokey'}
+                  data-testid="ai-mode-nokey"
+                  className={`dx-ai-mode-tab${mode === 'nokey' ? ' is-active' : ''}`}
+                  onClick={() => setMode('nokey')}
                 >
-                  {configExpanded ? '收起配置' : '修改配置'}
+                  免 Key 粘贴
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'direct'}
+                  data-testid="ai-mode-direct"
+                  className={`dx-ai-mode-tab${mode === 'direct' ? ' is-active' : ''}`}
+                  onClick={() => setMode('direct')}
+                >
+                  直连 AI
                 </button>
               </div>
+            </div>
 
-              {configExpanded && (
-                <div className="dx-ai-config-body">
-                  <div
-                    className="dx-ai-provider-pills"
-                    role="radiogroup"
-                    aria-label="免费与本地 AI 预设"
-                  >
-                    {AI_PROVIDER_PRESETS.map(preset => {
-                      const active = activeProviderId === preset.id
-                      const label = PROVIDER_PILL_LABELS[preset.id]
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          data-testid={`ai-provider-${preset.id}`}
-                          className={`dx-ai-provider-pill${active ? ' is-active' : ''}`}
-                          title={preset.description}
-                          onClick={() => handleSelectProvider(preset.id)}
-                        >
-                          {label}
-                        </button>
-                      )
-                    })}
-                  </div>
-
-                  <div className="dx-ai-field-row">
-                    <label className="dx-ai-field-label" htmlFor="dx-ai-baseurl">
-                      接口 BaseURL
-                    </label>
-                    <Input
-                      id="dx-ai-baseurl"
-                      size="small"
-                      aria-label="接口 BaseURL"
-                      data-testid="ai-baseurl-input"
-                      placeholder="https://... 或 http://localhost:11434/v1"
-                      value={activeSlot.baseUrl}
-                      status={
-                        activeSlot.baseUrl.trim() && !baseUrlValidation.ok
-                          ? 'error'
-                          : undefined
-                      }
-                      onChange={e => {
-                        updateAiProviderSlot(activeProviderId, {
-                          baseUrl: e.target.value
-                        })
-                        setDirectClientError(null)
-                      }}
-                    />
-                    {activeSlot.baseUrl.trim() && !baseUrlValidation.ok && (
-                      <span className="dx-ai-field-err" role="alert">
-                        {baseUrlValidation.message}
+            <div className="dx-ai-body">
+              {mode === 'direct' && (
+                <section
+                  className="dx-ai-config-card"
+                  aria-label="直连 AI 接口配置"
+                  data-testid="ai-config-card"
+                >
+                  <div className="dx-ai-config-summary">
+                    <div
+                      className="dx-ai-config-summary-text"
+                      title={`${PROVIDER_PILL_LABELS[activeProviderId]} · ${activeSlot.model || '未填模型'}`}
+                    >
+                      <SettingOutlined aria-hidden />
+                      <span>
+                        {PROVIDER_PILL_LABELS[activeProviderId]}
+                        {activeSlot.model ? ` · ${activeSlot.model}` : ''}
                       </span>
-                    )}
-                  </div>
-
-                  <div className="dx-ai-field-row">
-                    <label className="dx-ai-field-label" htmlFor="dx-ai-model">
-                      模型名称
-                    </label>
-                    <Input
-                      id="dx-ai-model"
-                      size="small"
-                      aria-label="模型名称"
-                      data-testid="ai-model-input"
-                      placeholder="如 glm-4-flash / qwen2.5:7b"
-                      value={activeSlot.model}
-                      onChange={e => {
-                        updateAiProviderSlot(activeProviderId, {
-                          model: e.target.value
-                        })
-                        setDirectClientError(null)
-                      }}
-                    />
-                  </div>
-
-                  {activeProviderId === 'ollama' ? (
-                    <div className="dx-ai-ollama-hint" data-testid="ai-ollama-hint">
-                      本地离线推理免填 Key（启动 Ollama 前请设置环境变量{' '}
-                      <code>OLLAMA_ORIGINS=&quot;*&quot;</code>）
                     </div>
-                  ) : (
-                    <div className="dx-ai-field-row">
-                      <label className="dx-ai-field-label" htmlFor="dx-ai-apikey">
-                        API Key
-                        {activeProviderId === 'custom' ? '（可选）' : '（免费申请）'}
-                      </label>
-                      <Input.Password
-                        id="dx-ai-apikey"
-                        size="small"
-                        aria-label="API Key"
-                        data-testid="ai-apikey-input"
-                        placeholder={`仅保存在「${PROVIDER_PILL_LABELS[activeProviderId]}」独立槽位`}
-                        value={activeSlot.apiKey}
-                        onChange={e => {
-                          updateAiProviderSlot(activeProviderId, {
-                            apiKey: e.target.value
-                          })
-                          setDirectClientError(null)
-                        }}
-                      />
+                    <button
+                      type="button"
+                      className="dx-ai-config-toggle"
+                      data-testid="ai-toggle-config-btn"
+                      aria-expanded={configExpanded}
+                      onClick={() => setConfigExpanded(v => !v)}
+                    >
+                      {configExpanded ? '收起配置' : '修改配置'}
+                    </button>
+                  </div>
+
+                  {configExpanded && (
+                    <div className="dx-ai-config-body">
+                      <div
+                        className="dx-ai-provider-pills"
+                        role="radiogroup"
+                        aria-label="免费与本地 AI 预设"
+                      >
+                        {AI_PROVIDER_PRESETS.map(preset => {
+                          const active = activeProviderId === preset.id
+                          const label = PROVIDER_PILL_LABELS[preset.id]
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              data-testid={`ai-provider-${preset.id}`}
+                              className={`dx-ai-provider-pill${active ? ' is-active' : ''}`}
+                              title={preset.description}
+                              onClick={() => handleSelectProvider(preset.id)}
+                            >
+                              {label}
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      <div className="dx-ai-field-row">
+                        <label className="dx-ai-field-label" htmlFor="dx-ai-baseurl">
+                          接口 BaseURL
+                        </label>
+                        <Input
+                          id="dx-ai-baseurl"
+                          size="small"
+                          aria-label="接口 BaseURL"
+                          data-testid="ai-baseurl-input"
+                          placeholder="https://... 或 http://localhost:11434/v1"
+                          value={activeSlot.baseUrl}
+                          status={
+                            activeSlot.baseUrl.trim() && !baseUrlValidation.ok ? 'error' : undefined
+                          }
+                          onChange={e => {
+                            updateAiProviderSlot(activeProviderId, { baseUrl: e.target.value })
+                            setDirectClientError(null)
+                          }}
+                        />
+                        {activeSlot.baseUrl.trim() && !baseUrlValidation.ok && (
+                          <span className="dx-ai-field-err" role="alert">
+                            {baseUrlValidation.message}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="dx-ai-field-row">
+                        <label className="dx-ai-field-label" htmlFor="dx-ai-model">
+                          模型名称
+                        </label>
+                        <Input
+                          id="dx-ai-model"
+                          size="small"
+                          aria-label="模型名称"
+                          data-testid="ai-model-input"
+                          placeholder="如 glm-4-flash / qwen2.5:7b"
+                          value={activeSlot.model}
+                          onChange={e => {
+                            updateAiProviderSlot(activeProviderId, { model: e.target.value })
+                            setDirectClientError(null)
+                          }}
+                        />
+                      </div>
+
+                      {activeProviderId === 'ollama' ? (
+                        <div className="dx-ai-ollama-hint" data-testid="ai-ollama-hint">
+                          本地离线推理免填 Key（启动 Ollama 前请设置环境变量{' '}
+                          <code>OLLAMA_ORIGINS=&quot;*&quot;</code>）
+                        </div>
+                      ) : (
+                        <div className="dx-ai-field-row">
+                          <label className="dx-ai-field-label" htmlFor="dx-ai-apikey">
+                            API Key
+                            {activeProviderId === 'custom' ? '（可选）' : '（免费申请）'}
+                          </label>
+                          <Input.Password
+                            id="dx-ai-apikey"
+                            size="small"
+                            aria-label="API Key"
+                            data-testid="ai-apikey-input"
+                            placeholder={`仅保存在「${PROVIDER_PILL_LABELS[activeProviderId]}」独立槽位`}
+                            value={activeSlot.apiKey}
+                            onChange={e => {
+                              updateAiProviderSlot(activeProviderId, { apiKey: e.target.value })
+                              setDirectClientError(null)
+                            }}
+                          />
+                        </div>
+                      )}
+
+                      <div className="dx-ai-key-controls">
+                        <Checkbox
+                          checked={aiSettings.sessionOnly}
+                          data-testid="ai-session-only-checkbox"
+                          onChange={e => setAiSessionOnly(e.target.checked)}
+                        >
+                          仅当前会话存在内存（关闭即焚）
+                        </Checkbox>
+
+                        <Button
+                          size="small"
+                          data-testid="ai-clear-keys-btn"
+                          onClick={() => {
+                            clearAllAiApiKeys()
+                            message.success('已清空所有预设槽位保存的 API Key')
+                          }}
+                        >
+                          清空 Key
+                        </Button>
+                      </div>
+
+                      <div className="dx-ai-privacy-note" data-testid="ai-privacy-note">
+                        Key 仅存本机浏览器，绝不上传服务器，也不会写入导出的工程 JSON。
+                      </div>
                     </div>
                   )}
-
-                  <div className="dx-ai-key-controls">
-                    <Checkbox
-                      checked={aiSettings.sessionOnly}
-                      data-testid="ai-session-only-checkbox"
-                      onChange={e => setAiSessionOnly(e.target.checked)}
-                    >
-                      仅当前会话存在内存（关闭即焚）
-                    </Checkbox>
-
-                    <Button
-                      size="small"
-                      data-testid="ai-clear-keys-btn"
-                      onClick={() => {
-                        clearAllAiApiKeys()
-                        message.success('已清空所有预设槽位保存的 API Key')
-                      }}
-                    >
-                      清空 Key
-                    </Button>
-                  </div>
-
-                  <div className="dx-ai-privacy-note" data-testid="ai-privacy-note">
-                    Key 仅存本机浏览器，绝不上传服务器，也不会写入导出的工程 JSON。
-                  </div>
-                </div>
+                </section>
               )}
-            </section>
-          )}
 
-          {/* 示范指令与需求输入（双模式共享，切换不丢输入） */}
-          <section className="dx-ai-section" aria-label="组态需求描述">
-            <div className="dx-ai-section-head">
-              <span className="dx-ai-section-title">示范指令（点击填入）</span>
-            </div>
-            <div className="dx-ai-demo-list" data-testid="ai-demo-prompts">
-              {demoPrompts.map((promptText, idx) => (
-                <button
-                  key={promptText}
-                  type="button"
-                  data-testid={`ai-demo-pill-${idx}`}
-                  className="dx-ai-demo-pill"
-                  title={promptText}
-                  onClick={() => setUserAsk(promptText)}
+              {/* 出图范围与需求输入区 */}
+              <section className="dx-ai-section" aria-label="组态需求描述">
+                <div
+                  className="dx-ai-scope-bar"
+                  role="radiogroup"
+                  aria-label="改图范围"
+                  data-testid="ai-scope-group"
                 >
-                  {promptText}
-                </button>
-              ))}
-            </div>
+                  <button
+                    type="button"
+                    role="radio"
+                    disabled={isCurrentPageEmpty}
+                    aria-checked={effectiveScope === 'patch'}
+                    data-testid="ai-scope-patch"
+                    className={`dx-ai-scope-opt${effectiveScope === 'patch' ? ' is-selected' : ''}`}
+                    title={
+                      isCurrentPageEmpty
+                        ? '当前页为空，请先新建整页'
+                        : '仅对目标做增删改，保留现有排版与台账不变'
+                    }
+                    onClick={() => {
+                      setScopeMode('patch')
+                      setStageResult(null)
+                    }}
+                  >
+                    局部改图（保留现有排版）
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={effectiveScope === 'full'}
+                    data-testid="ai-scope-full"
+                    className={`dx-ai-scope-opt${effectiveScope === 'full' ? ' is-selected' : ''}`}
+                    onClick={() => {
+                      setScopeMode('full')
+                      handleCancelLocalEdit()
+                    }}
+                  >
+                    {isCurrentPageEmpty ? '新建整页' : '重画整页'}
+                  </button>
+                </div>
 
-            <Input.TextArea
-              aria-label="AI 设计需求"
-              data-testid="ai-ask-input"
-              className="dx-ai-textarea"
-              autoSize={{ minRows: 2, maxRows: 5 }}
-              value={userAsk}
-              placeholder="描述你想绘制的变电站/工艺流程，或需要新建的自定义图元（如：画 10kV 双母线配电室）"
-              onChange={e => setUserAsk(e.target.value)}
-            />
-
-            <div className="dx-ai-context-row">
-              <Checkbox
-                checked={attachCanvas && !isCurrentPageEmpty}
-                disabled={isCurrentPageEmpty}
-                data-testid="ai-attach-canvas-checkbox"
-                onChange={e => setAttachCanvas(e.target.checked)}
-              >
-                附带当前画布拓扑
-                {isCurrentPageEmpty ? '（当前画布为空）' : ''}
-              </Checkbox>
-            </div>
-
-            {mode === 'nokey' ? (
-              <Button
-                type="primary"
-                block
-                icon={copiedSuccess ? <CheckCircleOutlined /> : <CopyOutlined />}
-                data-testid="ai-copy-prompt-btn"
-                className={`dx-ai-primary-btn${copiedSuccess ? ' is-copied' : ''}`}
-                onClick={() => void handleCopyPromptForExternalAi()}
-              >
-                {copiedSuccess
-                  ? '已复制提示词，去豆包 / DeepSeek 粘贴即可'
-                  : '复制提示词给豆包 / DeepSeek / Kimi'}
-              </Button>
-            ) : (
-              <div className="dx-ai-direct-actions">
-                {runningPhase ? (
-                  <div className="dx-ai-running-bar" role="status">
-                    <div
-                      className="dx-ai-running-text"
-                      data-testid={
-                        runningPhase === 'repairing'
-                          ? 'ai-repairing-banner'
-                          : 'ai-generating-banner'
-                      }
+                {activeFocusedNodes.length > 0 && (
+                  <div className="dx-ai-focus-chip" data-testid="ai-selection-chip">
+                    <span className="dx-ai-focus-chip-text" title={`聚焦选区：${focusChipLabel}`}>
+                      聚焦选区：{focusChipLabel}
+                    </span>
+                    <button
+                      type="button"
+                      className="dx-ai-focus-chip-close"
+                      aria-label="取消聚焦选区"
+                      data-testid="ai-selection-chip-clear"
+                      onClick={() => setDismissedSelectionKey(rawSelectionKey)}
                     >
-                      <LoadingOutlined spin />
-                      <span>
-                        {runningPhase === 'repairing'
-                          ? '校验未通过，正在自动纠错重试 (1/1)...'
-                          : '正在请求模型生成组态方案...'}
-                      </span>
-                    </div>
-                    <Button
-                      danger
-                      size="small"
-                      icon={<StopOutlined />}
-                      data-testid="ai-direct-stop-btn"
-                      onClick={handleStopDirect}
-                    >
-                      停止
-                    </Button>
+                      <CloseOutlined />
+                    </button>
                   </div>
-                ) : (
+                )}
+
+                <div className="dx-ai-section-head">
+                  <span className="dx-ai-section-title">示范指令（点击填入）</span>
+                </div>
+                <div className="dx-ai-demo-list" data-testid="ai-demo-prompts">
+                  {demoPrompts.map((promptText, idx) => (
+                    <button
+                      key={promptText}
+                      type="button"
+                      data-testid={`ai-demo-pill-${idx}`}
+                      className="dx-ai-demo-pill"
+                      title={promptText}
+                      onClick={() => setUserAsk(promptText)}
+                    >
+                      {promptText}
+                    </button>
+                  ))}
+                </div>
+
+                <Input.TextArea
+                  aria-label="AI 设计需求"
+                  data-testid="ai-ask-input"
+                  className="dx-ai-textarea"
+                  autoSize={{ minRows: 2, maxRows: 5 }}
+                  value={userAsk}
+                  placeholder={
+                    effectiveScope === 'patch'
+                      ? '描述局部修改需求（如：在 10kV Ⅰ段母线旁新增一路馈线开关与负荷并连线）'
+                      : '描述你想绘制的变电站/工艺流程，或需要新建的自定义图元'
+                  }
+                  onChange={e => setUserAsk(e.target.value)}
+                />
+
+                {effectiveScope === 'full' && (
+                  <div className="dx-ai-context-row">
+                    <Checkbox
+                      checked={attachCanvas && !isCurrentPageEmpty}
+                      disabled={isCurrentPageEmpty}
+                      data-testid="ai-attach-canvas-checkbox"
+                      onChange={e => setAttachCanvas(e.target.checked)}
+                    >
+                      附带当前画布拓扑
+                      {isCurrentPageEmpty ? '（当前画布为空）' : ''}
+                    </Checkbox>
+                  </div>
+                )}
+
+                {mode === 'nokey' ? (
                   <Button
                     type="primary"
                     block
-                    icon={<SendOutlined />}
-                    data-testid="ai-direct-send-btn"
-                    className="dx-ai-primary-btn"
-                    onClick={() => void handleRunDirectGeneration()}
+                    icon={copiedSuccess ? <CheckCircleOutlined /> : <CopyOutlined />}
+                    data-testid="ai-copy-prompt-btn"
+                    className={`dx-ai-primary-btn${copiedSuccess ? ' is-copied' : ''}`}
+                    onClick={() => void handleCopyPromptForExternalAi()}
                   >
-                    立即生成
+                    {copiedSuccess
+                      ? '已复制提示词，去豆包 / DeepSeek 粘贴即可'
+                      : '复制提示词给豆包 / DeepSeek / Kimi'}
                   </Button>
-                )}
-              </div>
-            )}
-
-            {mode === 'nokey' && fallbackPromptText && (
-              <div
-                className="dx-ai-fallback-copy"
-                data-testid="ai-prompt-fallback-box"
-              >
-                <span>请全选复制以下提示词：</span>
-                <Input.TextArea
-                  readOnly
-                  rows={3}
-                  aria-label="免 Key 提示词兜底复制框"
-                  value={fallbackPromptText}
-                  onFocus={e => e.currentTarget.select()}
-                />
-              </div>
-            )}
-          </section>
-
-          {/* 免 Key 粘贴区 */}
-          {mode === 'nokey' && (
-            <section className="dx-ai-section" aria-label="粘贴 AI 回复">
-              <div className="dx-ai-section-head">
-                <span className="dx-ai-section-title">粘贴 AI 回复并预演</span>
-              </div>
-              <Input.TextArea
-                aria-label="粘贴 AI 回复内容"
-                data-testid="ai-paste-reply-input"
-                className="dx-ai-textarea is-mono"
-                autoSize={{ minRows: 3, maxRows: 7 }}
-                value={pastedReply}
-                placeholder="将豆包 / DeepSeek / Kimi 回复的全文直接粘贴到这里（自动剥离闲聊并提取 dx-symbol 与 dx-dsl）"
-                onChange={e => setPastedReply(e.target.value)}
-                onPaste={e => {
-                  const clipText = e.clipboardData?.getData('text/plain') ?? ''
-                  if (!clipText.trim()) return
-                  const target = e.currentTarget
-                  const start = target.selectionStart ?? pastedReply.length
-                  const end = target.selectionEnd ?? pastedReply.length
-                  const mergedText =
-                    pastedReply.slice(0, start) + clipText + pastedReply.slice(end)
-                  e.preventDefault()
-                  setPastedReply(mergedText)
-                  runStagingOnPastedText(mergedText)
-                }}
-              />
-              <Button
-                block
-                data-testid="ai-parse-reply-btn"
-                className="dx-ai-secondary-btn"
-                onClick={() => runStagingOnPastedText(pastedReply)}
-              >
-                解析回复
-              </Button>
-            </section>
-          )}
-
-          {/* 直连网络/鉴权异常卡片 + 1 键救援 */}
-          {mode === 'direct' && directClientError && (
-            <section
-              className="dx-ai-error-card"
-              role="alert"
-              data-testid="ai-direct-error-card"
-            >
-              <div className="dx-ai-error-head">
-                <ExclamationCircleOutlined aria-hidden />
-                <strong>直连请求未完成</strong>
-              </div>
-              <p className="dx-ai-error-msg">{directClientError.message}</p>
-              {directClientError.canFallbackToCopyPrompt && (
-                <Button
-                  block
-                  icon={<CopyOutlined />}
-                  data-testid="ai-rescue-to-nokey-btn"
-                  className="dx-ai-rescue-btn"
-                  onClick={() => void handleRescueToNoKey()}
-                >
-                  改用免 Key 复制本次提示词
-                </Button>
-              )}
-            </section>
-          )}
-
-          {/* 安全结果确认卡片（沙箱通过） */}
-          {stageResult && stageResult.ok && (
-            <section
-              ref={resultSectionRef}
-              className="dx-ai-confirm-card"
-              aria-label="生成结果确认"
-              data-testid="ai-result-confirm-card"
-            >
-              <div className="dx-ai-confirm-summary" data-testid="ai-result-summary">
-                <CheckCircleOutlined className="dx-ai-ok-ico" aria-hidden />
-                <div className="dx-ai-summary-text">
-                  <strong>{buildResultQuantifiedSummary(stageResult)}</strong>
-                  {autoRepairedBadge && (
-                    <span
-                      className="dx-ai-repaired-pill"
-                      data-testid="ai-auto-repaired-pill"
-                    >
-                      已自动纠错通过
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* 暂存自定义图元确认列表 */}
-              {stageResult.stagedSymbols.length > 0 && (
-                <div className="dx-ai-staged-symbols">
-                  {stageResult.stagedSymbols.map((sym, idx) => {
-                    const isSaved = Boolean(savedSymbolIdMap[sym.id])
-                    const hasDuplicate =
-                      !isSaved &&
-                      Boolean(findDuplicateSymbolByName(personalSymbols, sym.name))
-                    const chosenStrategy =
-                      conflictStrategyBySymId[sym.id] ?? 'keepBoth'
-
-                    return (
-                      <div
-                        key={sym.id}
-                        className="dx-ai-symbol-item"
-                        data-testid={`ai-staged-symbol-${idx}`}
-                      >
-                        <div className="dx-ai-symbol-main">
-                          <div
-                            className={`dx-ai-sym-thumb${theme === 'dark' ? ' is-dark' : ''}`}
-                          >
-                            <img src={sym.svgSrc} alt={sym.name} />
-                            {sym.ports.map((port, pIdx) => (
-                              <span
-                                key={`${port.name ?? pIdx}-${pIdx}`}
-                                className="dx-ai-port-dot"
-                                style={{
-                                  left: `${port.rx * 100}%`,
-                                  top: `${port.ry * 100}%`
-                                }}
-                                title={`端口 ${pIdx + 1}: ${port.name ?? `P${pIdx + 1}`} (${port.dir ?? ''})`}
-                              />
-                            ))}
-                          </div>
-
-                          <div className="dx-ai-sym-meta">
-                            <div className="dx-ai-sym-name" title={sym.name}>
-                              <strong>{sym.name}</strong>
-                              {isSaved && (
-                                <span className="dx-ai-saved-tag">已入库</span>
-                              )}
-                            </div>
-                            <span
-                              className="dx-ai-sym-sub"
-                              title={`${sym.category} · ${sym.ports.length} 个接线端口`}
-                            >
-                              {sym.category} · {sym.ports.length} 个接线端口
-                            </span>
-                          </div>
+                ) : (
+                  <div className="dx-ai-direct-actions">
+                    {runningPhase ? (
+                      <div className="dx-ai-running-bar" role="status">
+                        <div
+                          className="dx-ai-running-text"
+                          data-testid={
+                            runningPhase === 'repairing'
+                              ? 'ai-repairing-banner'
+                              : 'ai-generating-banner'
+                          }
+                        >
+                          <LoadingOutlined spin />
+                          <span>
+                            {runningPhase === 'repairing'
+                              ? '正在携带报错信息请求 AI 自动修正...'
+                              : '正在请求模型生成组态方案...'}
+                          </span>
                         </div>
-
-                        {hasDuplicate && (
-                          <div
-                            className="dx-ai-conflict-row"
-                            role="radiogroup"
-                            aria-label={`同名图元 ${sym.name} 处理方式`}
-                          >
-                            <span>库内已存在同名：</span>
-                            <div className="dx-ai-conflict-pills">
-                              <button
-                                type="button"
-                                role="radio"
-                                aria-checked={chosenStrategy === 'keepBoth'}
-                                data-testid={`ai-conflict-keepboth-${idx}`}
-                                className={
-                                  chosenStrategy === 'keepBoth' ? 'is-selected' : ''
-                                }
-                                onClick={() =>
-                                  setConflictStrategyBySymId(prev => ({
-                                    ...prev,
-                                    [sym.id]: 'keepBoth'
-                                  }))
-                                }
-                              >
-                                另存副本
-                              </button>
-                              <button
-                                type="button"
-                                role="radio"
-                                aria-checked={chosenStrategy === 'overwrite'}
-                                data-testid={`ai-conflict-overwrite-${idx}`}
-                                className={
-                                  chosenStrategy === 'overwrite' ? 'is-selected' : ''
-                                }
-                                onClick={() =>
-                                  setConflictStrategyBySymId(prev => ({
-                                    ...prev,
-                                    [sym.id]: 'overwrite'
-                                  }))
-                                }
-                              >
-                                覆盖同名
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="dx-ai-sym-actions">
-                          <Button
-                            size="small"
-                            icon={isSaved ? <CheckCircleOutlined /> : <PlusOutlined />}
-                            disabled={isSaved}
-                            data-testid={`ai-save-symbol-btn-${idx}`}
-                            onClick={() => {
-                              saveSingleStagedSymbol(sym, false)
-                            }}
-                          >
-                            {isSaved ? '已存入「我的图元」' : '存入「我的图元」'}
-                          </Button>
-                          <Button
-                            size="small"
-                            icon={<EditOutlined />}
-                            data-testid={`ai-edit-symbol-btn-${idx}`}
-                            onClick={() => onOpenSymbolMaker(sym)}
-                          >
-                            去制作器微调
-                          </Button>
-                        </div>
+                        <Button
+                          danger
+                          size="small"
+                          icon={<StopOutlined />}
+                          data-testid="ai-direct-stop-btn"
+                          onClick={handleStopDirect}
+                        >
+                          停止
+                        </Button>
                       </div>
-                    )
-                  })}
-                </div>
-              )}
-
-              {/* 暂存电路图确认区 */}
-              {stageResult.stagedDrawing && (
-                <div
-                  className="dx-ai-staged-drawing"
-                  data-testid="ai-staged-drawing-card"
-                >
-                  <div className="dx-ai-drawing-head">
-                    <strong title={stageResult.summary.pageName}>
-                      {stageResult.summary.pageName}
-                    </strong>
-                    <span>
-                      母线 {stageResult.summary.busCount} · 设备{' '}
-                      {stageResult.summary.deviceCount} · 连线{' '}
-                      {stageResult.summary.edgeCount}
-                    </span>
-                  </div>
-
-                  {previewCompiled && (
-                    <div className="dx-ai-mini-preview">
-                      <DslLiveSvgPreview compiled={previewCompiled} theme={theme} />
-                    </div>
-                  )}
-
-                  <div className="dx-ai-target-block">
-                    <span className="dx-ai-target-label">写入目标</span>
-                    <div
-                      className="dx-ai-target-radios"
-                      role="radiogroup"
-                      aria-label="电路图应用位置"
-                      data-testid="ai-target-group"
-                    >
-                      {isCurrentPageEmpty ? (
-                        <>
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={targetMode === 'current'}
-                            data-testid="ai-target-current"
-                            className={`dx-ai-target-opt${targetMode === 'current' ? ' is-selected' : ''}`}
-                            onClick={() => setTargetMode('current')}
-                          >
-                            写入当前页
-                          </button>
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={targetMode === 'newPage'}
-                            disabled={atPageLimit}
-                            data-testid="ai-target-newpage"
-                            className={`dx-ai-target-opt${targetMode === 'newPage' ? ' is-selected' : ''}`}
-                            title={
-                              atPageLimit
-                                ? '工程已达 20 页上限'
-                                : '保留当前空白页并新建子页'
-                            }
-                            onClick={() => setTargetMode('newPage')}
-                          >
-                            新建子页
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={targetMode === 'newPage'}
-                            disabled={atPageLimit}
-                            data-testid="ai-target-newpage"
-                            className={`dx-ai-target-opt${targetMode === 'newPage' ? ' is-selected' : ''}`}
-                            title={
-                              atPageLimit
-                                ? '工程已达 20 页上限，请改选覆盖当前页或先删旧页'
-                                : '新建子页写入，不改动当前页原有图形'
-                            }
-                            onClick={() => setTargetMode('newPage')}
-                          >
-                            新建子页（推荐）
-                          </button>
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={targetMode === 'replace'}
-                            data-testid="ai-target-replace"
-                            className={`dx-ai-target-opt${targetMode === 'replace' ? ' is-selected' : ''}`}
-                            title="覆盖当前页（支持按 1 次 Ctrl/⌘+Z 完整恢复）"
-                            onClick={() => setTargetMode('replace')}
-                          >
-                            覆盖当前页
-                          </button>
-                        </>
-                      )}
-                    </div>
-                    {atPageLimit && (
-                      <span
-                        className="dx-ai-page-limit-hint"
-                        data-testid="ai-page-limit-hint"
-                      >
-                        工程已达 20 页上限，无法新建子页，请选择覆盖当前页或先删除旧页
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="dx-ai-drawing-actions">
-                    {!hasBothArtifacts && (
+                    ) : (
                       <Button
                         type="primary"
-                        data-testid="ai-apply-drawing-btn"
+                        block
+                        icon={<SendOutlined />}
+                        data-testid="ai-direct-send-btn"
                         className="dx-ai-primary-btn"
-                        onClick={handleApplyDrawingOnly}
+                        onClick={() => void handleRunDirectGeneration()}
                       >
-                        应用到画布
+                        立即生成
                       </Button>
                     )}
-                    {hasBothArtifacts && (
-                      <Tooltip title="仅将电路图应用到目标页（推荐使用下方「全部应用」同步把新图元入库）">
-                        <Button
-                          data-testid="ai-apply-drawing-btn"
-                          onClick={handleApplyDrawingOnly}
-                        >
-                          仅应用到画布
-                        </Button>
-                      </Tooltip>
-                    )}
-                    <Button
-                      data-testid="ai-open-in-dsl-btn"
-                      onClick={handleFineTuneInDslModal}
-                    >
-                      在 DSL 窗口微调
-                    </Button>
                   </div>
-                </div>
-              )}
+                )}
 
-              {/* 两者兼有主按钮：先入库新图元，再落盘电路图 */}
-              {hasBothArtifacts && (
-                <Button
-                  type="primary"
-                  block
-                  data-testid="ai-apply-all-btn"
-                  className="dx-ai-primary-btn dx-ai-apply-all"
-                  onClick={handleApplyAll}
-                >
-                  全部应用（存入图元库并生成电路图）
-                </Button>
-              )}
-            </section>
-          )}
+                {mode === 'nokey' && fallbackPromptText && (
+                  <div className="dx-ai-fallback-copy" data-testid="ai-prompt-fallback-box">
+                    <span>请全选复制以下提示词：</span>
+                    <Input.TextArea
+                      readOnly
+                      rows={3}
+                      aria-label="免 Key 提示词兜底复制框"
+                      value={fallbackPromptText}
+                      onFocus={e => e.currentTarget.select()}
+                    />
+                  </div>
+                )}
+              </section>
 
-          {/* 沙箱校验未通过 / 纯闲聊报错卡片 */}
-          {stageResult && !stageResult.ok && (
-            <section
-              ref={resultSectionRef}
-              className="dx-ai-error-card"
-              role="alert"
-              data-testid="ai-stage-error-card"
-            >
-              <div className="dx-ai-error-head">
-                <ExclamationCircleOutlined aria-hidden />
-                <strong>未通过安全沙箱校验（原画布 0 改动）</strong>
-              </div>
-              <ul className="dx-ai-error-list">
-                {stageResult.errors.slice(0, 8).map((err, idx) => (
-                  <li key={`${err.code}-${idx}`}>
-                    {err.line !== undefined ? `第 ${err.line} 行：` : ''}
-                    {err.field ? `[${err.field}] ` : ''}
-                    {err.message}
-                  </li>
-                ))}
-              </ul>
-              <Button
-                block
-                icon={<CopyOutlined />}
-                data-testid="ai-copy-repair-btn"
-                className="dx-ai-rescue-btn"
-                onClick={() => void handleCopyRepairPrompt()}
-              >
-                复制纠错提示词重试
-              </Button>
-              {fallbackRepairText && (
-                <div
-                  className="dx-ai-fallback-copy"
-                  data-testid="ai-repair-fallback-box"
-                >
+              {/* 免 Key 粘贴区 */}
+              {mode === 'nokey' && (
+                <section className="dx-ai-section" aria-label="粘贴 AI 回复">
+                  <div className="dx-ai-section-head">
+                    <span className="dx-ai-section-title">粘贴 AI 回复并预演</span>
+                  </div>
                   <Input.TextArea
-                    readOnly
-                    rows={3}
-                    aria-label="纠错提示词兜底复制框"
-                    value={fallbackRepairText}
-                    onFocus={e => e.currentTarget.select()}
+                    aria-label="粘贴 AI 回复内容"
+                    data-testid="ai-paste-reply-input"
+                    className="dx-ai-textarea is-mono"
+                    autoSize={{ minRows: 3, maxRows: 7 }}
+                    value={pastedReply}
+                    placeholder={
+                      effectiveScope === 'patch'
+                        ? '粘贴 AI 回复的 EditOp JSON 或全文（先在沙箱预演展示变更清单，确认前绝不改动原画布）'
+                        : '将豆包 / DeepSeek / Kimi 回复的全文直接粘贴到这里'
+                    }
+                    onChange={e => setPastedReply(e.target.value)}
+                    onPaste={e => {
+                      const clipText = e.clipboardData?.getData('text/plain') ?? ''
+                      if (!clipText.trim()) return
+                      const target = e.currentTarget
+                      const start = target.selectionStart ?? pastedReply.length
+                      const end = target.selectionEnd ?? pastedReply.length
+                      const mergedText =
+                        pastedReply.slice(0, start) + clipText + pastedReply.slice(end)
+                      e.preventDefault()
+                      setPastedReply(mergedText)
+                      runStagingOnPastedText(mergedText)
+                    }}
+                  />
+                  <Button
+                    block
+                    data-testid="ai-parse-reply-btn"
+                    className="dx-ai-secondary-btn"
+                    onClick={() => runStagingOnPastedText(pastedReply)}
+                  >
+                    解析回复
+                  </Button>
+                </section>
+              )}
+
+              {/* 直连异常卡片 */}
+              {mode === 'direct' && directClientError && (
+                <section
+                  className="dx-ai-error-card"
+                  role="alert"
+                  data-testid="ai-direct-error-card"
+                >
+                  <div className="dx-ai-error-head">
+                    <ExclamationCircleOutlined aria-hidden />
+                    <strong>直连请求未完成</strong>
+                  </div>
+                  <p className="dx-ai-error-msg">{directClientError.message}</p>
+                  {directClientError.canFallbackToCopyPrompt && (
+                    <Button
+                      block
+                      icon={<CopyOutlined />}
+                      data-testid="ai-rescue-to-nokey-btn"
+                      className="dx-ai-rescue-btn"
+                      onClick={() => void handleRescueToNoKey()}
+                    >
+                      改用免 Key 复制本次提示词
+                    </Button>
+                  )}
+                </section>
+              )}
+
+              {/* 局部改图确认卡 / 局部改图出错拦截卡 */}
+              {stagedLocalEdit && (
+                <div ref={el => { resultSectionRef.current = el }}>
+                  <LocalEditConfirmCard
+                    staged={stagedLocalEdit}
+                    mode={mode}
+                    busy={Boolean(runningPhase)}
+                    fallbackRepairText={fallbackRepairText}
+                    onConfirmApply={handleConfirmApplyLocalEdit}
+                    onCancel={handleCancelLocalEdit}
+                    onAutoFix={() => void handleAutoFixLocalEdit()}
+                    onApplyPartial={handleApplyPartialLocalEdit}
                   />
                 </div>
               )}
-            </section>
-          )}
-        </div>
 
-        {mode === 'nokey' && (
-          <footer className="dx-ai-footer">
-            <button
-              type="button"
-              className="dx-ai-switch-guide"
-              data-testid="ai-guide-to-direct"
-              onClick={() => setMode('direct')}
-            >
-              已有免费 Key 或本地 Ollama？切到「直连 AI」直聊 →
-            </button>
-          </footer>
+              {/* 整页 DSL / 自定义图元确认卡片 */}
+              {stageResult && stageResult.ok && (
+                <section
+                  ref={resultSectionRef}
+                  className="dx-ai-confirm-card"
+                  aria-label="生成结果确认"
+                  data-testid="ai-result-confirm-card"
+                >
+                  <div className="dx-ai-confirm-summary" data-testid="ai-result-summary">
+                    <CheckCircleOutlined className="dx-ai-ok-ico" aria-hidden />
+                    <div className="dx-ai-summary-text">
+                      <strong>{buildResultQuantifiedSummary(stageResult)}</strong>
+                      {autoRepairedBadge && (
+                        <span
+                          className="dx-ai-repaired-pill"
+                          data-testid="ai-auto-repaired-pill"
+                        >
+                          已自动纠错通过
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {stageResult.stagedSymbols.length > 0 && (
+                    <div className="dx-ai-staged-symbols">
+                      {stageResult.stagedSymbols.map((sym, idx) => {
+                        const isSaved = Boolean(savedSymbolIdMap[sym.id])
+                        const hasDuplicate =
+                          !isSaved &&
+                          Boolean(findDuplicateSymbolByName(personalSymbols, sym.name))
+                        const chosenStrategy =
+                          conflictStrategyBySymId[sym.id] ?? 'keepBoth'
+
+                        return (
+                          <div
+                            key={sym.id}
+                            className="dx-ai-symbol-item"
+                            data-testid={`ai-staged-symbol-${idx}`}
+                          >
+                            <div className="dx-ai-symbol-main">
+                              <div
+                                className={`dx-ai-sym-thumb${theme === 'dark' ? ' is-dark' : ''}`}
+                              >
+                                <img src={sym.svgSrc} alt={sym.name} />
+                                {sym.ports.map((port, pIdx) => (
+                                  <span
+                                    key={`${port.name ?? pIdx}-${pIdx}`}
+                                    className="dx-ai-port-dot"
+                                    style={{
+                                      left: `${port.rx * 100}%`,
+                                      top: `${port.ry * 100}%`
+                                    }}
+                                    title={`端口 ${pIdx + 1}: ${port.name ?? `P${pIdx + 1}`} (${port.dir ?? ''})`}
+                                  />
+                                ))}
+                              </div>
+
+                              <div className="dx-ai-sym-meta">
+                                <div className="dx-ai-sym-name" title={sym.name}>
+                                  <strong>{sym.name}</strong>
+                                  {isSaved && <span className="dx-ai-saved-tag">已入库</span>}
+                                </div>
+                                <span
+                                  className="dx-ai-sym-sub"
+                                  title={`${sym.category} · ${sym.ports.length} 个接线端口`}
+                                >
+                                  {sym.category} · {sym.ports.length} 个接线端口
+                                </span>
+                              </div>
+                            </div>
+
+                            {hasDuplicate && (
+                              <div
+                                className="dx-ai-conflict-row"
+                                role="radiogroup"
+                                aria-label={`同名图元 ${sym.name} 处理方式`}
+                              >
+                                <span>库内已存在同名：</span>
+                                <div className="dx-ai-conflict-pills">
+                                  <button
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={chosenStrategy === 'keepBoth'}
+                                    data-testid={`ai-conflict-keepboth-${idx}`}
+                                    className={chosenStrategy === 'keepBoth' ? 'is-selected' : ''}
+                                    onClick={() =>
+                                      setConflictStrategyBySymId(prev => ({
+                                        ...prev,
+                                        [sym.id]: 'keepBoth'
+                                      }))
+                                    }
+                                  >
+                                    另存副本
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={chosenStrategy === 'overwrite'}
+                                    data-testid={`ai-conflict-overwrite-${idx}`}
+                                    className={chosenStrategy === 'overwrite' ? 'is-selected' : ''}
+                                    onClick={() =>
+                                      setConflictStrategyBySymId(prev => ({
+                                        ...prev,
+                                        [sym.id]: 'overwrite'
+                                      }))
+                                    }
+                                  >
+                                    覆盖同名
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="dx-ai-sym-actions">
+                              <Button
+                                size="small"
+                                icon={isSaved ? <CheckCircleOutlined /> : <PlusOutlined />}
+                                disabled={isSaved}
+                                data-testid={`ai-save-symbol-btn-${idx}`}
+                                onClick={() => saveSingleStagedSymbol(sym, false)}
+                              >
+                                {isSaved ? '已存入「我的图元」' : '存入「我的图元」'}
+                              </Button>
+                              <Button
+                                size="small"
+                                icon={<EditOutlined />}
+                                data-testid={`ai-edit-symbol-btn-${idx}`}
+                                onClick={() => onOpenSymbolMaker(sym)}
+                              >
+                                去制作器微调
+                              </Button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {stageResult.stagedDrawing && (
+                    <div
+                      className="dx-ai-staged-drawing"
+                      data-testid="ai-staged-drawing-card"
+                    >
+                      <div className="dx-ai-drawing-head">
+                        <strong title={stageResult.summary.pageName}>
+                          {stageResult.summary.pageName}
+                        </strong>
+                        <span>
+                          母线 {stageResult.summary.busCount} · 设备{' '}
+                          {stageResult.summary.deviceCount} · 连线{' '}
+                          {stageResult.summary.edgeCount}
+                        </span>
+                      </div>
+
+                      {previewCompiled && (
+                        <div className="dx-ai-mini-preview">
+                          <DslLiveSvgPreview compiled={previewCompiled} theme={theme} />
+                        </div>
+                      )}
+
+                      <div className="dx-ai-target-block">
+                        <span className="dx-ai-target-label">写入目标</span>
+                        <div
+                          className="dx-ai-target-radios"
+                          role="radiogroup"
+                          aria-label="电路图应用位置"
+                          data-testid="ai-target-group"
+                        >
+                          {isCurrentPageEmpty ? (
+                            <>
+                              <button
+                                type="button"
+                                role="radio"
+                                aria-checked={targetMode === 'current'}
+                                data-testid="ai-target-current"
+                                className={`dx-ai-target-opt${targetMode === 'current' ? ' is-selected' : ''}`}
+                                onClick={() => setTargetMode('current')}
+                              >
+                                写入当前页
+                              </button>
+                              <button
+                                type="button"
+                                role="radio"
+                                aria-checked={targetMode === 'newPage'}
+                                disabled={atPageLimit}
+                                data-testid="ai-target-newpage"
+                                className={`dx-ai-target-opt${targetMode === 'newPage' ? ' is-selected' : ''}`}
+                                onClick={() => setTargetMode('newPage')}
+                              >
+                                新建子页
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                role="radio"
+                                aria-checked={targetMode === 'newPage'}
+                                disabled={atPageLimit}
+                                data-testid="ai-target-newpage"
+                                className={`dx-ai-target-opt${targetMode === 'newPage' ? ' is-selected' : ''}`}
+                                onClick={() => setTargetMode('newPage')}
+                              >
+                                新建子页（推荐）
+                              </button>
+                              <button
+                                type="button"
+                                role="radio"
+                                aria-checked={targetMode === 'replace'}
+                                data-testid="ai-target-replace"
+                                className={`dx-ai-target-opt${targetMode === 'replace' ? ' is-selected' : ''}`}
+                                onClick={() => setTargetMode('replace')}
+                              >
+                                覆盖当前页
+                              </button>
+                            </>
+                          )}
+                        </div>
+                        {atPageLimit && (
+                          <span
+                            className="dx-ai-page-limit-hint"
+                            data-testid="ai-page-limit-hint"
+                          >
+                            工程已达 20 页上限，无法新建子页，请选择覆盖当前页或先删除旧页
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="dx-ai-drawing-actions">
+                        {!hasBothArtifacts && (
+                          <Button
+                            type="primary"
+                            data-testid="ai-apply-drawing-btn"
+                            className="dx-ai-primary-btn"
+                            onClick={handleApplyDrawingOnly}
+                          >
+                            应用到画布
+                          </Button>
+                        )}
+                        {hasBothArtifacts && (
+                          <Tooltip title="仅将电路图应用到目标页（推荐使用下方「全部应用」同步把新图元入库）">
+                            <Button
+                              data-testid="ai-apply-drawing-btn"
+                              onClick={handleApplyDrawingOnly}
+                            >
+                              仅应用到画布
+                            </Button>
+                          </Tooltip>
+                        )}
+                        <Button
+                          data-testid="ai-open-in-dsl-btn"
+                          onClick={handleSwitchToDslCodeTab}
+                        >
+                          改代码
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {hasBothArtifacts && (
+                    <Button
+                      type="primary"
+                      block
+                      data-testid="ai-apply-all-btn"
+                      className="dx-ai-primary-btn dx-ai-apply-all"
+                      onClick={handleApplyAll}
+                    >
+                      全部应用（存入图元库并生成电路图）
+                    </Button>
+                  )}
+                </section>
+              )}
+
+              {stageResult && !stageResult.ok && (
+                <section
+                  ref={resultSectionRef}
+                  className="dx-ai-error-card"
+                  role="alert"
+                  data-testid="ai-stage-error-card"
+                >
+                  <div className="dx-ai-error-head">
+                    <ExclamationCircleOutlined aria-hidden />
+                    <strong>未通过安全沙箱校验（原画布 0 改动）</strong>
+                  </div>
+                  <ul className="dx-ai-error-list">
+                    {stageResult.errors.slice(0, 8).map((err, idx) => (
+                      <li key={`${err.code}-${idx}`}>
+                        {err.line !== undefined ? `第 ${err.line} 行：` : ''}
+                        {err.field ? `[${err.field}] ` : ''}
+                        {err.message}
+                      </li>
+                    ))}
+                  </ul>
+                  <Button
+                    block
+                    icon={<CopyOutlined />}
+                    data-testid="ai-copy-repair-btn"
+                    className="dx-ai-rescue-btn"
+                    onClick={() => void handleCopyRepairPrompt()}
+                  >
+                    复制纠错提示词重试
+                  </Button>
+                  {fallbackRepairText && (
+                    <div
+                      className="dx-ai-fallback-copy"
+                      data-testid="ai-repair-fallback-box"
+                    >
+                      <Input.TextArea
+                        readOnly
+                        rows={3}
+                        aria-label="纠错提示词兜底复制框"
+                        value={fallbackRepairText}
+                        onFocus={e => e.currentTarget.select()}
+                      />
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
+
+            {mode === 'nokey' && (
+              <footer className="dx-ai-footer">
+                <button
+                  type="button"
+                  className="dx-ai-switch-guide"
+                  data-testid="ai-guide-to-direct"
+                  onClick={() => setMode('direct')}
+                >
+                  已有免费 Key 或本地 Ollama？切到「直连 AI」直聊 →
+                </button>
+              </footer>
+            )}
+          </>
         )}
       </aside>
     </>

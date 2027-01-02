@@ -406,7 +406,8 @@ export function FileMenuPanel({ controller, onDone }: { controller: FileControll
         })}
       >
         <span className="dx-menu-icon" aria-hidden="true"><CodeOutlined /></span>
-        <span className="dx-menu-label">从文本 DSL 生成</span>
+        <span className="dx-menu-label">智能出图</span>
+        <span aria-hidden="true" className="dx-key-hint">{hint('智能出图')}</span>
       </button>
 
       <Divider className="dx-menu-divider" />

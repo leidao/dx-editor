@@ -13,7 +13,7 @@ import { IPointerEvent, Vector2, type Object2D } from '@/dxCanvas'
 import { canonicalizeDraftObjects, insertRecordsCommand } from '../commands/editorCommands'
 import { getCommandHost } from '../commands/runtime'
 import { EditorEvent, KeyEvent, PointerEvent } from '../event'
-import { remapWireConnections } from '../wireConnections'
+import { remapCopiedLabelAnchors, remapWireConnections } from '../wireConnections'
 import { assertAppend } from '@/monitor/document'
 /** 放置剪贴板图形 */
 export default class ToolPasteGraph extends ToolBase {
@@ -36,6 +36,7 @@ export default class ToolPasteGraph extends ToolBase {
       return element
     })
     remapWireConnections(children, placed)
+    remapCopiedLabelAnchors(children, placed)
     const records = canonicalizeDraftObjects(placed)
     for (const draft of placed) draft.destroy()
     try {

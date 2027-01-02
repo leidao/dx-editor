@@ -73,8 +73,8 @@ export function InsertMenuPanel({ onDone }: { onDone: () => void }) {
               </button>
               <button
                 type="button"
-                aria-label="从文本 DSL 生成"
-                title="使用声明式文本 DSL 一键自动排版生成主接线图或工艺流程图"
+                aria-label="智能出图"
+                title="打开智能出图抽屉（AI 局部改图 / 整页生成 / 文本代码）"
                 onClick={() => {
                   if (!editor) return
                   onDone()
@@ -82,7 +82,8 @@ export function InsertMenuPanel({ onDone }: { onDone: () => void }) {
                 }}
               >
                 <CodeOutlined />
-                <span>从文本 DSL 生成</span>
+                <span>智能出图</span>
+                <small aria-hidden="true">{hint('智能出图')}</small>
               </button>
             </>
           )}

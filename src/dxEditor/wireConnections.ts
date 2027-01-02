@@ -1,3 +1,4 @@
+import { getLabelAnchor, withLabelAnchor } from '#core/doc/anchor'
 import type { Tx } from '#core/doc/types'
 import {
   applyAffineToPoint,
@@ -318,6 +319,35 @@ export function remapWireConnections(originals: Object2D[], copies: Object2D[]) 
       const mapped = idMap.get(connection.targetId)
       if (mapped && mapped !== copy.uuid) connection.targetId = mapped
       else delete connections[end]
+    }
+  }
+}
+
+/** 复制宿主与附属标签时重映射克隆标签的 userData.anchor.id；若仅单独复制了标签本身则拆为独立文字防瞬移吸回 */
+export function remapCopiedLabelAnchors(originals: Object2D[], copies: Object2D[]): void {
+  const idMap = new Map<string, string>()
+  const pairs: [Object2D, Object2D][] = originals.map((item, index) => [item, copies[index]])
+  for (let index = 0; index < pairs.length; index++) {
+    const [original, copy] = pairs[index]
+    if (!original || !copy) continue
+    idMap.set(original.uuid, copy.uuid)
+    if (original instanceof Group && copy instanceof Group) {
+      original.children.forEach((child, childIndex) => pairs.push([child, copy.children[childIndex]]))
+    }
+  }
+  for (const [, copy] of pairs) {
+    if (!copy) continue
+    const anchor = getLabelAnchor(copy)
+    if (!anchor) continue
+    const mappedHost = idMap.get(anchor.id)
+    if (mappedHost && mappedHost !== copy.uuid) {
+      copy.userData = withLabelAnchor(copy.userData, {
+        id: mappedHost,
+        dx: anchor.dx,
+        dy: anchor.dy
+      })
+    } else {
+      copy.userData = withLabelAnchor(copy.userData, null)
     }
   }
 }

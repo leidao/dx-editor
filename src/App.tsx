@@ -45,7 +45,6 @@ const DataManager = lazyRecoverable(() => import('@/monitor/manager'))
 const Preview = lazyRecoverable(() => import('@/monitor/preview'))
 const TableDialog = lazyRecoverable(() => import('@/dxEditor/components/TableDialog'))
 const SymbolMakerModal = lazyRecoverable(() => import('@/dxEditor/customSymbol/SymbolMakerModal'))
-const DslGeneratorModal = lazyRecoverable(() => import('@/dxEditor/dsl/DslGeneratorModal'))
 const DeliveryModal = lazyRecoverable(() => import('@/dxEditor/delivery/DeliveryModal'))
 const AiAssistantDrawer = lazyRecoverable(() => import('@/dxEditor/ai/AiAssistantDrawer'))
 const BayDialog = lazyRecoverable(() => import('@/monitor/bays/BayDialog'))
@@ -491,11 +490,14 @@ export default function App() {
   const [bayOpen, setBayOpen] = useState(false)
   const [table, setTable] = useState<TableRequest>()
   const [symbolMaker, setSymbolMaker] = useState<SymbolMakerRequest>()
-  const [dslModalOpen, setDslModalOpen] = useState(false)
-  const [dslInitialSource, setDslInitialSource] = useState<string>()
   const [deliveryOpen, setDeliveryOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [mountedAi, setMountedAi] = useState(false)
+  const [smartDrawerReq, setSmartDrawerReq] = useState<{
+    seq: number
+    tab: 'ai' | 'dsl'
+    dslSource?: string
+  } | null>(null)
   const savedRightBeforeAiRef = useRef<boolean | null>(null)
   const [layerFocus, setLayerFocus] = useState<LayerFocus>()
   const [left, setLeft] = usePanel(880, 820)
@@ -631,11 +633,21 @@ export default function App() {
         ui.current.message.error('打开图元制作器失败，' + (error as Error).message)
       })
     })
-    view.addEventListener(EditorEvent.OPEN_DSL, () => {
+    view.addEventListener(EditorEvent.OPEN_DSL, (event: EditorEvent & { initialTab?: 'ai' | 'dsl' }) => {
       if (view.selector.editing) view.selector.closeInnerEditor()
       view.finishTool()
-      setDslInitialSource(undefined)
-      setDslModalOpen(true)
+      if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+        if (!panelsRef.current.aiOpen) {
+          savedRightBeforeAiRef.current = panelsRef.current.right
+          if (panelsRef.current.right) panelActionsRef.current.setRight(false)
+        }
+      } else {
+        panelActionsRef.current.setLeft(false)
+        panelActionsRef.current.setRight(false)
+      }
+      setSmartDrawerReq({ seq: Date.now(), tab: event.initialTab ?? 'ai' })
+      setMountedAi(true)
+      setAiOpen(true)
     })
     view.addEventListener(EditorEvent.OPEN_DELIVERY, () => {
       if (view.selector.editing) view.selector.closeInnerEditor()
@@ -662,7 +674,7 @@ export default function App() {
   // The editor mutates in place. Reinspect on history revisions, not on every selection or pan.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const inspection = useMemo(() => editor && inspectDrawing(editor.docStore.doc), [editor, revision])
-  const blocked = !!(manager || preview || nodemapOpen || checking || bayOpen || table || symbolMaker || dslModalOpen || deliveryOpen)
+  const blocked = !!(manager || preview || nodemapOpen || checking || bayOpen || table || symbolMaker || deliveryOpen)
   useLayoutEffect(() => {
     editor?.setSuspended(blocked)
     if (workspace.current) workspace.current.inert = !!(preview || nodemapOpen)
@@ -678,22 +690,25 @@ export default function App() {
     }
   }, [editor, left, right, aiOpen])
 
-  const openAiDrawer = () => {
-    if (aiOpen) return
+  const openSmartDrawer = (tab: 'ai' | 'dsl' = 'ai', dslSource?: string) => {
     if (editor?.selector.editing) editor.selector.closeInnerEditor()
-    if (typeof window !== 'undefined' && window.innerWidth >= 768) {
-      savedRightBeforeAiRef.current = right
-      if (right) setRight(false)
-    } else {
-      setLeft(false)
-      setRight(false)
+    if (!aiOpen) {
+      if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+        savedRightBeforeAiRef.current = right
+        if (right) setRight(false)
+      } else {
+        setLeft(false)
+        setRight(false)
+      }
     }
+    setSmartDrawerReq({ seq: Date.now(), tab, dslSource })
     setMountedAi(true)
     setAiOpen(true)
   }
 
   const closeAiDrawer = () => {
     if (!aiOpen) return
+    editor?.setAiPreviewOverlay(null)
     setAiOpen(false)
     if (
       typeof window !== 'undefined' &&
@@ -710,7 +725,7 @@ export default function App() {
 
   const toggleAiDrawer = () => {
     if (aiOpen) closeAiDrawer()
-    else openAiDrawer()
+    else openSmartDrawer('ai')
   }
 
   const toggleAiRef = useRef(toggleAiDrawer)
@@ -721,35 +736,14 @@ export default function App() {
   useEffect(() => {
     if (!editor) return
     editor.keybord.register({
-      name: 'AI 助手',
+      name: '智能出图',
       keyboard: 'ctrl+j',
       action: () => {
-        if (!blockedRef.current) toggleAiRef.current()
+        if (!blockedRef.current && !editor.selector.editing) toggleAiRef.current()
       }
     })
-    const onWindowKeyDown = (event: KeyboardEvent) => {
-      if (blockedRef.current || event.isComposing || event.defaultPrevented) return
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.shiftKey &&
-        !event.altKey &&
-        (event.key.toLowerCase() === 'j' || event.code === 'KeyJ')
-      ) {
-        const target = event.target as HTMLElement | null
-        const inField =
-          Boolean(target?.isContentEditable) ||
-          Boolean(target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-        if (inField || editor.selector.editing) {
-          event.preventDefault()
-          event.stopPropagation()
-          toggleAiRef.current()
-        }
-      }
-    }
-    window.addEventListener('keydown', onWindowKeyDown)
     return () => {
-      editor.keybord.unRegister('AI 助手')
-      window.removeEventListener('keydown', onWindowKeyDown)
+      editor.keybord.unRegister('智能出图')
     }
   }, [editor])
   useEffect(() => {
@@ -1008,11 +1002,11 @@ export default function App() {
             <span className="dx-rail-spacer" aria-hidden="true" />
             <span className="dx-rail-divider" aria-hidden="true" />
 
-            <Tooltip placement="right" title={aiOpen ? '收起 AI 助手 (Ctrl/⌘+J)' : 'AI 助手 (Ctrl/⌘+J)'} arrow={false}>
+            <Tooltip placement="right" title={aiOpen ? '收起智能出图 (Ctrl/⌘+J)' : '智能出图 (Ctrl/⌘+J)'} arrow={false}>
               <button
                 type="button"
                 className="dx-rail-btn dx-rail-ai-btn"
-                aria-label="AI 助手"
+                aria-label="智能出图"
                 data-testid="rail-ai-assistant-btn"
                 aria-pressed={aiOpen}
                 onClick={toggleAiDrawer}
@@ -1076,11 +1070,10 @@ export default function App() {
                     onPointerDown={event => event.stopPropagation()}
                     onClick={() => {
                       editor.finishTool()
-                      setDslInitialSource(undefined)
-                      setDslModalOpen(true)
+                      openSmartDrawer('dsl')
                     }}
                   >
-                    从文本 DSL 快速出图
+                    智能出图（AI / 文本代码）
                   </button>
                 </div>
               </div>
@@ -1125,12 +1118,8 @@ export default function App() {
                 editor={editor}
                 open={aiOpen}
                 revision={revision}
+                openRequest={smartDrawerReq}
                 onClose={closeAiDrawer}
-                onOpenDslModal={dslText => {
-                  editor.finishTool()
-                  setDslInitialSource(dslText)
-                  setDslModalOpen(true)
-                }}
                 onOpenSymbolMaker={stagedSym => {
                   const existingLib = listCustomSymbols()
                   const savedMatch = existingLib.find(item => item.id === stagedSym.id)
@@ -1176,24 +1165,6 @@ export default function App() {
                 setLeft(true)
               }
             }}
-          />
-        </LazyChunkBoundary>
-      )}
-      {dslModalOpen && editor && (
-        <LazyChunkBoundary
-          onError={() => {
-            setDslModalOpen(false)
-            setDslInitialSource(undefined)
-          }}
-        >
-          <DslGeneratorModal
-            editor={editor}
-            initialSource={dslInitialSource}
-            onClose={() => {
-              setDslModalOpen(false)
-              setDslInitialSource(undefined)
-            }}
-            onOpenAi={openAiDrawer}
           />
         </LazyChunkBoundary>
       )}

@@ -105,11 +105,12 @@ test('AC1 + AC2 + AC3: 文本 DSL 三处克制入口、非法语法行号拦截�
   // 顶栏主横条绝不塞独立 DSL 大按钮，入口收敛于空画布快捷按钮、文件菜单、放置菜单
   await expect(page.locator('.dx-header').getByText('DSL')).toHaveCount(0)
 
-  // 1) 验证「工程菜单 → 文件 → 从文本 DSL 生成」入口可正常开关
+  // 1) 验证「工程菜单 → 文件 → 智能出图（切文本代码分页）」入口可正常开关
   await openEngineeringMenu(page, '文件')
-  await page.getByRole('menuitem', { name: '从文本 DSL 生成' }).click()
+  await page.getByRole('menuitem', { name: '智能出图' }).click()
+  await page.getByTestId('smart-tab-dsl').click()
   await expect(page.getByTestId('dsl-generator-modal')).toBeVisible()
-  await page.locator('.dx-dsl-modal .ant-modal-close').click()
+  await page.getByTestId('ai-drawer-close-btn').click()
   await expect(page.getByTestId('dsl-generator-modal')).toBeHidden()
 
   // 2) 从空白画布居中引导区「从文本 DSL 快速出图」打开弹窗，空页默认选中「生成到当前页」
@@ -205,9 +206,10 @@ test('AC1 + AC2 + AC3: 文本 DSL 三处克制入口、非法语法行号拦截�
   await run.getByRole('button', { name: '返回编辑' }).click()
   await expect(run).toBeHidden()
 
-  // 8) 非空页通过「工程菜单 → 放置 → 从文本 DSL 生成」再次打开：默认选中「生成到新建子页（推荐）」
+  // 8) 非空页通过「工程菜单 → 放置 → 智能出图（切文本代码分页）」再次打开：默认选中「生成到新建子页（推荐）」
   await openEngineeringMenu(page, '放置')
-  await page.locator('.dx-insert-menu').getByRole('button', { name: '从文本 DSL 生成' }).click()
+  await page.locator('.dx-insert-menu').getByRole('button', { name: '智能出图' }).click()
+  await page.getByTestId('smart-tab-dsl').click()
   await expect(modal).toBeVisible()
   await expect(modal.getByTestId('dsl-target-newpage')).toHaveAttribute('aria-checked', 'true')
 
@@ -232,7 +234,8 @@ test('AC1 + AC2 + AC3: 文本 DSL 三处克制入口、非法语法行号拦截�
 
   await multiTabs.getByRole('tab', { name: '水务双泵换热站' }).click()
   await openEngineeringMenu(page, '放置')
-  await page.locator('.dx-insert-menu').getByRole('button', { name: '从文本 DSL 生成' }).click()
+  await page.locator('.dx-insert-menu').getByRole('button', { name: '智能出图' }).click()
+  await page.getByTestId('smart-tab-dsl').click()
   await modal.getByTestId('dsl-preset-pv-ess-station').click()
   await modal.getByTestId('dsl-target-replace').click()
   await modal.getByTestId('dsl-generate-submit').click()
@@ -396,7 +399,7 @@ test('AC4 + AC5: 澄江 110kV 运行预览与 ?mode=viewer 历史故障时间轴
 test('AC6 + AC7: 1280×800 / 1024×800 / 390×844 响应式布局零裁切零重叠、移动端 >= 40px 触控高度与宣纸/玄墨双主题 WCAG 对比度 >= 4.5:1', async ({
   page
 }) => {
-  // 1) 1280×800 与 1024×800 下 DSL 弹窗首屏页脚 100% 可见 + 双主题对比度 >= 4.5:1
+  // 1) 1280×800 与 1024×800 下智能出图「文本代码」分页首屏页脚 100% 可见 + 双主题对比度 >= 4.5:1
   for (const vp of [
     { width: 1280, height: 800 },
     { width: 1024, height: 800 }
@@ -404,7 +407,7 @@ test('AC6 + AC7: 1280×800 / 1024×800 / 390×844 响应式布局零裁切零重
     await page.setViewportSize(vp)
     await blank(page)
     await page.getByTestId('blank-open-dsl').click()
-    const dslModal = page.locator('.dx-dsl-modal .ant-modal-content')
+    const dslModal = page.getByTestId('ai-assistant-drawer')
     const footer = page.getByTestId('dsl-modal-footer')
     await expect(dslModal).toBeVisible()
     await expect(footer).toBeVisible()
@@ -415,20 +418,20 @@ test('AC6 + AC7: 1280×800 / 1024×800 / 390×844 响应式布局零裁切零重
     expect(modalBox.y + modalBox.height).toBeLessThanOrEqual(vp.height)
     expect(footerBox.y + footerBox.height).toBeLessThanOrEqual(vp.height)
 
-    expect(await computeContrast(page, '.dx-dsl-modal .ant-modal-title')).toBeGreaterThanOrEqual(4.5)
+    expect(await computeContrast(page, '[data-testid="ai-assistant-drawer"] .dx-ai-title')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '[data-testid="dsl-generate-submit"]')).toBeGreaterThanOrEqual(4.5)
     expect(await computeContrast(page, '[data-testid="dsl-validation-bar"]')).toBeGreaterThanOrEqual(4.5)
-    await page.locator('.dx-dsl-modal .ant-modal-close').click()
+    await page.getByTestId('ai-drawer-close-btn').click()
   }
 
-  // 切至玄墨暗色主题核查 DSL 弹窗对比度
+  // 切至玄墨暗色主题核查智能出图「文本代码」分页对比度
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.getByRole('button', { name: '切换暗色主题' }).click()
   await page.getByTestId('blank-open-dsl').click()
-  expect(await computeContrast(page, '.dx-dsl-modal .ant-modal-title')).toBeGreaterThanOrEqual(4.5)
+  expect(await computeContrast(page, '[data-testid="ai-assistant-drawer"] .dx-ai-title')).toBeGreaterThanOrEqual(4.5)
   expect(await computeContrast(page, '[data-testid="dsl-generate-submit"]')).toBeGreaterThanOrEqual(4.5)
   expect(await computeContrast(page, '[data-testid="dsl-validation-bar"]')).toBeGreaterThanOrEqual(4.5)
-  await page.locator('.dx-dsl-modal .ant-modal-close').click()
+  await page.getByTestId('ai-drawer-close-btn').click()
   await page.getByRole('button', { name: '切换亮色主题' }).click()
 
   // 2) 1280×800 桌面端回放条尺寸（<= 48px 高、<= 780px 宽）、与底部缩放条/顶栏 0 重叠及亮暗对比度 >= 4.5:1

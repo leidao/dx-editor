@@ -50,6 +50,11 @@ import { Ruler, Grid, Guideline } from './objects'
 import { getEditingTextUuid, isVisibleInTree, visibleBounds } from './visibility'
 import { EventDispatcher, IPointerEvent } from '@/dxCanvas/event'
 import Selector from './selector'
+import {
+  AnchorAndAiOverlayLayer,
+  type AiPreviewOverlayBox,
+  type AnchorTetherSnapshot
+} from './selector/anchorAndAiOverlayLayer'
 import { LocateHighlightLayer } from './selector/locateHighlightLayer'
 import { SelectionLayer } from './selector/selectionLayer'
 import { ResizeGesture } from './selector/resize'
@@ -246,6 +251,7 @@ export class EditorView extends EventDispatcher {
   selector = new Selector(this)
   private selectionLayer = new SelectionLayer(this)
   private locateHighlight = new LocateHighlightLayer(this)
+  private overlayLayer = new AnchorAndAiOverlayLayer(this)
   private resizing?: { pointer: number, gesture: ResizeGesture, stop?: StopId }
   private _docStore?: DocStore
   private _sceneSync?: SceneSync
@@ -361,7 +367,7 @@ export class EditorView extends EventDispatcher {
     this.ground.add(this.grid)
     this.addEventListener(EditorEvent.HISTORY_CHANGE, () => this.grid.adaptTo(this.project.background))
     this.ruler = new Ruler(this)
-    this.sky.add(this.guideline, this.selectionLayer, this.locateHighlight)
+    this.sky.add(this.guideline, this.selectionLayer, this.locateHighlight, this.overlayLayer)
     this.vertexEditor = new LineVertexEditor(this)
 
     this.importJson(chengjiangStation())
@@ -806,11 +812,13 @@ export class EditorView extends EventDispatcher {
     if ((this.selector?.list.length ?? 0) > 0 || Boolean(this.selector?.hoverTarget)) return true
     if (this.tool?.activeTool?.pending) return true
     if (this.locateHighlight?.activeTarget) return true
+    if (this.overlayLayer?.hasActiveContent()) return true
     for (const child of this.sky?.children ?? []) {
       if (
         child !== this.guideline &&
         child !== this.selectionLayer &&
         child !== this.locateHighlight &&
+        child !== this.overlayLayer &&
         child !== this.ruler?.group &&
         child.visible
       ) {
@@ -818,6 +826,22 @@ export class EditorView extends EventDispatcher {
       }
     }
     return false
+  }
+
+  isSuspended(): boolean {
+    return Boolean(this.suspended)
+  }
+
+  setAiPreviewOverlay(boxes: readonly AiPreviewOverlayBox[] | null): void {
+    this.overlayLayer?.setAiPreviewBoxes(boxes)
+  }
+
+  getAiPreviewOverlay(): readonly AiPreviewOverlayBox[] {
+    return this.overlayLayer?.getAiPreviewBoxes() ?? []
+  }
+
+  getActiveAnchorTethers(): AnchorTetherSnapshot[] {
+    return this.overlayLayer?.getActiveTethers() ?? []
   }
 
   private renderLayers(skipIdleSky = false) {
@@ -1078,6 +1102,8 @@ export class EditorView extends EventDispatcher {
       if (!pending) {
         if (tool?.type === 'operationGraph') this.selector.cancel()
         else this.finishTool()
+        this.onDomPointerLeave()
+        this.sky?.render?.()
         event.preventDefault()
         return
       }
@@ -1212,8 +1238,18 @@ export class EditorView extends EventDispatcher {
   setSuspended(value: boolean) {
     if (this.suspended === value) return
     this.suspended = value
-    if (!value) return
+    if (!value) {
+      this.sky?.render?.()
+      return
+    }
+    if (this.selector?.hoverTarget) {
+      const prev = this.selector.hoverTarget
+      this.selector.hoverTarget = null
+      this.dispatchEvent(EditorEvent.HOVER, new EditorEvent('hoverLeave', { target: prev }))
+    }
     this.locateHighlight?.clear()
+    this.overlayLayer?.clearAll()
+    this.sky?.render?.()
     this.finishTool()
     this.endSymbolDrag()
     this.generation++
@@ -1510,6 +1546,7 @@ export class EditorView extends EventDispatcher {
     // 1) 结束在途输入（先提交内联文本编辑防丢字并结算停靠点，再中断指针手势与绘制工具）
     this.settlePendingInteraction(false)
     this.locateHighlight?.clear()
+    this.overlayLayer?.clearAll()
     this.generation = (this.generation ?? 0) + 1
 
     // 结算事务可能通过 syncPageSlotsFromStore 替换了 this.pages，必须重新读取最新页槽引用
@@ -1809,6 +1846,7 @@ export class EditorView extends EventDispatcher {
 
   private replaceChildren(children: Object2D[]) {
     this.locateHighlight?.clear()
+    this.overlayLayer?.clearAll()
     this.ensureDocRuntime()
     const canonical = snapshotChildren(children)
     this._sceneSync!.mountPage(this.activePageId, canonical, children)
@@ -1831,6 +1869,7 @@ export class EditorView extends EventDispatcher {
     this._docStore!.resetDoc(nextDoc)
     this._docValidator!.resetFromIndex(this._docStore!.doc, this._docStore!.index)
     this.locateHighlight?.clear()
+    this.overlayLayer?.clearAll()
     this._sceneSync!.mountPage(activeId, canonical, prepared)
     this.syncPageSlotsFromStore()
     this.renderTree(false)
@@ -1917,6 +1956,7 @@ export class EditorView extends EventDispatcher {
   private applyDocument(prepared: Object2D[], project: Project, drawing?: Drawing) {
     this.settlePendingInteraction(true)
     this.locateHighlight?.clear()
+    this.overlayLayer?.clearAll()
     this.generation++
     this.documentGeneration++
     if (this.tool.toolMap.has('operationGraph')) this.tool.setActiveTool('operationGraph')
@@ -2176,6 +2216,17 @@ export class EditorView extends EventDispatcher {
     if (this.downing || this.resizing || this.orbitControler?.hasActivePointers) {
       this.cancelPointer()
     }
+    this.onDomPointerLeave()
+  }
+
+  private onDomPointerLeave = () => {
+    if (this.dragging || this.selector?.dragging) return
+    if (this.selector?.hoverTarget) {
+      const prev = this.selector.hoverTarget
+      this.selector.hoverTarget = null
+      this.dispatchEvent(EditorEvent.HOVER, new EditorEvent('hoverLeave', { target: prev }))
+      this.sky?.render?.()
+    }
   }
 
   listen() {
@@ -2187,7 +2238,11 @@ export class EditorView extends EventDispatcher {
     })
     this.addEventListener(EditorEvent.OPENINNEREDIT, this.sky.render)
     this.addEventListener(EditorEvent.CLOSEINNEREDIT, this.sky.render)
+    this.addEventListener(EditorEvent.SELECTION_CHANGE, () => this.sky?.render?.())
+    this.addEventListener(EditorEvent.HOVER, () => this.sky?.render?.())
+    this.addEventListener(EditorEvent.PAGE_CHANGE, () => this.sky?.render?.())
     this.domElement.addEventListener('contextmenu', this.onContextMenu)
+    this.domElement.addEventListener('pointerleave', this.onDomPointerLeave)
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('blur', this.onWindowBlur)
@@ -2267,6 +2322,7 @@ export class EditorView extends EventDispatcher {
       this.orbitControler?.removeAllListeners?.()
     }
     this.domElement.removeEventListener('contextmenu', this.onContextMenu)
+    this.domElement.removeEventListener('pointerleave', this.onDomPointerLeave)
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
     window.removeEventListener('blur', this.onWindowBlur)
@@ -2274,6 +2330,7 @@ export class EditorView extends EventDispatcher {
     this.pasteData?.destroy()
     this.selectionLayer?.destroy()
     this.locateHighlight?.destroy()
+    this.overlayLayer?.destroy()
     this.unsubscribeTheme?.()
     this.unsubscribeTheme = undefined
     this.unsubscribeFollowTheme?.()

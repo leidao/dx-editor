@@ -832,17 +832,17 @@ test.describe('手机端 390×844 @ DPR=3 两大核心弹窗响应式精修实�
       document.querySelectorAll('.ant-message').forEach(el => el.remove())
     })
 
-    // ==================== 2. DslGeneratorModal 移动端实测 ====================
+    // ==================== 2. 智能出图「文本代码」分页移动端实测 ====================
     await page.getByTestId('blank-open-dsl').click()
-    const dslModal = page.locator('.dx-dsl-modal')
+    const dslModal = page.getByTestId('ai-assistant-drawer')
     await expect(dslModal).toBeVisible()
     await expect(dslModal.getByTestId('dsl-live-preview-svg')).toBeVisible()
 
     const assertDslMobileGeometry = async (modeTag: string) => {
       const m = await page.evaluate(() => {
-        const content = document.querySelector('.dx-dsl-modal .ant-modal-content') as HTMLElement
-        const editorCol = content.querySelector('.dx-dsl-editor-col')!.getBoundingClientRect()
-        const previewCol = content.querySelector('.dx-dsl-preview-col')!.getBoundingClientRect()
+        const content = document.querySelector('[data-testid="ai-assistant-drawer"]') as HTMLElement
+        const editorCol = content.querySelector('.dx-smart-dsl-tools')!.getBoundingClientRect()
+        const previewCol = content.querySelector('.dx-smart-dsl-preview-card')!.getBoundingClientRect()
         const previewSvg = content
           .querySelector('[data-testid="dsl-live-preview-svg"]')!
           .getBoundingClientRect()
@@ -850,7 +850,7 @@ test.describe('手机端 390×844 @ DPR=3 两大核心弹窗响应式精修实�
           .querySelector('[data-testid="dsl-modal-footer"]')!
           .getBoundingClientRect()
         const radios = Array.from(
-          content.querySelectorAll<HTMLButtonElement>('.dx-dsl-target-option')
+          content.querySelectorAll<HTMLButtonElement>('.dx-ai-target-opt')
         ).map(b => ({
           text: (b.textContent || '').trim(),
           scrollW: b.scrollWidth,
@@ -858,7 +858,7 @@ test.describe('手机端 390×844 @ DPR=3 两大核心弹窗响应式精修实�
           rect: b.getBoundingClientRect().toJSON()
         }))
         const btns = Array.from(
-          content.querySelectorAll<HTMLButtonElement>('.dx-dsl-footer-actions .dx-dsl-btn')
+          content.querySelectorAll<HTMLButtonElement>('.dx-smart-dsl-footer-btns .ant-btn')
         ).map(b => b.getBoundingClientRect().toJSON())
         return {
           vw: window.innerWidth,
@@ -908,11 +908,11 @@ test.describe('手机端 390×844 @ DPR=3 两大核心弹窗响应式精修实�
       expect(rectsOverlap(m.btns[0], m.btns[1])).toBe(false)
     }
 
-    // 2a) 空页 DSL 弹窗（亮色）+ 手机端实拍图 2
+    // 2a) 空页智能出图「文本代码」分页（亮色）+ 手机端实拍图 2
     await assertDslMobileGeometry('dsl-empty-light')
     await assertContainerWcagContrast(
       page,
-      '.dx-dsl-modal .ant-modal-content',
+      '[data-testid="ai-assistant-drawer"]',
       'dsl-empty-light@390'
     )
     if (shotsDir) {
@@ -932,7 +932,7 @@ test.describe('手机端 390×844 @ DPR=3 两大核心弹窗响应式精修实�
     await assertDslMobileGeometry('dsl-empty-dark')
     await assertContainerWcagContrast(
       page,
-      '.dx-dsl-modal .ant-modal-content',
+      '[data-testid="ai-assistant-drawer"]',
       'dsl-empty-dark@390'
     )
 
@@ -940,12 +940,13 @@ test.describe('手机端 390×844 @ DPR=3 两大核心弹窗响应式精修实�
     await expect(dslModal).toHaveCount(0)
     await expectDrawing(page, '#dx_container canvas:nth-of-type(2)')
 
-    // 2b) 非空页再次打开 DSL 弹窗：核验较长文案「生成到新建子页（推荐）」在 390×844 下同样零截断零溢出
+    // 2b) 非空页再次打开智能出图「文本代码」分页：核验较长文案「生成到新建子页（推荐）」在 390×844 下同样零截断零溢出
     await openEngineeringMenu(page, '文件')
-    await page.getByRole('menuitem', { name: '从文本 DSL 生成' }).click()
+    await page.getByRole('menuitem', { name: '智能出图' }).click()
+    await page.getByTestId('smart-tab-dsl').click()
     await expect(dslModal).toBeVisible()
     await assertDslMobileGeometry('dsl-nonempty-dark')
-    await dslModal.locator('.ant-modal-close').click()
+    await dslModal.getByTestId('ai-drawer-close-btn').click()
     await expect(dslModal).toHaveCount(0)
   })
 })

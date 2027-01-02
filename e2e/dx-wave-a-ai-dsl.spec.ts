@@ -273,7 +273,7 @@ test.describe('DX-2027Q1-WA: AI 拓扑助手双模式抽屉 + 画布反导出 DS
     const entityBtnBox = (await page
       .getByRole('button', { name: '实体', exact: true })
       .boundingBox())!
-    const aiRailBtn = page.getByRole('button', { name: 'AI 助手', exact: true })
+    const aiRailBtn = page.getByRole('button', { name: '智能出图', exact: true })
     await expect(aiRailBtn).toBeVisible()
     const aiBtnBox = (await aiRailBtn.boundingBox())!
     expect(aiBtnBox.y).toBeGreaterThan(entityBtnBox.y + entityBtnBox.height + 40)
@@ -308,7 +308,8 @@ test.describe('DX-2027Q1-WA: AI 拓扑助手双模式抽屉 + 画布反导出 DS
     await expect(drawer.locator('[data-testid^="ai-demo-pill-"]')).toHaveCount(3)
     await expect(page.getByTestId('ai-demo-pill-2')).toContainText('给当前画布追加两路 10kV 充电桩馈线')
 
-    // 点选示范指令并点击复制提示词：包含内置图元清单与当前画布拓扑 DSL
+    // 切至「重画整页」测试整页拓扑 DSL 提示词复制：包含内置图元清单与当前画布拓扑 DSL
+    await page.getByTestId('ai-scope-full').click()
     await page.getByTestId('ai-demo-pill-0').click()
     await expect(page.getByTestId('ai-ask-input')).toHaveValue(
       '画 10kV 双母线配电室，含母联开关和两路馈线'
@@ -333,8 +334,8 @@ test.describe('DX-2027Q1-WA: AI 拓扑助手双模式抽屉 + 画布反导出 DS
     )
     await expect(confirmCard.locator('.dx-ai-port-dot')).toHaveCount(3)
 
-    // 4) 在输入框聚焦时再按 Control+j 关闭抽屉，并自动恢复之前展开的右侧属性检查器
-    await page.getByTestId('ai-ask-input').focus()
+    // 4) 移出输入框焦点后按 Control+j 关闭抽屉（输入框聚焦时不误拦截），并自动恢复之前展开的右侧属性检查器
+    await aiRailBtn.focus()
     await page.keyboard.press('Control+j')
     await expect(drawer).toBeHidden()
     await expect(page.locator('aside.dx-property-side')).toBeVisible()
@@ -411,9 +412,10 @@ test.describe('DX-2027Q1-WA: AI 拓扑助手双模式抽屉 + 画布反导出 DS
       ;(window as unknown as { __aiXss?: number }).__aiXss = undefined
     })
 
-    await page.getByRole('button', { name: 'AI 助手', exact: true }).click()
+    await page.getByRole('button', { name: '智能出图', exact: true }).click()
     const drawer = page.getByTestId('ai-assistant-drawer')
     await expect(drawer).toBeVisible()
+    await page.getByTestId('ai-scope-full').click()
 
     // 切到「直连 AI」并验证 API Key 分槽严格隔离：给 zhipu 填 Key 后切到 custom 必须为空
     await page.getByTestId('ai-mode-direct').click()
@@ -550,9 +552,10 @@ test.describe('DX-2027Q1-WA: AI 拓扑助手双模式抽屉 + 画布反导出 DS
       localStorage.removeItem('dx-editor-custom-symbols-v1')
     })
 
-    // 1) 先通过 DSL 生成一套包含 2 台设备 + 1 条连线（含 2 个附属标签 = 5 个图形）的基准画布
-    await fileMenu(page, '从文本 DSL 生成')
-    const dslModal = page.locator('.dx-dsl-modal')
+    // 1) 先通过统一「智能出图 -> 文本代码」生成一套包含 2 台设备 + 1 条连线（含 2 个附属标签 = 5 个图形）的基准画布
+    await fileMenu(page, '智能出图')
+    await page.getByTestId('smart-tab-dsl').click()
+    const dslModal = page.getByTestId('dsl-generator-modal')
     await expect(dslModal).toBeVisible()
     await dslModal
       .getByTestId('dsl-source-input')
@@ -572,7 +575,8 @@ test.describe('DX-2027Q1-WA: AI 拓扑助手双模式抽屉 + 画布反导出 DS
     await expect(page.locator('.dx-status')).toContainText('6 个图形')
 
     // ==================== AC5：画布 -> DSL 反向提取 + 跳过装饰提示（且 dsl-lbl-* 零误报）+ 往返生成 ====================
-    await fileMenu(page, '从文本 DSL 生成')
+    await fileMenu(page, '智能出图')
+    await page.getByTestId('smart-tab-dsl').click()
     await expect(dslModal).toBeVisible()
 
     await dslModal.getByTestId('dsl-extract-from-canvas').click()
@@ -603,10 +607,11 @@ test.describe('DX-2027Q1-WA: AI 拓扑助手双模式抽屉 + 画布反导出 DS
     await page.keyboard.press('Escape')
 
     // ==================== AC4：纯闲聊报错零脏数据、非空页默认新建子页、覆盖二次确认与一步 Ctrl+Z ====================
-    await page.getByRole('button', { name: 'AI 助手', exact: true }).click()
+    await page.getByRole('button', { name: '智能出图', exact: true }).click()
     const drawer = page.getByTestId('ai-assistant-drawer')
     await expect(drawer).toBeVisible()
     await page.getByTestId('ai-mode-nokey').click()
+    await page.getByTestId('ai-scope-full').click()
 
     // 1) 粘贴纯闲聊文本：报错提示 + 0 画布/图元库污染
     await page
@@ -657,7 +662,8 @@ test.describe('DX-2027Q1-WA: AI 拓扑助手双模式抽屉 + 画布反导出 DS
     // 4) 新建空白子页（0 个图形），验证空画布点击「从当前画布提取 DSL」绝不清空手写内容，且点「用 AI 帮我写 →」无缝打开 AI 抽屉
     await page.getByRole('button', { name: '新建页面', exact: true }).click()
     await expect(page.locator('.dx-page-tabs__tab-btn')).toHaveCount(3)
-    await fileMenu(page, '从文本 DSL 生成')
+    await fileMenu(page, '智能出图')
+    await page.getByTestId('smart-tab-dsl').click()
     await expect(dslModal).toBeVisible()
     const customHandwritten = '页面 "手写草稿不应被清空"\n电源 S9 "测试电源"'
     await dslModal.getByTestId('dsl-source-input').fill(customHandwritten)
@@ -669,6 +675,7 @@ test.describe('DX-2027Q1-WA: AI 拓扑助手双模式抽屉 + 画布反导出 DS
 
     await dslModal.getByTestId('dsl-switch-to-ai').click()
     await expect(dslModal).toBeHidden()
+    await expect(page.getByTestId('smart-tab-ai')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('ai-assistant-drawer')).toBeVisible()
   })
 
@@ -681,9 +688,10 @@ test.describe('DX-2027Q1-WA: AI 拓扑助手双模式抽屉 + 画布反导出 DS
       await expectDrawing(page, '#dx_container canvas:nth-of-type(2)')
       await page.evaluate(() => localStorage.removeItem('dx-editor-ai-settings-v1'))
 
-      await page.getByRole('button', { name: 'AI 助手', exact: true }).click()
+      await page.getByRole('button', { name: '智能出图', exact: true }).click()
       const drawer = page.getByTestId('ai-assistant-drawer')
       await expect(drawer).toBeVisible()
+      await page.getByTestId('ai-scope-full').click()
       await page.getByTestId('ai-demo-pill-0').click()
       await page.getByTestId('ai-paste-reply-input').fill(VALID_MIXED_AI_REPLY)
       await page.getByTestId('ai-parse-reply-btn').click()
@@ -721,8 +729,9 @@ test.describe('DX-2027Q1-WA: AI 拓扑助手双模式抽屉 + 画布反导出 DS
       await page.getByTestId('ai-drawer-close-btn').click()
       await openEditor(page)
       await expectDrawing(page, '#dx_container canvas:nth-of-type(2)')
-      await fileMenu(page, '从文本 DSL 生成')
-      const dslModal = page.locator('.dx-dsl-modal')
+      await fileMenu(page, '智能出图')
+      await page.getByTestId('smart-tab-dsl').click()
+      const dslModal = page.getByTestId('dsl-generator-modal')
       await expect(dslModal).toBeVisible()
       await dslModal.getByTestId('dsl-extract-from-canvas').click()
       await expect(dslModal.getByTestId('dsl-extract-notice')).toBeVisible()
