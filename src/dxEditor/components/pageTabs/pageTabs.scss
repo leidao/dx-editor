@@ -312,12 +312,12 @@
   }
 }
 
-/* 3. 移动端 < 768px（含 390×844）：单触控下拉胶囊（点击区 >= 38~40px，关闭模糊毛玻璃，外 9px - padding 2px = 内 7px） */
+/* 3. 移动端 < 768px（含 390×844）：单触控下拉胶囊（外高 42px - 2px border - 4px padding = 36px 内容盒，关闭模糊毛玻璃，外 9px - padding 2px = 内 7px） */
 .dx-page-tabs.is-mobile {
   top: 24px;
   left: 24px;
-  height: 40px;
-  min-height: 40px;
+  height: 42px;
+  min-height: 42px;
   max-width: calc(100% - 34px);
   padding: 2px;
   border-radius: 9px;
@@ -326,7 +326,7 @@
 }
 
 .dx-page-tabs__mobile-trigger {
-  height: 36px;
+  height: 100%;
   min-height: 36px;
   max-width: 100%;
   padding: 0 11px;

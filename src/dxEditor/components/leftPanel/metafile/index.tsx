@@ -3,7 +3,7 @@
  * @Author: ldx
  * @Date: 2023-12-21 11:03:37
  */
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { App as AntApp, Empty, Input } from 'antd'
 import FileSaver from 'file-saver'
@@ -163,6 +163,7 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, visible = true, onWidg
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [packImportOpen, setPackImportOpen] = useState(false)
   const [builtinCtxMenu, setBuiltinCtxMenu] = useState<BuiltinContextMenuState | null>(null)
+  const builtinMenuRef = useRef<HTMLDivElement>(null)
 
   const [{ symbols: personalSymbols, recovered: corruptRecovered, corruptRaw }, setLibraryState] =
     useState(() => {
@@ -223,18 +224,42 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, visible = true, onWidg
   }, [visible, editor])
 
   useEffect(() => {
+    if (!visible) {
+      setBuiltinCtxMenu(null)
+    }
+  }, [visible])
+
+  useEffect(() => {
     if (!builtinCtxMenu) return
     const closeMenu = () => setBuiltinCtxMenu(null)
+    const onPointerDown = (event: PointerEvent) => {
+      if (builtinMenuRef.current?.contains(event.target as Node)) return
+      setBuiltinCtxMenu(null)
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setBuiltinCtxMenu(null)
     }
-    window.addEventListener('pointerdown', closeMenu)
+    window.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('blur', closeMenu)
+    window.addEventListener('resize', closeMenu)
     return () => {
-      window.removeEventListener('pointerdown', closeMenu)
+      window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('blur', closeMenu)
+      window.removeEventListener('resize', closeMenu)
+    }
+  }, [builtinCtxMenu])
+
+  useLayoutEffect(() => {
+    if (!builtinCtxMenu || !builtinMenuRef.current || typeof window === 'undefined') return
+    const rect = builtinMenuRef.current.getBoundingClientRect()
+    const maxLeft = Math.max(8, window.innerWidth - rect.width - 8)
+    const maxTop = Math.max(8, window.innerHeight - rect.height - 8)
+    const nextX = Math.max(8, Math.min(builtinCtxMenu.x, maxLeft))
+    const nextY = Math.max(8, Math.min(builtinCtxMenu.y, maxTop))
+    if (nextX !== builtinCtxMenu.x || nextY !== builtinCtxMenu.y) {
+      setBuiltinCtxMenu(prev => (prev ? { ...prev, x: nextX, y: nextY } : null))
     }
   }, [builtinCtxMenu])
 
@@ -361,11 +386,9 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, visible = true, onWidg
   ) => {
     event.preventDefault()
     event.stopPropagation()
-    const maxX = typeof window !== 'undefined' ? Math.max(20, window.innerWidth - 200) : event.clientX
-    const maxY = typeof window !== 'undefined' ? Math.max(20, window.innerHeight - 60) : event.clientY
     setBuiltinCtxMenu({
-      x: Math.min(event.clientX, maxX),
-      y: Math.min(event.clientY, maxY),
+      x: Math.max(8, event.clientX),
+      y: Math.max(8, event.clientY),
       symbol: sym,
       groupName,
       openedAt: performance.now()
@@ -1033,17 +1056,18 @@ const PicAssets: React.FC<Props> = ({ editor: editorProp, visible = true, onWidg
       </div>
 
       {builtinCtxMenu &&
+        typeof document !== 'undefined' &&
         createPortal(
           <div
+            ref={builtinMenuRef}
             role="menu"
             aria-label={`内置图元操作 · ${builtinCtxMenu.symbol.name}`}
             data-testid="builtin-symbol-context-menu"
             className="dx-builtin-context-menu"
             style={{
-              left: Math.min(builtinCtxMenu.x, Math.max(8, window.innerWidth - 188)),
-              top: Math.min(builtinCtxMenu.y, Math.max(8, window.innerHeight - 48))
+              left: builtinCtxMenu.x,
+              top: builtinCtxMenu.y
             }}
-            onPointerDown={event => event.stopPropagation()}
           >
             <button
               type="button"

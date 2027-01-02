@@ -22,10 +22,23 @@
 }
 
 .dx-signal.is-located .dx-signal-row {
+  position: relative;
+  padding-left: 14px;
   row-gap: 3px;
   text-align: left;
   background: var(--dx-accent-soft);
-  box-shadow: inset 3px 0 var(--dx-accent);
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 5px;
+    top: 6px;
+    bottom: 6px;
+    width: 3px;
+    border-radius: 999px;
+    background: var(--dx-accent);
+    pointer-events: none;
+  }
 
   .dx-signal-source,
   .anticon {

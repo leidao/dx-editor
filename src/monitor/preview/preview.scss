@@ -998,6 +998,12 @@
         border-color: var(--dx-border-float);
         box-shadow: 0 1px 2px rgba(22, 36, 35, 0.06);
         font-weight: 600;
+
+        :root[data-theme='dark'] & {
+          background: var(--dx-hover-bg);
+          border-color: var(--dx-accent-border);
+          box-shadow: 0 1px 2px rgba(4, 10, 9, 0.36);
+        }
       }
     }
 
