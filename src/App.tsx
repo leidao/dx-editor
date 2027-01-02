@@ -11,6 +11,11 @@ import {
 import { OrbitEvent, Rect, Text, Group, type Object2D } from '@dx/canvas'
 import CanvasContextMenu from '@/dxEditor/components/CanvasContextMenu'
 import LazyChunkBoundary, { lazyRecoverable } from '@/shared/components/LazyChunkBoundary'
+import type { InkMarkupHandle } from '@/shared/overlays/InkMarkupSession'
+import {
+  isDesktopOverlayViewport,
+  useDesktopOverlayViewport
+} from '@/shared/overlays/useDesktopOverlayViewport'
 import PageTabsBar from '@/dxEditor/components/pageTabs/PageTabsBar'
 import type { TableRequest } from '@/dxEditor/components/TableDialog'
 import type { CustomSymbolDef } from '@/dxEditor/customSymbol/schema'
@@ -52,6 +57,8 @@ const DeliveryModal = lazyRecoverable(() => import('@/dxEditor/delivery/Delivery
 const AiAssistantDrawer = lazyRecoverable(() => import('@/dxEditor/ai/AiAssistantDrawer'))
 const BayDialog = lazyRecoverable(() => import('@/monitor/bays/BayDialog'))
 const CheckDialog = lazyRecoverable(() => import('@/monitor/CheckDialog'))
+const MinimapFloatingCard = lazyRecoverable(() => import('@/shared/overlays/MinimapFloatingCard'))
+const InkMarkupSession = lazyRecoverable(() => import('@/shared/overlays/InkMarkupSession'))
 
 type PanelRequest = { canvas: boolean; binding?: string; effect?: Binding['effect'] }
 type ManagerRequest = { tab: ManagerTab; entityId?: string; pointId?: string; sourceId?: string }
@@ -494,6 +501,16 @@ export default function App() {
   const [table, setTable] = useState<TableRequest>()
   const [symbolMaker, setSymbolMaker] = useState<SymbolMakerRequest>()
   const [deliveryOpen, setDeliveryOpen] = useState(false)
+  const isDesktopOverlay = useDesktopOverlayViewport()
+  const [minimapOpen, setMinimapOpen] = useState(false)
+  const [inkMounted, setInkMounted] = useState(false)
+  const [inkActive, setInkActive] = useState(false)
+  const inkActiveRef = useRef(false)
+  inkActiveRef.current = inkActive
+  const inkMountedRef = useRef(false)
+  inkMountedRef.current = inkMounted
+  const inkStrokeCountRef = useRef(0)
+  const inkHandleRef = useRef<InkMarkupHandle | null>(null)
   const [aiOpen, setAiOpen] = useState(false)
   const [mountedAi, setMountedAi] = useState(false)
   const [smartDrawerReq, setSmartDrawerReq] = useState<{
@@ -532,6 +549,36 @@ export default function App() {
   )
 
   useLayoutEffect(() => { ui.current = { message, modal } }, [message, modal])
+
+  const clearEditorInkSilently = (notify = true) => {
+    const hadStrokes = inkStrokeCountRef.current > 0 || (inkHandleRef.current?.strokeCount ?? 0) > 0
+    const wasOpen = inkActiveRef.current || inkMountedRef.current
+    inkHandleRef.current?.clear()
+    inkStrokeCountRef.current = 0
+    inkActiveRef.current = false
+    inkMountedRef.current = false
+    setInkActive(false)
+    setInkMounted(false)
+    if (notify && (hadStrokes || wasOpen)) {
+      ui.current.message.info({ key: 'dx-ink-cleared', content: '已自动清空临时批注' })
+    }
+  }
+  const clearInkRef = useRef(clearEditorInkSilently)
+  clearInkRef.current = clearEditorInkSilently
+
+  useEffect(() => {
+    if (!isDesktopOverlay) {
+      setMinimapOpen(false)
+      if (inkActiveRef.current || inkMountedRef.current) clearInkRef.current(false)
+    }
+  }, [isDesktopOverlay])
+
+  useEffect(() => {
+    if (!editor) return
+    const flagged = editor as unknown as { __minimapOpen?: boolean; __inkActive?: boolean }
+    flagged.__minimapOpen = isDesktopOverlay && minimapOpen
+    flagged.__inkActive = isDesktopOverlay && inkActive
+  }, [editor, isDesktopOverlay, minimapOpen, inkActive])
   useLayoutEffect(() => {
     const view = new EditorView({
       container: container.current!,
@@ -548,7 +595,32 @@ export default function App() {
     })
     setEditor(view)
     view.addEventListener(EditorEvent.HISTORY_CHANGE, revise)
-    view.addEventListener(EditorEvent.PAGE_CHANGE, revise)
+    view.addEventListener(EditorEvent.PAGE_CHANGE, () => {
+      clearInkRef.current(true)
+      revise()
+    })
+    view.addEventListener(EditorEvent.CLEAR_INK_MARKUP, () => {
+      clearInkRef.current(true)
+    })
+    view.addEventListener(EditorEvent.TOGGLE_MINIMAP, () => {
+      if (isDesktopOverlayViewport()) setMinimapOpen(prev => !prev)
+    })
+    view.addEventListener(EditorEvent.TOGGLE_INK_MARKUP, () => {
+      if (!isDesktopOverlayViewport()) return
+      if (inkActiveRef.current) {
+        inkActiveRef.current = false
+        setInkActive(false)
+        if (inkStrokeCountRef.current === 0) setInkMounted(false)
+      } else {
+        if (view.selector.editing) view.selector.closeInnerEditor()
+        view.finishTool()
+        view.selector.cancel()
+        setInkMounted(true)
+        inkActiveRef.current = true
+        setInkActive(true)
+      }
+      view.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
+    })
     view.addEventListener(EditorEvent.SELECTION_CHANGE, refresh)
     view.addEventListener(EditorEvent.SAVED, refresh)
     view.addEventListener(EditorEvent.VIEW_CHANGE, refresh)
@@ -654,6 +726,7 @@ export default function App() {
       setAiOpen(true)
     })
     view.addEventListener(EditorEvent.OPEN_DELIVERY, () => {
+      clearInkRef.current(true)
       if (view.selector.editing) view.selector.closeInnerEditor()
       view.finishTool()
       setDeliveryOpen(true)
@@ -746,8 +819,19 @@ export default function App() {
         if (!blockedRef.current && !editor.selector.editing) toggleAiRef.current()
       }
     })
+    editor.keyboard.register({
+      name: '鹰眼小地图',
+      keyboard: 'm',
+      action: () => {
+        if (!blockedRef.current && !editor.selector.editing && isDesktopOverlayViewport()) {
+          setMinimapOpen(prev => !prev)
+          editor.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
+        }
+      }
+    })
     return () => {
       editor.keyboard.unRegister('智能出图')
+      editor.keyboard.unRegister('鹰眼小地图')
     }
   }, [editor])
   useEffect(() => {
@@ -820,6 +904,7 @@ export default function App() {
   const run = () => {
     if (!editor || preview) return
     try {
+      clearEditorInkSilently(true)
       editor.finishTool()
       setNodemapOpen(false)
       setManager(undefined)
@@ -833,6 +918,7 @@ export default function App() {
   }
 
   const openNodeMap = async () => {
+    clearEditorInkSilently(true)
     editor?.finishTool()
     setManager(undefined)
     setPreview(undefined)
@@ -1062,6 +1148,48 @@ export default function App() {
 
             <PageTabsBar editor={editor} />
 
+            {isDesktopOverlay && (inkMounted || inkActive) && editor && (
+              <LazyChunkBoundary
+                onError={() => {
+                  setInkActive(false)
+                  setInkMounted(false)
+                }}
+              >
+                <InkMarkupSession
+                  scene={editor.tree}
+                  active={inkActive}
+                  handleRef={inkHandleRef}
+                  onStrokeCountChange={c => {
+                    inkStrokeCountRef.current = c
+                  }}
+                  onExitActive={() => {
+                    inkActiveRef.current = false
+                    setInkActive(false)
+                    if (inkStrokeCountRef.current === 0) setInkMounted(false)
+                    editor.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
+                  }}
+                />
+              </LazyChunkBoundary>
+            )}
+
+            {isDesktopOverlay && minimapOpen && editor && (
+              <LazyChunkBoundary onError={() => setMinimapOpen(false)}>
+                <MinimapFloatingCard
+                  scene={editor.tree}
+                  viewportController={editor.orbitControler}
+                  contentRevision={revision}
+                  onNavigate={() => {
+                    editor.fitToWindow = false
+                    editor.renderLayers()
+                  }}
+                  onClose={() => {
+                    setMinimapOpen(false)
+                    editor.dispatchEvent(EditorEvent.VIEW_CHANGE, new EditorEvent('update'))
+                  }}
+                />
+              </LazyChunkBoundary>
+            )}
+
             {inspection && editor && editor.getActivePageSnapshot().children.length === 0 && editor.tool.getActiveToolName() === 'operationGraph' && (
               <div className="dx-blank">
                 <b>开始绘制接线图</b>
@@ -1086,7 +1214,7 @@ export default function App() {
             <div className="dx-stage-hud">
               {editor && inspection && <StatusBar editor={editor} inspection={inspection} onCheck={check} />}
               <FloatingDock />
-              <ZoomCapsule />
+              <ZoomCapsule minimapOpen={isDesktopOverlay && minimapOpen} />
             </div>
             <SearchDialog onLocate={locate} />
             <CanvasContextMenu editor={editor} />

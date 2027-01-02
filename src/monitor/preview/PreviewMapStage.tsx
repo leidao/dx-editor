@@ -3,8 +3,13 @@ import type {
   GridPresetKey,
   TideRegimeKey
 } from '#core/plugins/gridNodeMapPlugin'
+import LazyChunkBoundary, { lazyRecoverable } from '@/shared/components/LazyChunkBoundary'
+import type { InkMarkupHandle } from '@/shared/overlays/InkMarkupSession'
 import type { MessageInstance } from 'antd/es/message/interface'
 import type { MutableRefObject, RefObject } from 'react'
+
+const MinimapFloatingCard = lazyRecoverable(() => import('@/shared/overlays/MinimapFloatingCard'))
+const InkMarkupSession = lazyRecoverable(() => import('@/shared/overlays/InkMarkupSession'))
 import StudyBar from '../chengjiang/StudyBar'
 import HeatStudyBar, { type HeatViewDimension } from '../heatStation/HeatStudyBar'
 import { heatStationSampler, type HeatScenarioKey } from '../heatStation/plant'
@@ -92,6 +97,15 @@ export interface PreviewMapStageProps {
   onToggleMotion: () => void
   sideOpen: boolean
   onToggleDrawer: () => void
+  isDesktopOverlay: boolean
+  minimapOpen: boolean
+  onToggleMinimap: () => void
+  onCloseMinimap: () => void
+  inkMounted: boolean
+  inkActive: boolean
+  inkHandleRef: MutableRefObject<InkMarkupHandle | null>
+  onInkStrokeCountChange: (count: number) => void
+  onExitInkActive: () => void
 }
 
 export default function PreviewMapStage({
@@ -159,7 +173,16 @@ export default function PreviewMapStage({
   motion,
   onToggleMotion,
   sideOpen,
-  onToggleDrawer
+  onToggleDrawer,
+  isDesktopOverlay,
+  minimapOpen,
+  onToggleMinimap,
+  onCloseMinimap,
+  inkMounted,
+  inkActive,
+  inkHandleRef,
+  onInkStrokeCountChange,
+  onExitInkActive
 }: PreviewMapStageProps) {
   const { project } = activeDrawing
   return (
@@ -288,6 +311,33 @@ export default function PreviewMapStage({
           />
         )}
         <div className="dx-run-canvas" ref={canvasRef} aria-label="只读单线图" />
+        {isDesktopOverlay && (inkMounted || inkActive) && (
+          <LazyChunkBoundary onError={onExitInkActive}>
+            <InkMarkupSession
+              scene={boardRef.current}
+              active={inkActive}
+              handleRef={inkHandleRef}
+              onStrokeCountChange={onInkStrokeCountChange}
+              onExitActive={onExitInkActive}
+            />
+          </LazyChunkBoundary>
+        )}
+        {isDesktopOverlay && minimapOpen && (
+          <LazyChunkBoundary onError={onCloseMinimap}>
+            <MinimapFloatingCard
+              scene={boardRef.current}
+              viewportController={boardRef.current?.controls}
+              isDarkSurface={isDarkMap}
+              onNavigate={() => {
+                if (boardRef.current) {
+                  boardRef.current.fitToWindow = false
+                  boardRef.current.pinned = false
+                }
+              }}
+              onClose={onCloseMinimap}
+            />
+          </LazyChunkBoundary>
+        )}
         {gridMap && gridDimension === '25d' && (
           <div className="dx-grid-25d-legend" aria-hidden="true">
             <span className="dx-25d-chip is-flyline">
@@ -347,10 +397,12 @@ export default function PreviewMapStage({
         rate={rate}
         motion={motion}
         sideOpen={sideOpen}
+        minimapOpen={isDesktopOverlay && minimapOpen}
         onStepLocation={step => location && nav.locate(location.entityId, location.pointId, step)}
         onClearBoardFocus={() => boardRef.current?.clearFocus()}
         onZoomBy={factor => boardRef.current?.zoomBy(factor)}
         onFitWindow={onFitWindow}
+        onToggleMinimap={onToggleMinimap}
         onToggleBoundsLimit={onToggleBoundsLimit}
         onRateChange={onRateChange}
         onToggleMotion={onToggleMotion}

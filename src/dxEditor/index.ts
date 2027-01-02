@@ -105,6 +105,7 @@ import {
 } from './selector/anchorAndAiOverlayLayer'
 import { LocateHighlightLayer } from './selector/locateHighlightLayer'
 import { SelectionLayer } from './selector/selectionLayer'
+import { EditorSmartSnapController } from './selector/smartSnapController'
 import ToolManager from './tools/toolManager'
 import {
   beginEditorCustomSymbolDrag,
@@ -169,6 +170,7 @@ export class EditorView extends EventDispatcher implements EditorRuntimeHost {
   selectionLayer = new SelectionLayer(this)
   locateHighlight = new LocateHighlightLayer(this)
   overlayLayer = new AnchorAndAiOverlayLayer(this)
+  smartSnap: EditorSmartSnapController = new EditorSmartSnapController(this)
   resizing?: EditorResizeState
   _docStore?: DocStore
   _sceneSync?: SceneSync
@@ -355,7 +357,7 @@ export class EditorView extends EventDispatcher implements EditorRuntimeHost {
   }
 
   private hasActiveSkyOverlay(): boolean {
-    if (this.guideline?.visible) return true
+    if (this.guideline?.visible || this.smartSnap?.hasActiveGuides()) return true
     if ((this.selector?.list.length ?? 0) > 0 || Boolean(this.selector?.hoverTarget)) return true
     if (this.tool?.activeTool?.pending || this.locateHighlight?.activeTarget || this.overlayLayer?.hasActiveContent()) return true
     for (const child of this.sky?.children ?? []) {
@@ -522,6 +524,7 @@ export class EditorView extends EventDispatcher implements EditorRuntimeHost {
     this.selectionLayer?.destroy()
     this.locateHighlight?.destroy()
     this.overlayLayer?.destroy()
+    this.smartSnap?.destroy()
     this.unsubscribeTheme?.()
     this.unsubscribeTheme = undefined
     this.unsubscribeFollowTheme?.()

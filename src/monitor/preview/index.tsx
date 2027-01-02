@@ -48,6 +48,7 @@ import type { PreviewSelection } from './targets'
 import { usePreviewBoardLifecycle } from './usePreviewBoardLifecycle'
 import { usePreviewKeyboardShortcuts } from './usePreviewKeyboardShortcuts'
 import { usePreviewNavigation } from './usePreviewNavigation'
+import { usePreviewOverlayPlugins } from './usePreviewOverlayPlugins'
 import { usePreviewSimulationDrill } from './usePreviewSimulationDrill'
 
 type PreviewProps = {
@@ -309,12 +310,23 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     requestAnimationFrame(() => moreMenuBtnRef.current?.focus())
   }, [])
 
+  const overlayPlugins = usePreviewOverlayPlugins({
+    currentPageId,
+    is25DPreview,
+    message,
+    onExit,
+    onOpenRecordExport: openRecordExportModal
+  })
+
   const { isFullscreen, handleToggleFullscreen } = usePreviewKeyboardShortcuts({
-    onExit, runtime, message, searchOpen, setSearchOpen, pageMenuOpen, setPageMenuOpen,
+    onExit: overlayPlugins.handleExitPreview, runtime, message, searchOpen, setSearchOpen, pageMenuOpen, setPageMenuOpen,
     switchPopover: simDrill.switchPopover, setSwitchPopover: simDrill.setSwitchPopover,
     recordSnapshotRef, displaySettingsOpenRef, closeRecordExportModal, closeDisplaySettingsModal,
     multiPage, navStackLength: navStack.length, onNavigateBack: nav.handleNavigateBack,
-    gridMap, hasGridFocus: Boolean(batchFocus || selection.entityId), onClearFocus: clear
+    gridMap, hasGridFocus: Boolean(batchFocus || selection.entityId), onClearFocus: clear,
+    inkActiveRef: overlayPlugins.inkActiveRef,
+    onExitInkActive: overlayPlugins.handleExitInkActive,
+    onToggleMinimap: overlayPlugins.handleToggleMinimap
   })
 
   const handleRegimeChange = useCallback(
@@ -417,7 +429,7 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
     <div className="dx-run" role="dialog" aria-modal="true" aria-label="运行预览">
       <PreviewHeader
         projectName={project.name}
-        onExit={onExit}
+        onExit={overlayPlugins.handleExitPreview}
         exitLabel={exitLabel}
         theme={theme}
         topologySimSupported={topologySimSupported}
@@ -427,6 +439,8 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         hasManualSwitchOps={simDrill.hasManualSwitchOps}
         playbackActive={simDrill.playbackActive}
         ticketActive={simDrill.ticketActive}
+        inkActive={overlayPlugins.inkActive}
+        isDesktopOverlay={overlayPlugins.isDesktopOverlay}
         playbackSec={simDrill.playbackSec}
         alarmCount={alarms.length}
         sideOpen={side}
@@ -439,9 +453,10 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
         onResetTopologySwitches={simDrill.handleResetTopologySwitches}
         onTogglePlayback={simDrill.handleTogglePlayback}
         onToggleTicket={simDrill.handleToggleTicket}
+        onToggleInkMarkup={overlayPlugins.handleToggleInkMarkup}
         onOpenSearch={() => setSearchOpen(true)}
         onToggleDrawer={handleToggleDrawer}
-        onOpenRecordExport={openRecordExportModal}
+        onOpenRecordExport={overlayPlugins.handleOpenRecordExportWithCleanInk}
         onOpenDisplaySettings={() => {
           displaySettingsOpenRef.current = true
           setDisplaySettingsOpen(true)
@@ -539,6 +554,15 @@ export default function Preview({ drawing, onExit, exitLabel = '返回编辑', r
           onToggleMotion={() => setMotion(!motion)}
           sideOpen={side}
           onToggleDrawer={handleToggleDrawer}
+          isDesktopOverlay={overlayPlugins.isDesktopOverlay}
+          minimapOpen={overlayPlugins.minimapOpen}
+          onToggleMinimap={overlayPlugins.handleToggleMinimap}
+          onCloseMinimap={() => overlayPlugins.setMinimapOpen(false)}
+          inkMounted={overlayPlugins.inkMounted}
+          inkActive={overlayPlugins.inkActive}
+          inkHandleRef={overlayPlugins.inkHandleRef}
+          onInkStrokeCountChange={c => { overlayPlugins.inkStrokeCountRef.current = c }}
+          onExitInkActive={overlayPlugins.handleExitInkActive}
         />
         {side && (
           <PreviewMonitorDrawer

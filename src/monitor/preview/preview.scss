@@ -850,16 +850,23 @@
     padding-left: var(--dx-space-2);
   }
 
-  .dx-bounds-btn {
+  .dx-bounds-btn,
+  .dx-minimap-toggle-btn {
     padding: 0 var(--dx-space-2);
     margin-left: 2px;
     border: 1px solid transparent;
 
-    &.is-active {
+    &.is-active,
+    &[aria-pressed='true'] {
       color: var(--accent);
       background: var(--dx-accent-soft);
       border-color: var(--dx-accent-border);
     }
+  }
+
+  .dx-minimap-toggle-btn {
+    width: var(--dx-control-md);
+    padding: 0;
   }
 
   .dx-map-speed-select {

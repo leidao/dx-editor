@@ -1,4 +1,5 @@
 import { occupiedKey } from '@/shared/focus'
+import { isDesktopOverlayViewport } from '@/shared/overlays/useDesktopOverlayViewport'
 import type { MessageInstance } from 'antd/es/message/interface'
 import {
   type Dispatch,
@@ -32,6 +33,9 @@ export interface UsePreviewKeyboardShortcutsParams {
   gridMap: boolean
   hasGridFocus: boolean
   onClearFocus: () => void
+  inkActiveRef?: MutableRefObject<boolean>
+  onExitInkActive?: () => void
+  onToggleMinimap?: () => void
 }
 
 export function usePreviewKeyboardShortcuts({
@@ -53,7 +57,10 @@ export function usePreviewKeyboardShortcuts({
   onNavigateBack,
   gridMap,
   hasGridFocus,
-  onClearFocus
+  onClearFocus,
+  inkActiveRef,
+  onExitInkActive,
+  onToggleMinimap
 }: UsePreviewKeyboardShortcutsParams) {
   const [isFullscreen, setIsFullscreen] = useState(
     () => typeof document !== 'undefined' && Boolean(document.fullscreenElement)
@@ -102,7 +109,30 @@ export function usePreviewKeyboardShortcuts({
         }
         return
       }
+      if (
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        lower === 'm' &&
+        onToggleMinimap &&
+        isDesktopOverlayViewport()
+      ) {
+        if (
+          occupiedKey(event) ||
+          searchOpen ||
+          Boolean(recordSnapshotRef.current) ||
+          displaySettingsOpenRef.current
+        ) {
+          return
+        }
+        event.preventDefault()
+        onToggleMinimap()
+        return
+      }
       if (event.key === 'Escape') {
+        if (inkActiveRef?.current && onExitInkActive) {
+          event.preventDefault(); event.stopPropagation(); onExitInkActive(); return
+        }
         if (recordSnapshotRef.current) {
           event.preventDefault(); event.stopPropagation(); closeRecordExportModal(); return
         }
@@ -153,7 +183,10 @@ export function usePreviewKeyboardShortcuts({
     onNavigateBack,
     gridMap,
     hasGridFocus,
-    onClearFocus
+    onClearFocus,
+    inkActiveRef,
+    onExitInkActive,
+    onToggleMinimap
   ])
 
   return { isFullscreen, handleToggleFullscreen }

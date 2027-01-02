@@ -1,7 +1,7 @@
 import {
-  Bounds, Box, Camera, Creator, Ellipse, Group, Img, Line, Rect, Text, Vector2, VectorPath,
-  alignRatio, baselineRatio, layoutPathLabelGlyphs,
-  type IObject, type Object2D, type StandStyleType
+  Bounds, Box, Creator, Ellipse, Group, Img, Line, Rect, Text, Vector2, VectorPath,
+  alignRatio, baselineRatio, createRenderSurface, exportAsync, layoutPathLabelGlyphs,
+  type ExportOverlayPaintContext, type ExportProgress, type IObject, type Object2D, type StandStyleType
 } from '@dx/canvas'
 import type { PartialRoutingConfig } from '#core/topology/parallelLanes'
 import { getLineRole, syncWireConnections } from '@/shared/wireConnections'
@@ -19,6 +19,10 @@ type Options = {
   background?: 'project' | 'white' | 'transparent'
   viewport?: Viewport
   routing?: PartialRoutingConfig
+  chunkSize?: number
+  onProgress?: (progress: ExportProgress) => void
+  signal?: AbortSignal
+  overlayPainter?: (ctx: CanvasRenderingContext2D, info: ExportOverlayPaintContext) => void
 }
 export const EXPORT_MARGIN = 16
 const MARGIN = EXPORT_MARGIN
@@ -313,15 +317,23 @@ function loadImage(src: string, image: HTMLImageElement) {
 }
 
 export async function exportPng(drawing: Drawing, options: Options = {}): Promise<Blob> {
+  if (options.signal?.aborted) {
+    const abortErr = typeof DOMException === 'function'
+      ? new DOMException('The export operation was aborted.', 'AbortError')
+      : Object.assign(new Error('The export operation was aborted.'), { name: 'AbortError' })
+    throw abortErr
+  }
   const { viewport, scale = viewport ? 1 : 2, background = viewport ? 'white' : 'project' } = options
   const { project, children } = normalizeDocument(drawing)
   const images = new Map<string, HTMLImageElement>()
-  const canvas = document.createElement('canvas')
+  const probeSurface = createRenderSurface(1, 1)
   let nodes: Object2D[] = []
   try {
-    const ctx = canvas.getContext('2d')
+    const ctx = probeSurface.ctx
     if (!ctx) throw new PngError('无法创建 PNG 导出画布')
-    if (document.fonts) await withDeadline(document.fonts.ready, '字体加载超时，请稍后重试')
+    if (typeof document !== 'undefined' && document.fonts) {
+      await withDeadline(document.fonts.ready, '字体加载超时，请稍后重试')
+    }
     const srcByImg = new Map<Img, string>()
     nodes = buildExportNodes(children, images, false, true, true, srcByImg)
     // 导出 PNG 前同步显式连线、平行通道分离与非同网跨线跳弧，并隐藏 0 度孤立连接点
@@ -344,37 +356,42 @@ export async function exportPng(drawing: Drawing, options: Options = {}): Promis
     staging.clear()
     const frame = viewport ? viewportFrame(viewport, scale) : pngFrame(nodes, ctx, scale)
     await withDeadline(Promise.all(Array.from(images, ([src, image]) => loadImage(src, image))), '内嵌图片加载超时')
-    canvas.width = frame.width
-    canvas.height = frame.height
-    if (background !== 'transparent') {
-      ctx.fillStyle = background === 'white' ? '#ffffff' : project.background
-      ctx.fillRect(0, 0, frame.width, frame.height)
-    }
-    if (viewport) {
-      const camera = new Camera(viewport.x, viewport.y, viewport.zoom)
-      ctx.scale(viewport.dpr * scale, viewport.dpr * scale)
-      for (const node of nodes) {
-        ctx.save()
-        if (node.enableCamera) camera.transformInvert(ctx)
-        node.draw(ctx)
-        ctx.restore()
-      }
-    } else {
-      ctx.scale(scale, scale)
-      ctx.translate(-frame.left, -frame.top)
-      for (const node of nodes) node.draw(ctx)
-    }
-    return await withDeadline(new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(blob => blob?.size ? resolve(blob) : reject(new PngError('PNG 编码失败，请降低导出倍率后重试')), 'image/png')
-    }), 'PNG 编码超时，请降低导出倍率后重试')
+
+    const resolvedBg =
+      background === 'transparent'
+        ? null
+        : background === 'white'
+          ? '#ffffff'
+          : project.background
+
+    const result = await withDeadline(
+      exportAsync(nodes, {
+        chunkSize: options.chunkSize ?? 500,
+        scale,
+        dpr: viewport ? viewport.dpr : 1,
+        background: resolvedBg,
+        frame,
+        viewport,
+        onProgress: options.onProgress,
+        signal: options.signal,
+        overlayPainter: options.overlayPainter
+      }),
+      'PNG 编码超时，请降低导出倍率后重试'
+    )
+    if (!result.blob?.size) throw new PngError('PNG 编码失败，请降低导出倍率后重试')
+    return result.blob
   } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw error
     if (error instanceof PngError) throw error
+    if (error instanceof Error && /toBlob|convertToBlob/i.test(error.message)) {
+      throw new PngError('PNG 编码失败，请降低导出倍率后重试')
+    }
     throw new PngError('PNG 导出失败，请检查图片、字体和图纸尺寸后重试')
   } finally {
-    canvas.width = canvas.height = 0
+    probeSurface.dispose()
     for (const image of images.values()) {
       image.onload = image.onerror = null
-      image.removeAttribute('src')
+      image.removeAttribute?.('src')
     }
     for (const node of nodes) node.destroy()
   }

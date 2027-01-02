@@ -89,6 +89,10 @@ export class ResizeGesture {
       : undefined
   }
 
+  getHandleAxes(): { xAxis: AxisSign; yAxis: AxisSign } {
+    return { xAxis: this.xAxis, yAxis: this.yAxis }
+  }
+
   computeDimensions(pointer: Vector2, keepAspect: boolean, step: number): [number, number] | null {
     const delta = pointer.clone().applyMatrix3(this.inverse).sub(this.start)
     const { x: w, y: h } = this.size

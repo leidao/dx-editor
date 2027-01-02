@@ -49,6 +49,7 @@ export default class Selector {
   private beforeMarquee?: LeafList
   private childOnTap?: Object2D
   private dragStop?: StopId
+  private dragStartPage?: { x: number; y: number }
   downData?: IPointerEvent
   selectArea!: SelectArea
   // 组件
@@ -185,6 +186,7 @@ export default class Selector {
     this.needRemoveItem = null
     this.childOnTap = undefined
     if (find) {
+      this.editor.smartSnap?.warmupForGesture()
       // A selected group can be dragged by any child. A simple click drills
       // into it only after the pointer is released without a drag.
       let parent = find.parent
@@ -260,6 +262,10 @@ export default class Selector {
     this.downData ??= event.origin as IPointerEvent
     if (this.dragging) {
       this.dragStop = getCommandHost(this.editor).beginStop()
+      if (this.downData) {
+        this.dragStartPage = { x: this.downData.x, y: this.downData.y }
+      }
+      this.editor.smartSnap?.beginMoveSession(this.list)
       this.list.forEach(element => {
         const tag = element.editOuter as string
         const editTool = this.editToolList[tag] = this.editToolList[tag] || EditToolCreator.get(tag, this.editor)
@@ -282,6 +288,31 @@ export default class Selector {
       const origin = event.origin as IPointerEvent
       const { moveSize } = globalConfig
       const distance = this.editor.tree.getPageLenByWorld(moveSize, 0).x
+
+      if (this.editor.smartSnap && this.dragStartPage) {
+        const curX = getClosestTimesVal(origin!.x, distance)
+        const curY = getClosestTimesVal(origin!.y, distance)
+        const baseStartX = getClosestTimesVal(this.dragStartPage.x, distance)
+        const baseStartY = getClosestTimesVal(this.dragStartPage.y, distance)
+        const baseWorld = this.editor.tree.getWorldLenByPage(curX - baseStartX, curY - baseStartY)
+        const altPressed = Boolean((origin as unknown as { altKey?: boolean })?.altKey || this.editor.altKey)
+        const { stepX, stepY } = this.editor.smartSnap.computeMoveStep(baseWorld.x, baseWorld.y, altPressed)
+        this.downData = origin
+        if (Math.abs(stepX) > 1e-6 || Math.abs(stepY) > 1e-6) {
+          translateNodesCommand(
+            getCommandHost(this.editor),
+            this.list.map(el => el.uuid),
+            stepX,
+            stepY,
+            { label: '移动', interactive: true }
+          )
+          this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: this.list }))
+        } else {
+          this.editor.sky?.render?.()
+        }
+        return
+      }
+
       const x = getClosestTimesVal(origin!.x, distance)
       const y = getClosestTimesVal(origin!.y, distance)
       const x2 = getClosestTimesVal(downData!.x, distance)
@@ -365,11 +396,30 @@ export default class Selector {
   private resetDrag() {
     this.beforeMarquee = undefined
     this.dragStop = undefined
+    this.dragStartPage = undefined
     this.childOnTap = undefined
     this.needRemoveItem = null
     this.dragging = false
     this.downData = undefined
     this.downHit = false
+    this.editor.smartSnap?.endSession()
+  }
+
+  refreshAltSnap(altKey: boolean): void {
+    if (!this.dragging || !this.editor.smartSnap) return
+    const delta = this.editor.smartSnap.refreshAltModifier(altKey)
+    if (delta && (Math.abs(delta.stepX) > 1e-6 || Math.abs(delta.stepY) > 1e-6)) {
+      translateNodesCommand(
+        getCommandHost(this.editor),
+        this.list.map(el => el.uuid),
+        delta.stepX,
+        delta.stepY,
+        { label: '移动', interactive: true }
+      )
+      this.editor.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: this.list }))
+    } else {
+      this.editor.sky?.render?.()
+    }
   }
   onDoubleTap = (e: PointerEvent) => {
     // 不允许交互

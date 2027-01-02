@@ -14,6 +14,7 @@ import {
   WarningFilled
 } from '@ant-design/icons'
 import type { EnergizationResult } from '#core/topology/topologyEnergize'
+import { MinimapToggleButton } from '@/shared/overlays/MinimapToggleButton'
 import { Button, ConfigProvider, Modal, Select, Switch } from 'antd'
 import { type RefObject, useEffect, useState } from 'react'
 import type { DrawingPage, PageLink } from '../model'
@@ -291,10 +292,12 @@ export function PreviewMapTools({
   rate,
   motion,
   sideOpen,
+  minimapOpen = false,
   onStepLocation,
   onClearBoardFocus,
   onZoomBy,
   onFitWindow,
+  onToggleMinimap,
   onToggleBoundsLimit,
   onRateChange,
   onToggleMotion,
@@ -309,10 +312,12 @@ export function PreviewMapTools({
   rate: number
   motion: boolean
   sideOpen: boolean
+  minimapOpen?: boolean
   onStepLocation: (step: -1 | 1) => void
   onClearBoardFocus: () => void
   onZoomBy: (factor: number) => void
   onFitWindow: () => void
+  onToggleMinimap?: () => void
   onToggleBoundsLimit: () => void
   onRateChange: (rate: number) => void
   onToggleMotion: () => void
@@ -356,6 +361,9 @@ export function PreviewMapTools({
           <button title="适合窗口" aria-label="适合窗口" onClick={onFitWindow}>
             <ExpandOutlined />
           </button>
+          {onToggleMinimap && (
+            <MinimapToggleButton open={minimapOpen} onToggle={onToggleMinimap} />
+          )}
           <button
             type="button"
             className={`dx-bounds-btn${boundsLimited ? ' is-active' : ''}`}

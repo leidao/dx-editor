@@ -28,7 +28,10 @@ export const EDITOR_EVENTS = {
   SAVED: 'editor.saved',
   VIEW_CHANGE: 'editor.view_change',
   PAGE_CHANGE: 'editor.page_change',
-  PINCH_START: 'editor.pinch_start'
+  PINCH_START: 'editor.pinch_start',
+  TOGGLE_MINIMAP: 'editor.toggle_minimap',
+  TOGGLE_INK_MARKUP: 'editor.toggle_ink_markup',
+  CLEAR_INK_MARKUP: 'editor.clear_ink_markup'
 } as const
 
 export type EditorEventName = (typeof EDITOR_EVENTS)[keyof typeof EDITOR_EVENTS]

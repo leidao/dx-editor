@@ -50,6 +50,8 @@ import { TableInsert } from '../../../TablePicker'
 import ToolPlaceBay from '@/dxEditor/tools/placeBay'
 import ToolPlaceJunction from '@/dxEditor/tools/placeJunction'
 import 连接点 from '../../icons/连接点.svg?react'
+import 钢笔 from '../../icons/钢笔.svg?react'
+import { useDesktopOverlayViewport } from '@/shared/overlays/useDesktopOverlayViewport'
 
 type Tool = {
   name: string
@@ -67,6 +69,7 @@ const ToolBtn = () => {
   const [selectedName, setSelectedName] = useState('')
   const [tools, setTools] = useState<Array<Tool[]>>([])
   const [moreOpen, setMoreOpen] = useCommandMenu()
+  const isDesktop = useDesktopOverlayViewport()
   const editor = useContext(EditorContext)
   const hint = useShortcutHint(editor)
 
@@ -293,7 +296,7 @@ const ToolBtn = () => {
         {
           name: '母线',
           icon: 母线,
-          keyboard: 'm',
+          keyboard: 'shift+b',
           instance: new ToolDrawBusbar(editor),
           action: () => {
             editor.tool.setActiveTool('drawBusbar')
@@ -511,6 +514,29 @@ const ToolBtn = () => {
                   <div className="dx-more-grid is-cols-2">
                     {moreAlignNames.map(renderMoreButton)}
                   </div>
+                  {isDesktop && editor && (
+                    <>
+                      <Divider className="dx-menu-divider" />
+                      <div className="dx-more-grid is-cols-2">
+                        <button
+                          type="button"
+                          aria-label="临时批注"
+                          data-testid="dock-more-ink-markup"
+                          className={
+                            'dx-more-tool-btn' +
+                            ((editor as unknown as { __inkActive?: boolean }).__inkActive ? ' is-active' : '')
+                          }
+                          onClick={() => {
+                            editor.dispatchEvent(EditorEvent.TOGGLE_INK_MARKUP, new EditorEvent('update'))
+                            setMoreOpen(false)
+                          }}
+                        >
+                          <钢笔 className="dx-tool-icon" />
+                          <span>临时批注</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               }
             >

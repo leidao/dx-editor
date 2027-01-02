@@ -14,13 +14,18 @@ import { ResizeGesture } from './selector/resize'
 export function resizeEditorAt(host: EditorRuntimeHost, event: PointerEvent): void {
   if (!host.resizing || host.resizing.pointer !== event.pointerId) return
   const { gesture } = host.resizing
-  const point = host.tree.getWorldByClient(event.clientX, event.clientY)
-  const patch = gesture.computePatch(point, event.shiftKey, globalConfig.moveSize)
+  const rawPoint = host.tree.getWorldByClient(event.clientX, event.clientY)
+  const { point, step } = host.smartSnap
+    ? host.smartSnap.adjustResizeInput(rawPoint, gesture, Boolean(event.altKey || host.altKey), globalConfig.moveSize)
+    : { point: rawPoint, step: globalConfig.moveSize }
+  const patch = gesture.computePatch(point, event.shiftKey, step)
   if (patch) {
     host.transact('调整尺寸', tx => tx.update(gesture.shape.uuid, patch), {
       interactive: true,
       focusUuids: [gesture.shape.uuid]
     })
+  } else {
+    host.sky?.render?.()
   }
   host.dispatchEvent(EditorEvent.DRAG, new EditorEvent('drag', { target: gesture.shape }))
 }
@@ -29,6 +34,7 @@ export function cancelEditorResize(host: EditorRuntimeHost): void {
   if (!host.resizing) return
   const { gesture, stop } = host.resizing
   host.resizing = undefined
+  host.smartSnap?.endSession()
   if (stop !== undefined) host.rollbackStop(stop)
   else {
     gesture.restore()
@@ -101,6 +107,7 @@ export function classifyEditorPointerDown(
   const corner = host.selectionLayer.hit(event)
   if (corner) {
     host.lastTap = undefined
+    host.smartSnap?.warmupForGesture()
     const point = host.tree.getWorldByClient(event.clientX, event.clientY)
     host.resizing = {
       pointer: event.pointerId,
@@ -169,6 +176,7 @@ export function handleEditorPassthroughUp(host: EditorRuntimeHost, event: Pointe
     const { gesture, stop } = host.resizing
     resizeEditorAt(host, event)
     host.resizing = undefined
+    host.smartSnap?.endSession()
     if (stop !== undefined) {
       if (!host.squashStop(stop, '调整尺寸', [gesture.shape.uuid])) host.renderContent(false)
     } else {
@@ -224,7 +232,10 @@ function acceptsEditorKey(host: EditorRuntimeHost, event: KeyboardEvent): boolea
 export function handleEditorKeyDown(host: EditorRuntimeHost, event: KeyboardEvent): void {
   if (!acceptsEditorKey(host, event)) return
   if (host.resizing || host.downing) {
-    if (event.key === 'Escape') {
+    host.altKey = event.altKey
+    if (event.key === 'Alt') {
+      host.selector?.refreshAltSnap?.(true)
+    } else if (event.key === 'Escape') {
       host.clearAiPreviewOverlay(true)
       host.cancelPointer()
     }
@@ -258,5 +269,8 @@ export function handleEditorKeyUp(host: EditorRuntimeHost, event: KeyboardEvent)
   host.ctrlKey = ctrlKey || metaKey
   host.shiftKey = shiftKey
   host.altKey = altKey
+  if (event.key === 'Alt' && host.downing) {
+    host.selector?.refreshAltSnap?.(false)
+  }
   host.dispatchEvent(KeyEvent.UP, new KeyEvent('up', event))
 }

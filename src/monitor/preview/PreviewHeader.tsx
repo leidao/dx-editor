@@ -4,6 +4,7 @@ import {
   DeploymentUnitOutlined,
   DownOutlined,
   DownloadOutlined,
+  EditOutlined,
   EllipsisOutlined,
   FileDoneOutlined,
   FullscreenExitOutlined,
@@ -34,6 +35,8 @@ export interface PreviewHeaderProps {
   hasManualSwitchOps: boolean
   playbackActive: boolean
   ticketActive: boolean
+  inkActive?: boolean
+  isDesktopOverlay?: boolean
   playbackSec: number
   alarmCount: number
   sideOpen: boolean
@@ -46,6 +49,7 @@ export interface PreviewHeaderProps {
   onResetTopologySwitches: () => void
   onTogglePlayback: () => void
   onToggleTicket: () => void
+  onToggleInkMarkup?: () => void
   onOpenSearch: () => void
   onToggleDrawer: () => void
   onOpenRecordExport: () => void
@@ -66,6 +70,8 @@ export default function PreviewHeader({
   hasManualSwitchOps,
   playbackActive,
   ticketActive,
+  inkActive = false,
+  isDesktopOverlay = true,
   playbackSec,
   alarmCount,
   sideOpen,
@@ -78,6 +84,7 @@ export default function PreviewHeader({
   onResetTopologySwitches,
   onTogglePlayback,
   onToggleTicket,
+  onToggleInkMarkup,
   onOpenSearch,
   onToggleDrawer,
   onOpenRecordExport,
@@ -130,9 +137,32 @@ export default function PreviewHeader({
             </span>
           </span>
         )
-      }
+      },
+      ...(isDesktopOverlay && onToggleInkMarkup
+        ? [
+            {
+              key: 'ink-markup',
+              onClick: () => onToggleInkMarkup(),
+              label: (
+                <span
+                  className={`dx-drill-menu-option${inkActive ? ' is-active' : ''}`}
+                  data-testid="ink-markup-toggle"
+                  aria-pressed={inkActive}
+                >
+                  <span className="dx-drill-menu-option__main">
+                    <EditOutlined aria-hidden />
+                    <span>临时批注</span>
+                  </span>
+                  <span className="dx-drill-menu-option__state">
+                    {inkActive ? '批注中 · 点击退出' : '纯内存手写圈画'}
+                  </span>
+                </span>
+              )
+            }
+          ]
+        : [])
     ],
-    [onTogglePlayback, playbackActive, onToggleTicket, ticketActive]
+    [onTogglePlayback, playbackActive, onToggleTicket, ticketActive, isDesktopOverlay, onToggleInkMarkup, inkActive]
   )
 
   const moreMenuItems = useMemo<MenuProps['items']>(() => {

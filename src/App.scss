@@ -1132,6 +1132,75 @@
     font-size: 10px;
     color: var(--dx-text-3);
   }
+
+  .dx-minimap-toggle-btn {
+    height: 24px;
+    width: 24px;
+    min-width: 24px;
+    padding: 0;
+    margin-left: 2px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--dx-text-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color var(--dx-transition-fast), color var(--dx-transition-fast);
+
+    &:hover {
+      background: var(--dx-hover-bg);
+      color: var(--dx-text);
+    }
+
+    &.is-active,
+    &[aria-pressed='true'] {
+      background: var(--dx-accent-soft);
+      color: var(--dx-accent-text);
+      box-shadow: inset 0 0 0 1px var(--dx-accent-border);
+    }
+  }
+}
+
+.dx-png-export-toast {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1200;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--dx-border-float);
+  background: var(--dx-bg-float);
+  backdrop-filter: var(--dx-backdrop-blur);
+  -webkit-backdrop-filter: var(--dx-backdrop-blur);
+  box-shadow: var(--dx-shadow-elevated);
+  color: var(--dx-text);
+  font-size: var(--dx-font-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+
+  .dx-png-export-cancel {
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    border: 1px solid var(--dx-border-strong);
+    background: var(--dx-bg-surface);
+    color: var(--dx-text-2);
+    font-size: 12px;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--dx-danger-text);
+      border-color: var(--dx-danger-border);
+      background: var(--dx-danger-soft);
+    }
+  }
 }
 
 /* 左下角轻浮状态胶囊 + 工具操作引导提示 */

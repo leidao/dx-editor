@@ -29,6 +29,7 @@ import type {
 import type { LocateHighlightLayer } from './selector/locateHighlightLayer'
 import type { ResizeGesture } from './selector/resize'
 import type { SelectionLayer } from './selector/selectionLayer'
+import type { EditorSmartSnapController } from './selector/smartSnapController'
 import type ToolManager from './tools/toolManager'
 import type { EditorView } from './index'
 
@@ -132,6 +133,7 @@ export interface EditorRuntimeHost {
   selectionLayer: SelectionLayer
   locateHighlight: LocateHighlightLayer
   overlayLayer: AnchorAndAiOverlayLayer
+  smartSnap?: EditorSmartSnapController
   resizing?: EditorResizeState
   _docStore?: DocStore
   _sceneSync?: SceneSync

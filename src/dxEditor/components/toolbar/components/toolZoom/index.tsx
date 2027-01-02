@@ -2,12 +2,14 @@ import { Button, Dropdown, Tooltip } from 'antd'
 import { DownOutlined, ExpandOutlined, MinusOutlined, PlusOutlined } from '@ant-design/icons'
 import { useContext, useEffect, useRef, useState } from 'react'
 import EditorContext from '@/dxEditor/context'
+import { EditorEvent } from '@/dxEditor/event'
+import { MinimapToggleButton } from '@/shared/overlays/MinimapToggleButton'
 import { useShortcutHint } from '../../useShortcuts'
 import { OrbitEvent } from '@dx/canvas'
 
 const ZOOM_STATE_SYNC_IDLE_MS = 120
 
-export default function ToolZoom() {
+export default function ToolZoom({ minimapOpen = false }: { minimapOpen?: boolean }) {
   const editor = useContext(EditorContext)
   const hint = useShortcutHint(editor)
   const [zoom, setZoom] = useState(100)
@@ -85,6 +87,11 @@ export default function ToolZoom() {
       <Tooltip placement="top" title={`适合窗口 ${hint('适合窗口')}`}>
         <Button type="text" aria-label="适合窗口" onClick={hotkeys.showAll} icon={<ExpandOutlined />} />
       </Tooltip>
+      <MinimapToggleButton
+        open={minimapOpen}
+        shortcutHint={hint('鹰眼小地图') || 'M'}
+        onToggle={() => editor.dispatchEvent(EditorEvent.TOGGLE_MINIMAP, new EditorEvent('update'))}
+      />
     </div>
   )
 }

@@ -40,8 +40,10 @@ export function useFileController() {
   const editor = useContext(EditorContext)
   const inputRef = useRef<HTMLInputElement>(null)
   const reading = useRef<AbortController | null>(null)
+  const pngExportAbortRef = useRef<AbortController | null>(null)
   const busyActionRef = useRef(false)
   const [spinning, setSpinning] = useState(false)
+  const [pngProgress, setPngProgress] = useState<{ completed: number; total: number; ratio: number } | null>(null)
   const [recoveryOpen, setRecoveryOpen] = useState(false)
   const [importError, setImportError] = useState<{ filename: string; detail: ImportProblemDetail } | null>(null)
 
@@ -68,6 +70,7 @@ export function useFileController() {
 
   const save = useCallback(async (name?: string) => {
     if (!editor) return
+    editor.dispatchEvent(EditorEvent.CLEAR_INK_MARKUP, new EditorEvent('update'))
     const finalName = filename(name || editor.project.name) + '.json'
     try {
       if (editor.selector.editing) editor.selector.closeInnerEditor()
@@ -94,6 +97,8 @@ export function useFileController() {
       editor.removeEventListener(EditorEvent.SAVE, onSave)
       reading.current?.abort()
       reading.current = null
+      pngExportAbortRef.current?.abort()
+      pngExportAbortRef.current = null
     }
   }, [editor, save])
 
@@ -182,10 +187,18 @@ export function useFileController() {
     })
   }, [editor, message, runExclusive])
 
+  const cancelPngExport = useCallback(() => {
+    pngExportAbortRef.current?.abort()
+    pngExportAbortRef.current = null
+  }, [])
+
   const downloadPng = useCallback(async (mode: ImageExportMode) => {
     if (!editor) return
+    editor.dispatchEvent(EditorEvent.CLEAR_INK_MARKUP, new EditorEvent('update'))
     await runExclusive(async () => {
-      setSpinning(true)
+      const abortCtrl = new AbortController()
+      pngExportAbortRef.current = abortCtrl
+      setPngProgress({ completed: 0, total: 0, ratio: 0 })
       try {
         if (editor.selector.editing) editor.selector.closeInnerEditor()
         const drawing = editor.getDocument()
@@ -196,13 +209,24 @@ export function useFileController() {
         const background = mode === 'viewport' ? 'white' : mode
         const initialScale = viewport ? 1 : 2
         const { exportPng, PngSizeError } = await import('@/monitor/exportPng')
-        const saveImage = async (scale: number) => {
-          const file = await exportPng(drawing, { background, scale, viewport, routing: editor.getRoutingConfig() })
+        const saveImage = async (scale: number, signal: AbortSignal) => {
+          const file = await exportPng(drawing, {
+            background,
+            scale,
+            viewport,
+            routing: editor.getRoutingConfig(),
+            signal,
+            onProgress: p => setPngProgress(p)
+          })
           FileSaver.saveAs(file, filename(drawing.project.name) + '.png')
         }
         try {
-          await saveImage(initialScale)
+          await saveImage(initialScale, abortCtrl.signal)
         } catch (error) {
+          if (error instanceof Error && error.name === 'AbortError') {
+            message.info({ key: 'dx-png-cancelled', content: '已取消 PNG 导出' })
+            return
+          }
           if (!(error instanceof PngSizeError) || !error.fit) throw error
           const { scale, width, height } = error.fit
           modal.confirm({
@@ -213,21 +237,40 @@ export function useFileController() {
             </>,
             centered: true, okText: '缩小并导出', cancelText: '取消',
             onOk: async () => {
-              try { await saveImage(scale) }
-              catch (reason) { message.error(reason instanceof Error ? reason.message : 'PNG 导出失败') }
+              const retryAbort = new AbortController()
+              pngExportAbortRef.current = retryAbort
+              setPngProgress({ completed: 0, total: 0, ratio: 0 })
+              try {
+                await saveImage(scale, retryAbort.signal)
+              } catch (reason) {
+                if (reason instanceof Error && reason.name === 'AbortError') {
+                  message.info({ key: 'dx-png-cancelled', content: '已取消 PNG 导出' })
+                } else {
+                  message.error(reason instanceof Error ? reason.message : 'PNG 导出失败')
+                }
+              } finally {
+                if (pngExportAbortRef.current === retryAbort) pngExportAbortRef.current = null
+                setPngProgress(null)
+              }
             }
           })
         }
       } catch (error) {
-        message.error(error instanceof Error ? error.message : 'PNG 导出失败')
+        if (error instanceof Error && error.name === 'AbortError') {
+          message.info({ key: 'dx-png-cancelled', content: '已取消 PNG 导出' })
+        } else {
+          message.error(error instanceof Error ? error.message : 'PNG 导出失败')
+        }
       } finally {
-        setSpinning(false)
+        if (pngExportAbortRef.current === abortCtrl) pngExportAbortRef.current = null
+        setPngProgress(null)
       }
     })
   }, [editor, message, modal, runExclusive])
 
   const downloadSvg = useCallback(async (mode: ImageExportMode) => {
     if (!editor) return
+    editor.dispatchEvent(EditorEvent.CLEAR_INK_MARKUP, new EditorEvent('update'))
     await runExclusive(async () => {
       setSpinning(true)
       try {
@@ -296,6 +339,27 @@ export function useFileController() {
         }}
       />
       <Spin spinning={spinning} fullscreen />
+      {pngProgress && (
+        <div
+          className="dx-png-export-toast"
+          role="status"
+          aria-live="polite"
+          data-testid="png-export-progress-card"
+        >
+          <span className="dx-png-export-text">
+            正在导出高清 PNG… {Math.round(pngProgress.ratio * 100)}%
+            {pngProgress.total > 0 ? ` (${pngProgress.completed}/${pngProgress.total})` : ''}
+          </span>
+          <button
+            type="button"
+            className="dx-png-export-cancel"
+            data-testid="png-export-cancel-btn"
+            onClick={cancelPngExport}
+          >
+            取消
+          </button>
+        </div>
+      )}
       {editor && recoveryOpen && (
         <LazyChunkBoundary onError={() => setRecoveryOpen(false)}>
           <RecoveryDialog session={editor.documentSession} onClose={() => setRecoveryOpen(false)} />

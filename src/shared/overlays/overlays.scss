@@ -1,0 +1,175 @@
+/* E-W4 按需懒加载覆盖层样式：168×116 鹰眼浮卡 + 4 组控件临时批注浮条（亮/暗双主题兼容，< 768px 自动隐藏） */
+
+.dx-minimap-card {
+  position: absolute;
+  right: 10px;
+  bottom: 48px;
+  width: 168px;
+  height: 116px;
+  box-sizing: border-box;
+  border-radius: var(--dx-radius-lg, 8px);
+  border: 1px solid var(--dx-border-float, rgba(22, 36, 35, 0.16));
+  background: var(--dx-bg-float, rgba(251, 249, 244, 0.94));
+  backdrop-filter: var(--dx-backdrop-blur, blur(10px));
+  -webkit-backdrop-filter: var(--dx-backdrop-blur, blur(10px));
+  box-shadow: var(--dx-shadow-elevated, 0 8px 24px rgba(15, 23, 42, 0.14));
+  overflow: hidden;
+  z-index: 23;
+  user-select: none;
+  pointer-events: auto;
+
+  &.is-dark {
+    border-color: rgba(148, 163, 184, 0.26);
+    background: rgba(18, 25, 34, 0.92);
+  }
+
+  .dx-minimap-stage {
+    width: 100%;
+    height: 100%;
+    position: relative;
+  }
+
+  .dx-minimap-close {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid var(--dx-border, rgba(148, 163, 184, 0.28));
+    border-radius: 4px;
+    background: var(--dx-bg-elevated, rgba(255, 255, 255, 0.86));
+    color: var(--dx-text-2, #475569);
+    font-size: 13px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 2;
+    opacity: 0.78;
+    transition: opacity 0.15s ease, background-color 0.15s ease;
+
+    &:hover {
+      opacity: 1;
+      color: var(--dx-text, #0f172a);
+      background: var(--dx-bg-surface, #ffffff);
+    }
+  }
+}
+
+.dx-ink-stage-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  overflow: hidden;
+
+  &.is-active {
+    pointer-events: auto;
+  }
+}
+
+.dx-ink-toolbar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 8px;
+  max-width: calc(100% - 24px);
+  border-radius: 999px;
+  border: 1px solid var(--dx-border-float, rgba(22, 36, 35, 0.18));
+  background: var(--dx-bg-float, rgba(251, 249, 244, 0.96));
+  backdrop-filter: var(--dx-backdrop-blur, blur(10px));
+  -webkit-backdrop-filter: var(--dx-backdrop-blur, blur(10px));
+  box-shadow: var(--dx-shadow-elevated, 0 8px 24px rgba(15, 23, 42, 0.16));
+  user-select: none;
+  pointer-events: auto;
+  white-space: nowrap;
+
+  .dx-ink-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+
+    &:not(:first-child) {
+      padding-left: 6px;
+      border-left: 1px solid var(--dx-border, rgba(148, 163, 184, 0.28));
+    }
+  }
+
+  .dx-ink-btn {
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--dx-text-2, #475569);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 22px;
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:hover:not(:disabled) {
+      background: var(--dx-hover-bg, rgba(14, 124, 107, 0.08));
+      color: var(--dx-text, #0f172a);
+    }
+
+    &.is-active {
+      background: var(--dx-accent-soft, rgba(14, 124, 107, 0.14));
+      border-color: var(--dx-accent-border, rgba(14, 124, 107, 0.35));
+      color: var(--dx-accent-text, #0e7c6b);
+      font-weight: 600;
+    }
+
+    &:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    &.dx-ink-exit {
+      color: var(--dx-text, #0f172a);
+      font-weight: 600;
+    }
+  }
+
+  .dx-ink-colors {
+    gap: 5px;
+  }
+
+  .dx-ink-swatch {
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    background: var(--ink-dot, #D93829);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+
+    &:hover {
+      transform: scale(1.1);
+    }
+
+    &.is-active {
+      transform: scale(1.12);
+      border-color: var(--dx-bg-surface, #ffffff);
+      box-shadow: 0 0 0 2px var(--ink-dot, #D93829);
+    }
+  }
+}
+
+@media (max-width: 767px) {
+  .dx-minimap-card,
+  .dx-ink-toolbar,
+  .dx-ink-stage-layer {
+    display: none !important;
+  }
+}

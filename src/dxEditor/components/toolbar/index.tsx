@@ -11,10 +11,10 @@ export function FloatingDock() {
   )
 }
 
-export function ZoomCapsule() {
+export function ZoomCapsule({ minimapOpen = false }: { minimapOpen?: boolean }) {
   return (
     <div className="dx-zoom-capsule">
-      <ToolZoom />
+      <ToolZoom minimapOpen={minimapOpen} />
     </div>
   )
 }

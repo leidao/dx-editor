@@ -241,6 +241,7 @@ export class SelectionLayer extends Object2D {
 
   drawShape(ctx: CanvasRenderingContext2D) {
     if (!this.enabled) return
+    this.editor.smartSnap?.paint(ctx)
     const { selector, tree } = this.editor
     const editingUuid = getEditingTextUuid(this.editor)
     const hovered = selector.hoverTarget
